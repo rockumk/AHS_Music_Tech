@@ -1,5 +1,5 @@
 -- @description Numbers2Notes
--- @version 2.0.4-dev.48
+-- @version 2.0.4-dev.49
 -- @author Rock Kennedy
 -- @about
 --   # Numbers2Notes 2.0.3
@@ -1122,6 +1122,10 @@ function Draw_Track_Builder_Modal()
     reaper.ImGui_SetNextWindowSize(ctx, 1300, 705, reaper.ImGui_Cond_Appearing())
     if reaper.ImGui_BeginPopupModal(ctx, "Configure N2N Tracks", true) then
         reaper.ImGui_Text(ctx, "Configure your N2N Tracks for this project:")
+        if drum_catalog_scanning then
+            reaper.ImGui_SameLine(ctx)
+            reaper.ImGui_TextDisabled(ctx, drum_catalog_ready and "Refreshing drum library..." or "Preparing drum library...")
+        end
         reaper.ImGui_Separator(ctx)
         reaper.ImGui_Dummy(ctx, 0, 5)
 
@@ -1208,7 +1212,7 @@ function Draw_Track_Builder_Modal()
                     dropdown_x_offset = dropdown_x_offset + 340
                 end
 
-                if tr.type == 31 and gmem_export.FilterDrumChoices then
+                if tr.type == 31 and drum_catalog_ready and gmem_export.FilterDrumChoices then
                     tr.preset_list,tr.preset_choice = gmem_export.FilterDrumChoices(tr.vsti_choice,tr.preset_choice)
                 end
                 if tr.preset_list and tr.preset_choice then
@@ -1326,6 +1330,9 @@ function Draw_Track_Builder_Modal()
         reaper.ImGui_Dummy(ctx, 0, 5)
 
         if reaper.ImGui_Button(ctx, "Build Tracks & Render", 200, 35) then
+            if drum_catalog_scanning and not drum_catalog_ready then
+                reaper.ShowMessageBox("The initial drum library listing is still being prepared. Please try Build Tracks & Render again after the listing is ready.","Numbers2Notes",0)
+            else
             -- Save the checkbox states to the project file!
             local state_str = ""
             for _, tr in ipairs(config.track_recipe) do
@@ -1339,6 +1346,7 @@ function Draw_Track_Builder_Modal()
             is_track_builder_open = false
             reaper.ImGui_CloseCurrentPopup(ctx)
             Start_Render_Coroutine()
+            end
         end
 
         reaper.ImGui_SameLine(ctx)
@@ -2598,9 +2606,12 @@ Form: I V C V C B C O]]
                 end
             end
             r.ImGui_TextWrapped(ctx,midi_note_names_path)
-            if gmem_export.ImportDrumNoteNames and r.ImGui_Button(ctx,"Import New MIDI Note Names",0,30) then
-                local n=gmem_export.ImportDrumNoteNames()
-                r.ShowMessageBox(tostring(n).." new drum maps imported. Existing maps were not overwritten.","Drum Maps",0)
+            if gmem_export.StartDrumCatalog and r.ImGui_Button(ctx,"Refresh Drum Library",0,30) then
+                gmem_export.StartDrumCatalog()
+            end
+            if gmem_export.RefreshDrumChoices then
+                local _,_,scanning=gmem_export.RefreshDrumChoices()
+                if scanning then r.ImGui_TextDisabled(ctx,"Refreshing instrument and preset listings...") end
             end
         end
         if feedback_tab_mode == 12 then
