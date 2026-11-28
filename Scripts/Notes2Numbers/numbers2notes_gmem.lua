@@ -1,5 +1,5 @@
 -- @description numbers2notes_gmem
--- @version 1.9.33
+-- @version 1.9.34
 -- @author Rock Kennedy
 -- @noindex
 -- @about
@@ -1340,15 +1340,20 @@ function DB.find_kit(t,name)
     if fx==nil or not r.TrackFX_FormatParamValue or name=="" then return nil end
     local _,lo,hi=r.TrackFX_GetParam(t.track,fx,9)
     if not lo or not hi or lo<0 or hi<lo or hi-lo>10000 then return nil end
-    local found
+    local found,canonical,ambiguous
     for v=math.ceil(lo),math.floor(hi) do
         local ok,label=r.TrackFX_FormatParamValue(t.track,fx,9,v,"")
         if ok and label==name then
             if found~=nil then return nil end
             found=v
+        elseif ok and export.CanonicalDrumMapName and
+            export.CanonicalDrumMapName(label):lower()==export.CanonicalDrumMapName(name):lower() then
+            if canonical~=nil then ambiguous=true end
+            canonical=v
         end
     end
-    return found
+    if found~=nil then return found end
+    return not ambiguous and canonical or nil
 end
 function DB.read(path,limit)
     local f,err=io.open(path,"rb")
@@ -2038,16 +2043,18 @@ function drum.stem(s)
 end
 function drum.split(s)
  local n=drum.stem(s)
- -- Unwrap an accidental General prefix only when a known instrument follows.
- local tail=n:match("^[Gg][Ee][Nn][Ee][Rr][Aa][Ll] %- (.+)$")
- if tail then
-  local p,k=tail:match("^(.-) %- (.+)$")
-  local f=p and drum.family(p)
-  if f and f~="General" then return f,k end
- end
  local p,k=n:match("^(.-) %- (.+)$")
  local f=p and drum.family(p)
- if f then return f,k end
+ if f then
+  -- Normalize legacy repeated prefixes, including General - Monster Drums V3.
+  while true do
+   local nextp,nextk=k:match("^(.-) %- (.+)$")
+   local nextf=nextp and drum.family(nextp)
+   if not nextf or (f~="General" and nextf~=f) then break end
+   f=nextf;k=nextk
+  end
+  return f,k
+ end
  if n:match("^%[[^%]]+%]%s+%d%d%s+") then return "MONSTER Drums",n end
 end
 function drum.map_name(s)
@@ -2058,8 +2065,7 @@ function drum.map_name(s)
  f=drum.family(n)
  if f and f~="General" then return f.." - Default.txt" end
  if drum.clean(n):match("^ezdrummer") then return "EZDrummer - "..n..".txt" end
- -- Preserve an unknown already-prefixed name, so future instruments never acquire General twice.
- if n:find(" - ",1,true) then return n..".txt" end
+ -- Unknown imports are manual General maps. Recognized prefixes were handled above.
  return "General - "..n..".txt"
 end
 function drum.dir() return reaper.GetResourcePath().."/Data/AHS_Music_Tech/DrumArranger/MIDINoteNames" end
@@ -2124,6 +2130,7 @@ function drum.refresh_installed()
  drum.installed=best;return best
 end
 function export.DrumInstrumentFamily(s) return drum.family(s,true) end
+function export.CanonicalDrumMapName(s) return drum.map_name(s) end
 function export.BestDrumInstrument(s)
  local f=drum.family(s,true);local best=drum.installed or drum.refresh_installed()
  return f and best[f] and best[f].name or nil
@@ -2264,14 +2271,17 @@ function export.ServiceDrumKitSync()
                     end
                 end
                 if map~="" and map~=state.last and r.GetPlayStateEx(project)==0 then
-                    local ok,why=kit_sync.apply(project,t,map)
+                    -- Migration/format-only renames are not a deliberate kit change.
+                    local same=state.last~="" and drum.map_name(state.last):lower()==drum.map_name(map):lower()
+                    local ok,why=true,nil
+                    if not same then ok,why=kit_sync.apply(project,t,map) end
                     -- One attempt per deliberate selection: a missing preset must
                     -- not loop or replace an unrelated instrument.
                     state.last=map
                     r.SetProjExtState(project,"N2N_DrumKitSync",key,map)
                     r.MarkProjectDirty(project)
                     r.gmem_write(6602600+t.id,ok and 1 or -1)
-                    if not ok then r.MB(why.."\n\nDrum Arranger patterns were not changed by synchronization.","N2N Drum Kit Sync",0) end
+                    if not ok then r.ShowConsoleMsg("N2N Drum Kit Sync: "..tostring(why).."\n") end
                 end
             end
         end
