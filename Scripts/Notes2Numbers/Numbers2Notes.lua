@@ -1,5 +1,5 @@
 -- @description Numbers2Notes
--- @version 2.0.4-dev.46
+-- @version 2.0.4-dev.47
 -- @author Rock Kennedy
 -- @about
 --   # Numbers2Notes 2.0.3
@@ -16,6 +16,7 @@
 --   numbers2notes_spectrum.lua
 
 -- @changelog
+--   + Center drum instrument replacement dialog over its requesting Drum Arranger window.
 --   + Synchronize a stable drum kit selection during playback after a half-second delay.
 --   + Associate unrecognized drum maps with a user-selected instrument and clean filename prefix.
 --   + Offer replacement instruments when a drum kit's instrument is unavailable.
