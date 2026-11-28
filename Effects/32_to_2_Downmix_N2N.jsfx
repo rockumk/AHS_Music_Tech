@@ -1,5 +1,5 @@
 desc:32_to_2_Downmix_N2N
-version: 1.0
+version: 1.1
 author: Rock Kennedy
 about:
   A utility to sum 32 audio channels down to 2 (Raw Sum).
@@ -9,6 +9,34 @@ in_pin:In 1L
 in_pin:In 1R
 in_pin:In 2L
 in_pin:In 2R
+in_pin:In 3L
+in_pin:In 3R
+in_pin:In 4L
+in_pin:In 4R
+in_pin:In 5L
+in_pin:In 5R
+in_pin:In 6L
+in_pin:In 6R
+in_pin:In 7L
+in_pin:In 7R
+in_pin:In 8L
+in_pin:In 8R
+in_pin:In 9L
+in_pin:In 9R
+in_pin:In 10L
+in_pin:In 10R
+in_pin:In 11L
+in_pin:In 11R
+in_pin:In 12L
+in_pin:In 12R
+in_pin:In 13L
+in_pin:In 13R
+in_pin:In 14L
+in_pin:In 14R
+in_pin:In 15L
+in_pin:In 15R
+in_pin:In 16L
+in_pin:In 16R
 out_pin:Out L
 out_pin:Out R
 
@@ -37,7 +65,7 @@ loop(16,
 spl0 = sumL;
 spl1 = sumR;
 
-// Zero out all higher channels (3 through 32) to keep the signal path clean
+// Clear internal higher sample slots. Only stereo output pins are declared; host routing remains unchanged.
 i = 2;
 loop(30,
   spl(i) = 0;
