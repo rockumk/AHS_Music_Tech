@@ -1,5 +1,5 @@
 -- @description numbers2notes_gmem
--- @version 1.9.38
+-- @version 1.9.39
 -- @author Rock Kennedy
 -- @noindex
 -- @about
@@ -2474,7 +2474,7 @@ function export.DrawDrumInstrumentFallback(ctx)
   end
   if q.error then r.ImGui_TextWrapped(ctx,q.error) end
   if q.selected and r.ImGui_Button(ctx,"Load selected instrument") then
-   if r.GetPlayStateEx(q.project)~=0 then q.error="Stop playback before changing instruments."
+   if (r.GetPlayStateEx(q.project)&4)~=0 then q.error="Stop recording before changing instruments."
    else
     local ok,why=switch_drum(q.project,q.track,fx,q.family,q.preset,q.selected)
     if ok then
@@ -2510,7 +2510,7 @@ function export.ServiceDrumKitSync()
     -- Also informs the optional Launchpad companion that the hub owns preset changes.
     r.gmem_write(6600009,now)
     if now<kit_sync.poll then return end
-    kit_sync.poll=now+.5
+    kit_sync.poll=now+.1
     local project=r.EnumProjects(-1,"")
     if kit_sync.project~=project then kit_sync.project=project;kit_sync.seen={} end
     local inventory,counts=scan(project)
@@ -2535,7 +2535,10 @@ function export.ServiceDrumKitSync()
                         r.MarkProjectDirty(project)
                     end
                 end
-                if map~="" and map~=state.last and r.GetPlayStateEx(project)==0 then
+                -- Debounce the file selector itself, not the transport. A stable
+                -- selection is eligible after half a second, including playback.
+                if map~=state.candidate then state.candidate=map;state.changed_at=now end
+                if map~="" and map~=state.last and now-(state.changed_at or now)>=.5 and (r.GetPlayStateEx(project)&4)==0 then
                     -- Migration/format-only renames are not a deliberate kit change.
                     local same=state.last~="" and drum.map_name(state.last):lower()==drum.map_name(map):lower()
                     local ok,why=true,nil
