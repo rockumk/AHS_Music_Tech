@@ -1,5 +1,5 @@
 -- @description numbers2notes_gmem
--- @version 1.9.32
+-- @version 1.9.33
 -- @author Rock Kennedy
 -- @noindex
 -- @about
@@ -1990,51 +1990,246 @@ function kit_sync.map_name(track,fx)
     if not ok then return "" end
     return (name or ""):gsub("\\","/"):match("([^/]+)$") or ""
 end
-function kit_sync.monster_name(name)
-    local n=name:lower()
-    return n:find("monster drum",1,true)~=nil
+-- Canonical, version-independent drum families used by imports and both selectors.
+local drum={alias={},families={},installed=nil,choices={}}
+for _,f in ipairs({
+ {"MONSTER Drums","monsterdrums","monsterdrum"},{"Drum8","drum8"},{"Drumtastic","drumtastic"},
+ {"Dum Drums","dumdrums","dd101","saikedumdrums","saikedrums","dumdrumsdd101","dd101dumdrums"},
+ {"MT-PowerDrumKit","mtpowerdrumkit","mtpowerdrumkit2","mtpowerdrumkit3"},
+ {"EZDrummer","ezdrummer","ezdrummer2","ezdrummer3"},{"Pro Punk Drums","propunkdrums"},
+ {"SSD5","ssd5","stevenslatedrums5"},{"Roland SRX","rolandsrx"},{"Spitfire LABS","spitfirelabs","labs"},
+ {"AVL Drumkits","avldrumkits","avldrumkit"},{"Kick Back","kickback"},{"Dr. Nine","drnine","dr9"},
+ {"Scoring Synth","scoringsynth"},{"Tukan PADS","tukanpads","pads","padstukan"},{"General","general"}
+}) do
+ drum.families[#drum.families+1]=f[1]
+ for i=2,#f do drum.alias[f[i]]=f[1] end
 end
-function kit_sync.instrument(project,track)
-    local r=reaper
-    local function find(t)
-        local matches={}
-        for fx=0,r.TrackFX_GetCount(t)-1 do
-            local ok,name=r.TrackFX_GetFXName(t,fx,"")
-            if ok and kit_sync.monster_name(name or "") then matches[#matches+1]=fx end
-        end
-        return matches
+function drum.clean(s)
+ s=(s or ""):lower():gsub("^%s+",""):gsub("%s+$","")
+ s=s:gsub("^vst3i?%s*:%s*",""):gsub("^vst2i?%s*:%s*",""):gsub("^vsti?%s*:%s*","")
+    :gsub("^clapi?%s*:%s*",""):gsub("^aui?%s*:%s*",""):gsub("^js%s*:%s*","")
+ s=s:gsub("%b()",""):gsub("%.jsfx%s*$",""):gsub("%s+$","")
+ s=s:gsub("[%s_%-]+version%s*%d+[%d%.]*%s*$",""):gsub("[%s_%-]+v%s*%d+[%d%.]*%s*$",""):gsub("%s+%d+[%d%.]*%s*$","")
+ return (s:gsub("[^%w]",""))
+end
+function drum.one_edit(a,b)
+ if math.abs(#a-#b)>1 then return false end
+ local i,j,e=1,1,0
+ while i<=#a and j<=#b do
+  if a:sub(i,i)==b:sub(j,j) then i=i+1;j=j+1
+  else e=e+1;if e>1 then return false end
+   if #a>=#b then i=i+1 end;if #b>=#a then j=j+1 end
+  end
+ end
+ return e+(#a-i+1)+(#b-j+1)==1
+end
+function drum.family(s,fuzzy)
+ local k=drum.clean(s);local f=drum.alias[k]
+ if f or not fuzzy or #k<7 then return f end
+ for a,v in pairs(drum.alias) do
+  if v~="General" and #a>=7 and drum.one_edit(k,a) then
+   if f and f~=v then return nil end;f=v
+  end
+ end
+ return f
+end
+function drum.stem(s)
+ return ((s or ""):gsub("\\","/"):match("([^/]+)$") or ""):gsub("%.[Tt][Xx][Tt]$","")
+end
+function drum.split(s)
+ local n=drum.stem(s)
+ -- Unwrap an accidental General prefix only when a known instrument follows.
+ local tail=n:match("^[Gg][Ee][Nn][Ee][Rr][Aa][Ll] %- (.+)$")
+ if tail then
+  local p,k=tail:match("^(.-) %- (.+)$")
+  local f=p and drum.family(p)
+  if f and f~="General" then return f,k end
+ end
+ local p,k=n:match("^(.-) %- (.+)$")
+ local f=p and drum.family(p)
+ if f then return f,k end
+ if n:match("^%[[^%]]+%]%s+%d%d%s+") then return "MONSTER Drums",n end
+end
+function drum.map_name(s)
+ local n=drum.stem(s);local f,k=drum.split(n)
+ if f then return f.." - "..k..".txt" end
+ if n:lower()=="nashville copy" then return "General - Nashville Numbers.txt" end
+ if n:lower()=="ssd5 frees" then return "SSD5 - Frees.txt" end
+ f=drum.family(n)
+ if f and f~="General" then return f.." - Default.txt" end
+ if drum.clean(n):match("^ezdrummer") then return "EZDrummer - "..n..".txt" end
+ -- Preserve an unknown already-prefixed name, so future instruments never acquire General twice.
+ if n:find(" - ",1,true) then return n..".txt" end
+ return "General - "..n..".txt"
+end
+function drum.dir() return reaper.GetResourcePath().."/Data/AHS_Music_Tech/DrumArranger/MIDINoteNames" end
+function drum.files(dir,ext)
+ local out={}
+ for i=0,math.huge do local n=reaper.EnumerateFiles(dir,i);if not n then break end
+  if n:lower():sub(-#ext)==ext then out[#out+1]=n end
+ end
+ return out
+end
+function export.ImportDrumNoteNames()
+ local r=reaper;local dest=drum.dir();r.RecursiveCreateDirectory(dest,0)
+ local exists={}
+ for _,n in ipairs(drum.files(dest,".txt")) do exists[drum.map_name(n):lower()]=true;exists[n:lower()]=true end
+ local count=0
+ -- Root maps win over native maps when both are new; never overwrite migrated maps.
+ for _,src in ipairs({r.GetResourcePath().."/Data/AHS_Music_Tech/DrumArranger",r.GetResourcePath().."/MIDINoteNames"}) do
+  for _,n in ipairs(drum.files(src,".txt")) do
+   if n:lower()~="read_me_for_kit_info.txt" then
+    local target=drum.map_name(n)
+    if not exists[target:lower()] then
+     local f=io.open(src.."/"..n,"rb")
+     if f then local body=f:read("*a");f:close()
+      local out=body and io.open(dest.."/"..target,"wb")
+      if out then local ok=out:write(body);local closed=out:close()
+       if ok and closed then exists[target:lower()]=true;count=count+1 else os.remove(dest.."/"..target) end
+      end
+     end
     end
-    local list=find(track)
-    if #list==1 then return track,list[1] end
-    if #list>1 then return nil,nil,"More than one Monster Drums instance on the track" end
-    local dest,destfx
-    for i=0,r.GetTrackNumSends(track,0)-1 do
-        if r.GetTrackSendInfo_Value(track,0,i,"B_MUTE")==0 and (math.floor(r.GetTrackSendInfo_Value(track,0,i,"I_MIDIFLAGS"))&31)~=31 then
-            local d=r.GetTrackSendInfo_Value(track,0,i,"P_DESTTRACK")
-            if d and r.ValidatePtr2(project,d,"MediaTrack*") then
-                local m=find(d)
-                if #m>1 or (#m==1 and dest and dest~=d) then return nil,nil,"Ambiguous Monster Drums destination" end
-                if #m==1 then dest,destfx=d,m[1] end
-            end
-        end
-    end
-    return dest,destfx
+   end
+  end
+ end
+ return count
+end
+function drum.rank(s)
+ local p=s:lower():match("^%s*([^:]+):") or ""
+ if p=="clap" or p=="clapi" then return 1 end
+ if p=="vst3" or p=="vst3i" then return 2 end
+ if p=="vst" or p=="vsti" or p=="vst2" or p=="vst2i" then return 3 end
+ if p=="au" or p=="aui" then return 4 end
+ return 5
+end
+function drum.version(s)
+ local n=s:lower():gsub("%b()",""):gsub("%s+$","")
+ local v=n:match("[%s_%-]+v%s*(%d+[%d%.]*)$") or n:match("[%s_%-]+version%s*(%d+[%d%.]*)$") or n:match("%s+(%d+[%d%.]*)$") or ""
+ local t={};for x in v:gmatch("%d+") do t[#t+1]=tonumber(x) end;return t
+end
+function drum.newer(a,b)
+ for i=1,math.max(#a,#b) do local x,y=a[i] or 0,b[i] or 0;if x~=y then return x>y end end
+ return false
+end
+function drum.refresh_installed()
+ local best={}
+ for i=0,math.huge do
+  local ok,name=reaper.EnumInstalledFX(i);if not ok then break end
+  local exact=drum.family(name);local f=exact or drum.family(name,true)
+  if f and f~="General" then
+   local x={name=name,rank=drum.rank(name),version=drum.version(name),exact=exact~=nil};local o=best[f]
+   if not o or (x.exact and not o.exact) or (x.exact==o.exact and (x.rank<o.rank or (x.rank==o.rank and drum.newer(x.version,o.version)))) then best[f]=x end
+  end
+ end
+ drum.installed=best;return best
+end
+function export.DrumInstrumentFamily(s) return drum.family(s,true) end
+function export.BestDrumInstrument(s)
+ local f=drum.family(s,true);local best=drum.installed or drum.refresh_installed()
+ return f and best[f] and best[f].name or nil
+end
+function export.RefreshDrumChoices()
+ export.ImportDrumNoteNames()
+ local best=drum.refresh_installed();local lists={};local seen={}
+ local function add(f,n,map,kit)
+  if not f then return end
+  local key=f.."\0"..n:lower();if seen[key] then return end;seen[key]=true
+  local list=lists[f] or {};lists[f]=list
+  list[#list+1]={selection_label=kit,preset=n,map=map}
+ end
+ for _,n in ipairs(drum.files(drum.dir(),".txt")) do
+  local f,k=drum.split(n);if f then add(f,drum.stem(n),n,k) end
+ end
+ -- Do not decode the INIs here. Only read names to include custom saved presets.
+ -- Large preset data lines are discarded, and this runs only when opening the builder.
+ for _,n in ipairs(drum.files(reaper.GetResourcePath().."/presets",".ini")) do
+  if n:lower():match("^js%-") and n:lower():find("n2n drum arranger",1,true) then
+   local file=io.open(reaper.GetResourcePath().."/presets/"..n,"rb")
+   if file then for line in file:lines() do
+    if line:sub(1,5)=="Name=" then local name=line:sub(6):gsub("\r$","");local f,k=drum.split(name);if f then add(f,name,nil,k) end end
+   end;file:close() end
+  end
+ end
+ for _,list in pairs(lists) do table.sort(list,function(a,b)return a.selection_label:lower()<b.selection_label:lower() end) end
+ drum.choices=lists
+ local options={}
+ for _,f in ipairs(drum.families) do if f~="General" and best[f] then
+  options[#options+1]={selection_label=f,search=best[f].name,family=f,preset="",pluginsources=0}
+ end end
+ options[#options+1]={selection_label="Select Other...",search="",preset="",pluginsources=0}
+ return options
+end
+function export.FilterDrumChoices(choice,current)
+ local f=choice and (choice.family or drum.family(choice.search,true))
+ local options=drum.choices[f or "General"] or {}
+ if #options==0 then options={{selection_label="No matching presets",preset=""}} end
+ for _,o in ipairs(options) do if current and o.preset==current.preset then return options,o end end
+ return options,options[1]
+end
+function export.SelectDrumMap(track,fx,map)
+ if not map or not reaper.TrackFX_FormatParamValue then return false end
+ local _,lo,hi=reaper.TrackFX_GetParam(track,fx,9)
+ if not lo or not hi then return false end
+ for v=math.ceil(lo),math.floor(hi) do
+  local ok,label=reaper.TrackFX_FormatParamValue(track,fx,9,v,"")
+  if ok and drum.stem(label):lower()==drum.stem(map):lower() then return reaper.TrackFX_SetParam(track,fx,9,v) end
+ end
+ return false
+end
+function kit_sync.find_on(track,f)
+ local r=reaper
+ for fx=0,r.TrackFX_GetCount(track)-1 do
+  local ok,n=r.TrackFX_GetFXName(track,fx,"")
+  if ok and drum.family(n,true)==f then return fx end
+ end
+end
+function kit_sync.instrument(project,track,f,arranger)
+ local r=reaper;local fx=kit_sync.find_on(track,f)
+ if fx then return track,fx end
+ local dest,dfx
+ for i=0,r.GetTrackNumSends(track,0)-1 do
+  if r.GetTrackSendInfo_Value(track,0,i,"B_MUTE")==0 and (math.floor(r.GetTrackSendInfo_Value(track,0,i,"I_MIDIFLAGS"))&31)~=31 then
+   local d=r.GetTrackSendInfo_Value(track,0,i,"P_DESTTRACK")
+   if d and r.ValidatePtr2(project,d,"MediaTrack*") then
+    local x=kit_sync.find_on(d,f)
+    if x then if dest and dest~=d then return nil,nil,"Multiple matching MIDI destinations" end;dest,dfx=d,x end
+   end
+  end
+ end
+ if dest then return dest,dfx end
+ local name=export.BestDrumInstrument(f)
+ if not name then return nil,nil,"Instrument not installed: "..f end
+ -- Place the instrument directly after the arranger, before downstream FX.
+ fx=r.TrackFX_AddByName(track,name,false,-1000-(arranger+1))
+ if fx<0 then return nil,nil,"Could not load "..name end
+ return track,fx
+end
+function export.SyncDrumInstrument(project,track,arranger)
+ local r=reaper;local map=kit_sync.map_name(track,arranger)
+ local f,preset=drum.split(map)
+ if not f or f=="General" then return true end
+ local dest,fx,why=kit_sync.instrument(project,track,f,arranger)
+ if not dest then return false,why end
+ -- Preserve previous instruments and their settings; bypass other recognized
+ -- drum families on this same chain instead of deleting their FX state.
+ if dest==track then
+  for i=0,r.TrackFX_GetCount(track)-1 do
+   local ok,n=r.TrackFX_GetFXName(track,i,"");local family=ok and drum.family(n,true)
+   if family and family~="General" and i~=fx then r.TrackFX_SetEnabled(track,i,false) end
+  end
+ end
+ r.TrackFX_SetEnabled(dest,fx,true)
+ if preset:lower()~="default" then
+  local _,current=r.TrackFX_GetPreset(dest,fx,"")
+  if current~=preset and not r.TrackFX_SetPreset(dest,fx,preset) then
+   return false,"Instrument preset not found: "..f.." - "..preset
+  end
+ end
+ r.MarkProjectDirty(project);return true
 end
 function kit_sync.apply(project,t,map)
-    local r=reaper
-    local preset=map:gsub("%.[Tt][Xx][Tt]$","")
-    -- The bundled Monster kit map names use [CATEGORY] NN Preset Name.
-    -- Generic note maps and other manufacturers' kits do not imply a Monster preset.
-    if not preset:match("^%[[^%]]+%]%s+%d%d%s+") then return true end
-    local track,fx,why=kit_sync.instrument(project,t.track)
-    if not track then return false,why or "No unambiguous Monster Drums instrument found" end
-    local _,current=r.TrackFX_GetPreset(track,fx,"")
-    if current==preset or current==map then return true end
-    local ok=r.TrackFX_SetPreset(track,fx,preset)
-    if not ok and map~=preset then ok=r.TrackFX_SetPreset(track,fx,map) end
-    if not ok then return false,"Monster Drums preset not found: "..preset end
-    r.MarkProjectDirty(project)
-    return true
+ local fx=locate(t);if fx==nil then return true end
+ return export.SyncDrumInstrument(project,t.track,fx)
 end
 function export.ServiceDrumKitSync()
     local r=reaper
