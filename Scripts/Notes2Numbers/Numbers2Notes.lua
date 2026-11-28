@@ -1,5 +1,5 @@
 -- @description Numbers2Notes
--- @version 2.0.4-dev.43
+-- @version 2.0.4-dev.44
 -- @author Rock Kennedy
 -- @about
 --   # Numbers2Notes 2.0.3
@@ -16,6 +16,7 @@
 --   numbers2notes_spectrum.lua
 
 -- @changelog
+--   + Offer replacement instruments when a drum kit's instrument is unavailable.
 --   + Import drum maps without duplicate prefixes; match instruments and filter drum presets.
 --   + Open the actual N2N Drum Arranger map directory from the Drums tab.
 --   + Combined Theory and Chains into one scrollable Theory panel.
@@ -3915,6 +3916,9 @@ Form: I V C V C B C O]]
         
         -- Add this line to draw the Setup Modal if it has been triggered!
         Draw_Track_Builder_Modal()
+        if not is_track_builder_open and gmem_export.DrawDrumInstrumentFallback then
+            gmem_export.DrawDrumInstrumentFallback(ctx)
+        end
 
         r.ImGui_End(ctx) -- Close the Main Window
     end -- THIS ENDS 'if visible then'
