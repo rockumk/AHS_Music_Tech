@@ -1,8 +1,8 @@
 desc: N2N Drum Arranger
-version: 7.8.0-dev.32
+version: 7.8.0-dev.33
 author: Rock Kennedy
 about:
-  # N2N Drum Arranger v7.8.0-dev.32 -
+  # N2N Drum Arranger v7.8.0-dev.33 -
   GMEM song-form following, independent power switch, and pattern library.
 provides:[data] ../Data/DrumArranger/[8-BIT] 01 Game Over.txt > AHS_Music_Tech/DrumArranger/[8-BIT] 01 Game Over.txt
 provides:[data] ../Data/DrumArranger/[8-BIT] 02 Krusty Kit.txt > AHS_Music_Tech/DrumArranger/[8-BIT] 02 Krusty Kit.txt
@@ -139,7 +139,7 @@ slider17:0<-100,100,0.01>-N2N Mix Intensity
 slider18:0<-500,500,1>-Visual Sync (ms)
 
 @init
-version_display = "v7.8.0-dev.32";
+version_display = "v7.8.0-dev.33";
 init_gate = 0;
 
 fontsize = 12; // use 16 for PC and 11 for Mac
@@ -2826,7 +2826,7 @@ function mix_display(x,y,w,kind) local(p,cx,cy,i,a,v,px,hov,mx0,mw) (
 );
 
 
-(mb && capture_id != 0 && capture_id != 9999 && capture_id != 12 && capture_id != 13 && capture_id != 12012 && capture_id != 42424 && capture_id != 99999 && capture_id != 88888 && capture_id != 77777 && capture_id != 11111 && capture_id != 2000 && capture_id != 2001) ? (
+(mb && capture_id != 0 && capture_id != 9999 && capture_id != 12 && capture_id != 13 && capture_id != 12012 && capture_id != 42424 && capture_id != 99999 && capture_id != 88888 && capture_id != 77777 && capture_id != 11111 && capture_id != 2000 && capture_id != 2001 && capture_id != 33301 && capture_id != 33302 && capture_id != 33303) ? (
     drag_sens = (capture_max - capture_min) > 60 ? 1.0 : 5.0;
     capture_mode == 2 ? drag_sens = 5.0;
     drag_accum_gen += (mx - p_mx);
