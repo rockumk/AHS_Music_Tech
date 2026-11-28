@@ -1,5 +1,5 @@
 -- @description numbers2notes_gmem
--- @version 1.9.36
+-- @version 1.9.37
 -- @author Rock Kennedy
 -- @noindex
 -- @about
@@ -1996,7 +1996,7 @@ function kit_sync.map_name(track,fx)
     return (name or ""):gsub("\\","/"):match("([^/]+)$") or ""
 end
 -- Canonical, version-independent drum families used by imports and both selectors.
-local drum={alias={},families={},installed=nil,choices={}}
+local drum={alias={},families={},installed=nil,choices={},association_section="N2N_DrumMapAssociations"}
 for _,f in ipairs({
  {"MONSTER Drums","monsterdrums","monsterdrum"},{"Drum8","drum8"},{"Drumtastic","drumtastic"},
  {"Dum Drums","dumdrums","dd101","saikedumdrums","saikedrums","dumdrumsdd101","dd101dumdrums"},
@@ -2016,7 +2016,7 @@ function drum.clean(s)
  s=s:gsub("%b()",""):gsub("%.jsfx%s*$",""):gsub("%s+$","")
  -- JS effects sometimes expose a repository-relative path as their display name.
  s=s:gsub("\\","/"):match("([^/]+)$") or s
- s=s:gsub("[%s_%-]+version%s*%d+[%d%.]*%s*$",""):gsub("[%s_%-]+v%s*%d+[%d%.]*%s*$",""):gsub("%s+%d+[%d%.]*%s*$","")
+ s=s:gsub("[%s_%-]+version[%.%s]*%d+[%d%.]*%s*$",""):gsub("[%s_%-]+v[%.%s]*%d+[%d%.]*%s*$",""):gsub("%s+%d+[%d%.]*%s*$","")
  return (s:gsub("[^%w]",""))
 end
 function drum.one_edit(a,b)
@@ -2032,6 +2032,10 @@ function drum.one_edit(a,b)
 end
 function drum.family(s,fuzzy)
  local k=drum.clean(s);local f=drum.alias[k]
+ if not f and k~="" then
+  local remembered=reaper.GetExtState(drum.association_section,"family:"..k)
+  if remembered~="" then f=remembered end
+ end
  if f or not fuzzy then return f end
  -- Accept a known family followed by a version without whitespace, e.g. MonsterDrumsV3.
  local stripped=k:gsub("v%d+$","")
@@ -2075,6 +2079,69 @@ function drum.map_name(s)
  return "General - "..n..".txt"
 end
 function drum.dir() return reaper.GetResourcePath().."/Data/AHS_Music_Tech/DrumArranger/MIDINoteNames" end
+-- The selected display name is kept readable; known product families retain
+-- their canonical spellings. No host type, developer/output labels or versions.
+function drum.short_instrument(name)
+ local f=drum.family(name,true)
+ if f and f~="General" then return f end
+ local n=(name or ""):gsub("^%s*[%w]+:%s*","")
+ n=n:gsub("\\","/"):match("([^/]+)$") or n
+ n=n:gsub("%b()",""):gsub("%.[Jj][Ss][Ff][Xx]$","")
+ n=n:gsub("[%s_%-]+[Vv][Ee][Rr][Ss][Ii][Oo][Nn][%.%s]*%d+[%d%.]*%s*$","")
+ n=n:gsub("[%s_%-]+[Vv][%.%s]*%d+[%d%.]*%s*$","")
+ n=n:gsub('[<>:"/\\|%?%*]',' '):gsub("%s+"," "):gsub("^%s+",""):gsub("[%s%.]+$","")
+ return n
+end
+function drum.association(map)
+ return reaper.GetExtState(drum.association_section,"map:"..drum.stem(map):lower())
+end
+function drum.remember_association(map,plugin)
+ local r=reaper
+ local family=drum.short_instrument(plugin)
+ if family=="" then return false,"Could not derive a usable instrument name." end
+ local old=drum.stem(map)
+ local _,kit=old:match("^(.-) %- (.+)$")
+ kit=kit or old
+ if kit=="" then return false,"No map name is available." end
+ local target=family.." - "..kit..".txt"
+ local oldfile=old..".txt"
+ local src=io.open(drum.dir().."/"..oldfile,"rb")
+ if not src then return false,"Cannot read the original MIDI map: "..oldfile end
+ local data=src:read("*a");src:close()
+ if not data then return false,"Could not read the original MIDI map." end
+ -- Never overwrite a different existing kit or remove a file referenced by
+ -- existing REAPER presets/projects. Keep the old name as a compatibility alias.
+ if target:lower()~=oldfile:lower() then
+  local existing=io.open(drum.dir().."/"..target,"rb")
+  if existing then
+   local prior=existing:read("*a");existing:close()
+   if prior~=data then
+    local base=family.." - "..kit
+    local i=2
+    repeat
+     target=base.." ("..i..").txt";i=i+1
+     existing=io.open(drum.dir().."/"..target,"rb")
+     if existing then
+      prior=existing:read("*a");existing:close()
+      if prior==data then break end
+     end
+    until not existing
+    if not existing then prior=nil end
+   end
+   if prior==data then existing=true else existing=nil end
+  end
+  if not existing then
+   local out,err=io.open(drum.dir().."/"..target,"wb")
+   if not out then return false,err or "Cannot create associated map." end
+   local ok=out:write(data);local closed=out:close()
+   if not ok or not closed then os.remove(drum.dir().."/"..target);return false,"Could not write associated map." end
+  end
+ end
+ r.SetExtState(drum.association_section,"family:"..drum.clean(family),family,true)
+ r.SetExtState(drum.association_section,"map:"..old:lower(),target,true)
+ r.SetExtState(drum.association_section,"map:"..drum.stem(target):lower(),target,true)
+ return true,target
+end
 function drum.files(dir,ext)
  local out={}
  for i=0,math.huge do local n=reaper.EnumerateFiles(dir,i);if not n then break end
@@ -2199,9 +2266,15 @@ function export.RefreshDrumChoices()
  for _,list in pairs(lists) do table.sort(list,function(a,b)return a.selection_label:lower()<b.selection_label:lower() end) end
  drum.choices=lists
  local options={}
+ local added={}
  for _,f in ipairs(drum.families) do if f~="General" and best[f] then
-  options[#options+1]={selection_label=f,search=best[f].name,family=f,preset="",pluginsources=0}
+  options[#options+1]={selection_label=f,search=best[f].name,family=f,preset="",pluginsources=0};added[f]=true
  end end
+ for f in pairs(lists) do
+  if f~="General" and not added[f] and best[f] then
+   options[#options+1]={selection_label=f,search=best[f].name,family=f,preset="",pluginsources=0}
+  end
+ end
  options[#options+1]={selection_label="Select Other...",search="",preset="",pluginsources=0}
  return options
 end
@@ -2307,12 +2380,20 @@ function export.SyncDrumInstrument(project,track,arranger)
  local r=reaper
  if project==0 then project=r.EnumProjects(-1,"") end
  local map=kit_sync.map_name(track,arranger)
- local f,preset=sync_family(map)
- if not f or f=="General" then return true end
+ local associated=drum.association(map)
+ local f,preset=sync_family(associated~="" and associated or map)
+ if not f then f,preset="General",drum.stem(map) end
  local replacement
- local existing=kit_sync.find_on(track,f)
- if not existing and not installed_family(f) then replacement=installed_drum_replacement(f) end
- local ok,why=switch_drum(project,track,arranger,f,preset,replacement)
+ local ok,why
+ if f=="General" then
+  ok=false;why="Instrument not installed: General"
+ else
+  local existing=kit_sync.find_on(track,f)
+  if not existing and not installed_family(f) then replacement=installed_drum_replacement(f) end
+  -- Explicit map associations need not have a native preset of the same name.
+  if associated~="" then preset=nil end
+  ok,why=switch_drum(project,track,arranger,f,preset,replacement)
+ end
  if not ok and why and (why:find("Instrument not installed:",1,true) or why:find("Could not load ",1,true)) then
   local guid=r.TrackFX_GetFXGUID(track,arranger)
   for _,q in ipairs(kit_sync.pending) do
@@ -2360,13 +2441,17 @@ function export.DrawDrumInstrumentFallback(ctx)
   r.ImGui_Text(ctx,"The drum map or project changed.")
   if r.ImGui_Button(ctx,"Close") then finish() end
  elseif q.mode==0 then
-  r.ImGui_Text(ctx,"No match found for "..q.family)
+  r.ImGui_Text(ctx,q.family=="General" and "No instrument associated with this map" or "No match found for "..q.family)
   r.ImGui_TextWrapped(ctx,"Map: "..q.map)
   if r.ImGui_Button(ctx,"Keep the current instrument",490,0) then finish()
   elseif r.ImGui_Button(ctx,"Load a replacement instrument",490,0) then q.mode=1;q.list=replacement_list()
   elseif r.ImGui_Button(ctx,"Load a replacement instrument and use it from now on",490,0) then q.mode=2;q.list=replacement_list() end
  else
-  r.ImGui_Text(ctx,q.mode==2 and "Choose a replacement to remember" or "Choose a replacement for this track")
+  r.ImGui_Text(ctx,q.mode==2 and "Choose an instrument to associate with this map" or "Choose a replacement for this track")
+  if q.mode==2 and q.selected then
+   local _,kit=drum.stem(q.map):match("^(.-) %- (.+)$")
+   r.ImGui_TextWrapped(ctx,drum.short_instrument(q.selected).." - "..(kit or drum.stem(q.map))..".txt")
+  end
   r.ImGui_SetNextItemWidth(ctx,460)
   local changed;q.filter=q.filter or "";changed,q.filter=r.ImGui_InputText(ctx,"##drumreplacementfilter",q.filter)
   if r.ImGui_BeginChild(ctx,"##drumreplacementlist",460,300,0) then
@@ -2382,8 +2467,19 @@ function export.DrawDrumInstrumentFallback(ctx)
    else
     local ok,why=switch_drum(q.project,q.track,fx,q.family,q.preset,q.selected)
     if ok then
-     if q.mode==2 then r.SetExtState("N2N_DrumInstrumentReplacements",q.family,q.selected,true) end
-     finish()
+     if q.mode==2 then
+      local saved,target=drum.remember_association(q.map,q.selected)
+      if not saved then q.error="Instrument loaded, but map association was not saved: "..tostring(target)
+      else
+       -- New file-slider entries may not appear until the FX is reloaded.
+       -- Do not reload the arranger or its patterns just to refresh this list.
+       if export.SelectDrumMap(q.track,fx,target) then
+        local state=kit_sync.seen[q.guid];if state then state.last=target end
+        r.SetProjExtState(q.project,"N2N_DrumKitSync","map:"..q.guid,target)
+       end
+       finish()
+      end
+     else finish() end
     else q.error=tostring(why) end
    end
   end
