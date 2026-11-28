@@ -1,8 +1,8 @@
 desc: N2N Drum Arranger
-version: 7.8.0-dev.31
+version: 7.8.0-dev.32
 author: Rock Kennedy
 about:
-  # N2N Drum Arranger v7.8.0-dev.31 -
+  # N2N Drum Arranger v7.8.0-dev.32 -
   GMEM song-form following, independent power switch, and pattern library.
 provides:[data] ../Data/DrumArranger/[8-BIT] 01 Game Over.txt > AHS_Music_Tech/DrumArranger/[8-BIT] 01 Game Over.txt
 provides:[data] ../Data/DrumArranger/[8-BIT] 02 Krusty Kit.txt > AHS_Music_Tech/DrumArranger/[8-BIT] 02 Krusty Kit.txt
@@ -139,7 +139,7 @@ slider17:0<-100,100,0.01>-N2N Mix Intensity
 slider18:0<-500,500,1>-Visual Sync (ms)
 
 @init
-version_display = "v7.8.0-dev.31";
+version_display = "v7.8.0-dev.32";
 init_gate = 0;
 
 fontsize = 12; // use 16 for PC and 11 for Mac
@@ -1419,6 +1419,11 @@ bank_seen=mem_pos; mem_pos+=TOTAL_TABS+1;
 lib_pair_map=mem_pos; mem_pos+=2048;
 lib_new_note=mem_pos; mem_pos+=MAX_ROWS;
 lib_new_chan=mem_pos; mem_pos+=MAX_ROWS;
+// Dedicated STRETCH scratch, independent of the user row clipboard.
+row_stretch_v=mem_pos; mem_pos+=MAX_STEPS;
+row_stretch_g=mem_pos; mem_pos+=MAX_STEPS;
+row_stretch_l=mem_pos; mem_pos+=MAX_STEPS;
+row_clip_valid=0;
 bank_epoch+=1; bank_stage_token=0; bank_announce_at=0;
 form_count=0; form_rev=-1;
 function form_find(q) local(lo,hi,m,ans) (
@@ -3543,17 +3548,17 @@ btn(draw_x, draw_y, item_w, "   STRETCH") ? (
             r_iter = r_start;
             loop(r_end - r_start,
                 row_offset = r_iter * vel_stride_row;
-                memcpy(copy_row_v_buf, basev + row_offset, st_cnt);
-                memcpy(copy_row_g_buf, baseg + row_offset, st_cnt);
-                memcpy(copy_row_l_buf, basel + row_offset, st_cnt);
+                memcpy(row_stretch_v, basev + row_offset, st_cnt);
+                memcpy(row_stretch_g, baseg + row_offset, st_cnt);
+                memcpy(row_stretch_l, basel + row_offset, st_cnt);
                 memset(basev + row_offset, 0, st_cnt); memset(baseg + row_offset, 0, st_cnt); memset(basel + row_offset, 0, st_cnt);
                 s_idx = 0; loop_limit = ceil(st_cnt / factor);
                 loop(loop_limit,
                     target_idx = s_idx * factor;
                     (target_idx < st_cnt) ? (
-                        mem[basev + row_offset + target_idx] = mem[copy_row_v_buf + s_idx];
-                        mem[baseg + row_offset + target_idx] = mem[copy_row_g_buf + s_idx];
-                        raw_len = mem[copy_row_l_buf + s_idx];
+                        mem[basev + row_offset + target_idx] = mem[row_stretch_v + s_idx];
+                        mem[baseg + row_offset + target_idx] = mem[row_stretch_g + s_idx];
+                        raw_len = mem[row_stretch_l + s_idx];
                         new_len = raw_len; is_long ? ( new_len = (raw_len < 1 ? 1 : raw_len) * factor; );
                         mem[basel + row_offset + target_idx] = new_len;
                     );
@@ -3645,7 +3650,7 @@ ty = draw_y;
 (t_e != 0) ? (
     t_e = mem[ui_edit_tab]; 
     sel_r = mem[ui_selected_row]; 
-    sel_r >= MAX_ROWS ? (sel_r = MAX_ROWS - 1; mem[ui_selected_row] = sel_r;);
+    sel_r = max(0,min(MAX_ROWS-1,floor(sel_r))); mem[ui_selected_row]=sel_r;
     ty+=25; 
     pk_w = (gfx_w-20)/128;
     // Keyboard must own the initial mouse-down; other drags cannot audition
@@ -3724,19 +3729,44 @@ gfx_drawstr("GRV:");
     // Actual note highlights and ghost note highlights use the same audio clock.
     play_step_idx=gfx_highlight_actual?gfx_phase_step:-1;
 
-    btn(10, ty+2, 77, " COPY ROW") ? ( 
-        memcpy(copy_row_v_buf, curr_pat_v_ptr + sel_r*vel_stride_row, MAX_STEPS); 
-        memcpy(copy_row_g_buf, curr_pat_g_ptr + sel_r*vel_stride_row, MAX_STEPS); 
-        memcpy(copy_row_l_buf, curr_pat_l_ptr + sel_r*vel_stride_row, MAX_STEPS); 
+    // Recompute the destination from the selected section/row at click time.
+    // Copy what is visible; on paste or clear, materialize inherited notes
+    // locally so changing one row never changes the source section.
+    rowop_tab=floor(mem[ui_edit_tab]);
+    rowop_row=max(0,min(MAX_ROWS-1,floor(mem[ui_selected_row])));
+    rowop_off=rowop_row*vel_stride_row;
+    rowop_v=vel_base+rowop_tab*vel_stride_tab;
+    rowop_g=grid_base+rowop_tab*vel_stride_tab;
+    rowop_l=step_len_base+rowop_tab*vel_stride_tab;
+    rowop_src=get_active_fallback(rowop_tab);
+    tip_offer(10,ty+2,77,BTN_H,"Copy the selected row's notes, velocities and lengths, including suggested notes.");
+    btn(10, ty+2, 77, " COPY ROW") && capture_id==0 ? (
+        rowop_src=rowop_src>0?rowop_src:rowop_tab;
+        memcpy(copy_row_v_buf,vel_base+rowop_src*vel_stride_tab+rowop_off,MAX_STEPS);
+        memcpy(copy_row_g_buf,grid_base+rowop_src*vel_stride_tab+rowop_off,MAX_STEPS);
+        memcpy(copy_row_l_buf,step_len_base+rowop_src*vel_stride_tab+rowop_off,MAX_STEPS);
+        row_clip_valid=1; row_clip_flash=time_precise()+.25; capture_id=33301;
     );
-    btn(10, ty+26, 77, " PASTE ROW") ? ( 
-        memcpy(curr_pat_v_ptr + sel_r*vel_stride_row, copy_row_v_buf, MAX_STEPS); 
-        memcpy(curr_pat_g_ptr + sel_r*vel_stride_row, copy_row_g_buf, MAX_STEPS); 
-        memcpy(curr_pat_l_ptr + sel_r*vel_stride_row, copy_row_l_buf, MAX_STEPS);
+    tip_offer(10,ty+26,77,BTN_H,row_clip_valid?"Paste into the selected row of the displayed section.":"Copy a row before pasting.");
+    btn(10, ty+26, 77, " PASTE ROW") && row_clip_valid && capture_id==0 ? (
+        rowop_src>0 && rowop_src!=rowop_tab ? (
+            memcpy(rowop_v,vel_base+rowop_src*vel_stride_tab,vel_stride_tab);
+            memcpy(rowop_g,grid_base+rowop_src*vel_stride_tab,vel_stride_tab);
+            memcpy(rowop_l,step_len_base+rowop_src*vel_stride_tab,vel_stride_tab);
+        );
+        memcpy(rowop_v+rowop_off,copy_row_v_buf,MAX_STEPS);
+        memcpy(rowop_g+rowop_off,copy_row_g_buf,MAX_STEPS);
+        memcpy(rowop_l+rowop_off,copy_row_l_buf,MAX_STEPS);
+        mem[tab_mute_base+rowop_tab] &= 1;
         scan_active_tab();
-        needs_tab_update = 1;
+        !mem[LOC_TAB_POPULATED+rowop_tab] ? (
+            mem[tab_mute_base+rowop_tab] |= 2; scan_active_tab();
+        );
+        fb_tab=get_active_fallback(rowop_tab);is_ghosting=fb_tab!=rowop_tab;
+        needs_tab_update=1; row_paste_flash=time_precise()+.25; capture_id=33302;
     );
-    
+    row_clip_flash>time_precise() ? rect(10,ty+2,3,BTN_H,.2,.9,.4,1);
+    row_paste_flash>time_precise() ? rect(10,ty+26,3,BTN_H,.2,.9,.4,1);
     btn(122, ty+28, 30, "ALL") ? ( mem[ui_vel_edit_all] = !mem[ui_vel_edit_all]; );
     mem[ui_vel_edit_all] ? ( 
         gfx_set(1, 0.8, 0.2, 1); 
@@ -3746,13 +3776,26 @@ gfx_drawstr("GRV:");
         gfx_y=ty+30; 
         gfx_drawstr("ALL"); 
     );
-    btn(10, ty+50, 77, " CLEAR ROW") ? ( 
-        memset(curr_pat_g_ptr + sel_r*vel_stride_row, 0, MAX_STEPS); 
-        memset(curr_pat_v_ptr + sel_r*vel_stride_row, 0, MAX_STEPS); 
-        memset(curr_pat_l_ptr + sel_r*vel_stride_row, 0, MAX_STEPS);
+    tip_offer(10,ty+50,77,BTN_H,"Clear this row in the displayed section, leaving all other rows intact.");
+    btn(10, ty+50, 77, " CLEAR ROW") && capture_id==0 ? (
+        rowop_src>0 && rowop_src!=rowop_tab ? (
+            memcpy(rowop_v,vel_base+rowop_src*vel_stride_tab,vel_stride_tab);
+            memcpy(rowop_g,grid_base+rowop_src*vel_stride_tab,vel_stride_tab);
+            memcpy(rowop_l,step_len_base+rowop_src*vel_stride_tab,vel_stride_tab);
+        );
+        memset(rowop_g+rowop_off,0,MAX_STEPS);
+        memset(rowop_v+rowop_off,0,MAX_STEPS);
+        memset(rowop_l+rowop_off,0,MAX_STEPS);
+        mem[tab_mute_base+rowop_tab] &= 1;
         scan_active_tab();
-        needs_tab_update = 1;
+        // An intentionally empty section must not immediately inherit again.
+        !mem[LOC_TAB_POPULATED+rowop_tab] ? (
+            mem[tab_mute_base+rowop_tab] |= 2; scan_active_tab();
+        );
+        fb_tab=get_active_fallback(rowop_tab);is_ghosting=fb_tab!=rowop_tab;
+        needs_tab_update=1;row_clear_flash=time_precise()+.25;capture_id=33303;
     );
+    row_clear_flash>time_precise() ? rect(10,ty+50,3,BTN_H,.2,.9,.4,1);
 
 
 
@@ -4368,6 +4411,7 @@ circle_hit = (
             found_head != -1 ? ( 
                 len_drag_cell_idx = found_head; 
             ) : ( 
+                mem[tab_mute_base+t_e] &= 1;
                 mem[curr_pat_g_ptr+idx] = 1; 
                 mem[curr_pat_l_ptr+idx] = 1; 
                 mem[curr_pat_v_ptr+idx] <= 0 ? mem[curr_pat_v_ptr+idx] = slider1; 
@@ -4441,6 +4485,7 @@ circle_hit = (
             
             // Determine if we are painting or erasing based on the FIRST cell we clicked
             paint_state = !mem[curr_pat_g_ptr + target_idx];
+            paint_state ? mem[tab_mute_base+t_e] &= 1;
             
             step_in_bar = hov_col % s_v; step_in_beat = hov_col % (s_v/4); target_bar = floor(hov_col / s_v);
             
