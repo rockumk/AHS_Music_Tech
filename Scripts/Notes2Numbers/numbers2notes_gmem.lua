@@ -1,5 +1,5 @@
 -- @description numbers2notes_gmem
--- @version 1.9.40
+-- @version 1.9.41
 -- @author Rock Kennedy
 -- @noindex
 -- @about
@@ -1999,7 +1999,7 @@ end
 local drum={alias={},families={},installed=nil,choices={},association_section="N2N_DrumMapAssociations"}
 for _,f in ipairs({
  {"MONSTER Drums","monsterdrums","monsterdrum"},{"Drum8","drum8"},{"Drumtastic","drumtastic"},
- {"Dum Drums","dumdrums","dd101","saikedumdrums","saikedrums","dumdrumsdd101","dd101dumdrums"},
+ {"Dum Drums","dumdrums","dumdrum","dd101","saikedumdrums","saikedumdrum","saikedrums","saikedumdrumsdd101","saikedumdrumdd101","dumdrumsdd101","dd101dumdrums"},
  {"MT-PowerDrumKit","mtpowerdrumkit","mtpowerdrumkit2","mtpowerdrumkit3"},
  {"EZDrummer","ezdrummer","ezdrummer2","ezdrummer3"},{"Pro Punk Drums","propunkdrums"},
  {"SSD5","ssd5","stevenslatedrums5"},{"Roland SRX","rolandsrx"},{"Spitfire LABS","spitfirelabs","labs"},
@@ -2032,6 +2032,7 @@ function drum.one_edit(a,b)
 end
 function drum.family(s,fuzzy)
  local k=drum.clean(s);local f=drum.alias[k]
+ if not f and (k:find("saikedrums",1,true) or k:find("saikedumdrums",1,true) or k:find("dumdrumsdd101",1,true)) then f="Dum Drums" end
  if not f and k~="" then
   local remembered=reaper.GetExtState(drum.association_section,"family:"..k)
   if remembered~="" then f=remembered end
@@ -2140,6 +2141,7 @@ function drum.remember_association(map,plugin)
  r.SetExtState(drum.association_section,"family:"..drum.clean(family),family,true)
  r.SetExtState(drum.association_section,"map:"..old:lower(),target,true)
  r.SetExtState(drum.association_section,"map:"..drum.stem(target):lower(),target,true)
+ if export.StartDrumCatalog then export.StartDrumCatalog() end
  return true,target
 end
 function drum.files(dir,ext)
@@ -2149,7 +2151,7 @@ function drum.files(dir,ext)
  end
  return out
 end
-function export.ImportDrumNoteNames()
+function export.ImportDrumNoteNames(checkpoint)
  local r=reaper;local dest=drum.dir();r.RecursiveCreateDirectory(dest,0)
  local exists={}
  for _,n in ipairs(drum.files(dest,".txt")) do exists[drum.map_name(n):lower()]=true;exists[n:lower()]=true end
@@ -2157,6 +2159,7 @@ function export.ImportDrumNoteNames()
  -- Root maps win over native maps when both are new; never overwrite migrated maps.
  for _,src in ipairs({r.GetResourcePath().."/Data/AHS_Music_Tech/DrumArranger",r.GetResourcePath().."/MIDINoteNames"}) do
   for _,n in ipairs(drum.files(src,".txt")) do
+   if checkpoint then checkpoint() end
    if n:lower()~="read_me_for_kit_info.txt" then
     local target=drum.map_name(n)
     if not exists[target:lower()] then
@@ -2190,11 +2193,12 @@ function drum.newer(a,b)
  for i=1,math.max(#a,#b) do local x,y=a[i] or 0,b[i] or 0;if x~=y then return x>y end end
  return false
 end
-function drum.refresh_installed()
+function drum.refresh_installed(checkpoint)
  local best={}
  for i=0,math.huge do
-  local ok,name=reaper.EnumInstalledFX(i);if not ok then break end
-  local exact=drum.family(name);local f=exact or drum.family(name,true)
+  local ok,name,ident=reaper.EnumInstalledFX(i);if not ok then break end
+  if checkpoint then checkpoint() end
+  local exact=drum.family(name) or drum.family(ident);local f=exact or drum.family(name,true) or drum.family(ident,true)
   if f and f~="General" then
    local x={name=name,rank=drum.rank(name),version=drum.version(name),exact=exact~=nil};local o=best[f]
    if not o or (x.exact and not o.exact) or (x.exact==o.exact and (x.rank<o.rank or (x.rank==o.rank and drum.newer(x.version,o.version)))) then best[f]=x end
@@ -2205,7 +2209,7 @@ end
 function export.DrumInstrumentFamily(s) return drum.family(s,true) end
 function export.CanonicalDrumMapName(s) return drum.map_name(s) end
 function export.BestDrumInstrument(s)
- local f=drum.family(s,true);local best=drum.installed or drum.refresh_installed()
+ local f=drum.family(s,true);local best=drum.installed or {}
  return f and best[f] and best[f].name or nil
 end
 local function installed_drum_replacement(f)
@@ -2231,19 +2235,110 @@ end
 local function installed_family(f)
  local r=reaper
  local n=export.BestDrumInstrument(f)
- if not n then drum.refresh_installed();n=export.BestDrumInstrument(f) end
+ if not n and not drum.installed and not drum.job then drum.refresh_installed();n=export.BestDrumInstrument(f) end
  if n then return n end
  -- Exact normalized matching for a newly introduced instrument family.
  local best
  local wanted=drum.clean(f)
  for i=0,math.huge do local ok,name=r.EnumInstalledFX(i);if not ok then break end
-  if wanted~="" and drum.clean(name)==wanted and (not best or drum.rank(name)<drum.rank(best)) then best=name end
+  if wanted~="" and (drum.clean(name)==wanted or drum.family(name,true)==f) and (not best or drum.rank(name)<drum.rank(best)) then best=name end
  end
  return best
 end
-function export.RefreshDrumChoices()
- export.ImportDrumNoteNames()
- local best=drum.refresh_installed();local lists={};local seen={}
+-- Compact, non-executable disk cache. The huge REAPER preset INIs are never
+-- rewritten or loaded in full, and are scanned only by a time-sliced job.
+drum.revision=0
+drum.options={}
+drum.cache_ready=false
+function drum.cache_path() return drum.dir().."/../DrumLibraryCache-v1.tsv" end
+function drum.pack(s)
+ return (tostring(s or ""):gsub("%%","%%25"):gsub("\t","%%09"):gsub("\r","%%0D"):gsub("\n","%%0A"))
+end
+function drum.unpack(s)
+ return (s:gsub("%%(%x%x)",function(x)return string.char(tonumber(x,16)) end))
+end
+function drum.publish(best,lists)
+ local options={};local added={}
+ for _,f in ipairs(drum.families) do
+  if f~="General" and best[f] then
+   options[#options+1]={selection_label=f,search=best[f].name,family=f,preset="",pluginsources=0};added[f]=true
+  end
+ end
+ for f in pairs(lists) do
+  if f~="General" and not added[f] and best[f] then
+   options[#options+1]={selection_label=f,search=best[f].name,family=f,preset="",pluginsources=0}
+  end
+ end
+ options[#options+1]={selection_label="Select Other...",search="",preset="",pluginsources=0}
+ drum.installed=best;drum.choices=lists;drum.options=options
+ drum.cache_ready=true;drum.revision=drum.revision+1
+end
+function drum.load_cache()
+ local file=io.open(drum.cache_path(),"rb")
+ if not file then return end
+ if file:read("*l")~="N2N_DRUM_CACHE_V1" then file:close();return end
+ local best,lists={},{}
+ for line in file:lines() do
+  local kind,a,b,c,d=line:match("^([IP])\t([^\t]*)\t([^\t]*)\t?([^\t]*)\t?(.*)$")
+  if kind then
+   a,b,c,d=drum.unpack(a),drum.unpack(b),drum.unpack(c),drum.unpack(d)
+   if kind=="I" and a~="" and b~="" then best[a]={name=b}
+   elseif kind=="P" and a~="" and b~="" then
+    lists[a]=lists[a] or {}
+    lists[a][#lists[a]+1]={preset=b,map=c~="" and c or nil,selection_label=d}
+   end
+  end
+ end
+ file:close();drum.publish(best,lists)
+end
+function drum.save_cache(best,lists)
+ local path=drum.cache_path();local tmp=path..".tmp"
+ local f=io.open(tmp,"wb");if not f then return end
+ local ok=f:write("N2N_DRUM_CACHE_V1\n")
+ for family,x in pairs(best) do
+  if ok then ok=f:write("I\t",drum.pack(family),"\t",drum.pack(x.name),"\t\t\n") end
+ end
+ for family,list in pairs(lists) do
+  for _,x in ipairs(list) do
+   if ok then ok=f:write("P\t",drum.pack(family),"\t",drum.pack(x.preset),"\t",drum.pack(x.map),"\t",drum.pack(x.selection_label),"\n") end
+  end
+ end
+ local closed=f:close()
+ if not ok or not closed then os.remove(tmp);return end
+ if not os.rename(tmp,path) then os.remove(path);if not os.rename(tmp,path) then os.remove(tmp) end end
+end
+-- Scan bounded blocks instead of reading giant Data= lines using file:lines().
+-- Preserve only short lines beginning Name=; never assemble serialized data.
+function drum.scan_names(path,add,checkpoint)
+ local file=io.open(path,"rb");if not file then return end
+ local partial,skip="",false
+ while true do
+  local block=file:read(65536);if not block then break end
+  local p=1
+  while p<=#block do
+   local e=block:find("\n",p,true)
+   local last=e and e-1 or #block
+   if not skip then
+    local len=last-p+1
+    if #partial+len<=4096 then partial=partial..block:sub(p,last) else partial="";skip=true end
+   end
+   if e then
+    if not skip and partial:sub(1,5)=="Name=" then add(partial:sub(6):gsub("\r$","")) end
+    partial="";skip=false;p=e+1
+   else break end
+  end
+  checkpoint()
+ end
+ if not skip and partial:sub(1,5)=="Name=" then add(partial:sub(6):gsub("\r$","")) end
+ file:close()
+end
+function drum.build_catalog()
+ local deadline=reaper.time_precise()+.003
+ local function checkpoint()
+  if reaper.time_precise()>=deadline then coroutine.yield();deadline=reaper.time_precise()+.003 end
+ end
+ export.ImportDrumNoteNames(checkpoint)
+ local best=drum.refresh_installed(checkpoint);local lists,seen={},{}
  local function add(f,n,map,kit)
   if not f then return end
   local key=f.."\0"..n:lower();if seen[key] then return end;seen[key]=true
@@ -2255,39 +2350,46 @@ function export.RefreshDrumChoices()
   if associated=="" or drum.stem(associated):lower()==drum.stem(n):lower() then
    local f,k=drum.split(n);if f then add(f,drum.stem(n),n,k) end
   end
+  checkpoint()
  end
- -- Do not decode the INIs here. Only read names to include custom saved presets.
- -- Large preset data lines are discarded, and this runs only when opening the builder.
+ -- Publish installed instruments and maps immediately; user presets follow.
+ for _,list in pairs(lists) do table.sort(list,function(a,b)return a.selection_label:lower()<b.selection_label:lower() end) end
+ if not drum.cache_ready then
+  local snapshot={}
+  for f,list in pairs(lists) do snapshot[f]={table.unpack(list)} end
+  drum.publish(best,snapshot)
+ end
  for _,n in ipairs(drum.files(reaper.GetResourcePath().."/presets",".ini")) do
   if n:lower():match("^js%-") and n:lower():find("n2n drum arranger",1,true) then
-   local file=io.open(reaper.GetResourcePath().."/presets/"..n,"rb")
-   if file then for line in file:lines() do
-    if line:sub(1,5)=="Name=" then
-     local name=line:sub(6):gsub("\r$","")
-     local associated=drum.association(name)
-     local f,k=drum.split(associated~="" and associated or name)
-     if f then
-      if associated~="" and drum.stem(associated):lower()~=drum.stem(name):lower() then k=k.." (saved preset)" end
-      add(f,name,nil,k)
-     end
+   drum.scan_names(reaper.GetResourcePath().."/presets/"..n,function(name)
+    local associated=drum.association(name)
+    local f,k=drum.split(associated~="" and associated or name)
+    if f then
+     if associated~="" and drum.stem(associated):lower()~=drum.stem(name):lower() then k=k.." (saved preset)" end
+     add(f,name,nil,k)
     end
-   end;file:close() end
+   end,checkpoint)
   end
  end
  for _,list in pairs(lists) do table.sort(list,function(a,b)return a.selection_label:lower()<b.selection_label:lower() end) end
- drum.choices=lists
- local options={}
- local added={}
- for _,f in ipairs(drum.families) do if f~="General" and best[f] then
-  options[#options+1]={selection_label=f,search=best[f].name,family=f,preset="",pluginsources=0};added[f]=true
- end end
- for f in pairs(lists) do
-  if f~="General" and not added[f] and best[f] then
-   options[#options+1]={selection_label=f,search=best[f].name,family=f,preset="",pluginsources=0}
-  end
+ drum.publish(best,lists);drum.save_cache(best,lists)
+end
+function export.StartDrumCatalog()
+ if not drum.started then drum.started=true;drum.load_cache() end
+ if drum.job then drum.refresh_requested=true;return end
+ drum.job=coroutine.create(drum.build_catalog)
+end
+function export.ServiceDrumCatalog()
+ if not drum.job then return end
+ local ok,why=coroutine.resume(drum.job)
+ if not ok or coroutine.status(drum.job)=="dead" then
+  drum.job=nil
+  if not ok then reaper.ShowConsoleMsg("N2N drum catalog: "..tostring(why).."\n") end
+  if drum.refresh_requested then drum.refresh_requested=false;export.StartDrumCatalog() end
  end
- options[#options+1]={selection_label="Select Other...",search="",preset="",pluginsources=0}
- return options
+end
+function export.RefreshDrumChoices()
+ return drum.options,drum.revision,drum.job~=nil,drum.cache_ready
 end
 function export.FilterDrumChoices(choice,current)
  local f=choice and (choice.family or drum.family(choice.search,true))
