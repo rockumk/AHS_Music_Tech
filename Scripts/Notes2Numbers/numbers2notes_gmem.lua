@@ -1,5 +1,5 @@
 -- @description numbers2notes_gmem
--- @version 1.9.37
+-- @version 1.9.38
 -- @author Rock Kennedy
 -- @noindex
 -- @about
@@ -2251,7 +2251,10 @@ function export.RefreshDrumChoices()
   list[#list+1]={selection_label=kit,preset=n,map=map}
  end
  for _,n in ipairs(drum.files(drum.dir(),".txt")) do
-  local f,k=drum.split(n);if f then add(f,drum.stem(n),n,k) end
+  local associated=drum.association(n)
+  if associated=="" or drum.stem(associated):lower()==drum.stem(n):lower() then
+   local f,k=drum.split(n);if f then add(f,drum.stem(n),n,k) end
+  end
  end
  -- Do not decode the INIs here. Only read names to include custom saved presets.
  -- Large preset data lines are discarded, and this runs only when opening the builder.
@@ -2259,7 +2262,15 @@ function export.RefreshDrumChoices()
   if n:lower():match("^js%-") and n:lower():find("n2n drum arranger",1,true) then
    local file=io.open(reaper.GetResourcePath().."/presets/"..n,"rb")
    if file then for line in file:lines() do
-    if line:sub(1,5)=="Name=" then local name=line:sub(6):gsub("\r$","");local f,k=drum.split(name);if f then add(f,name,nil,k) end end
+    if line:sub(1,5)=="Name=" then
+     local name=line:sub(6):gsub("\r$","")
+     local associated=drum.association(name)
+     local f,k=drum.split(associated~="" and associated or name)
+     if f then
+      if associated~="" and drum.stem(associated):lower()~=drum.stem(name):lower() then k=k.." (saved preset)" end
+      add(f,name,nil,k)
+     end
+    end
    end;file:close() end
   end
  end
