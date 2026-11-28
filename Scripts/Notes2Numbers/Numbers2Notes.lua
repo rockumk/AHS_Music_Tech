@@ -1,5 +1,5 @@
 -- @description Numbers2Notes
--- @version 2.0.4-dev.42
+-- @version 2.0.4-dev.43
 -- @author Rock Kennedy
 -- @about
 --   # Numbers2Notes 2.0.3
@@ -16,6 +16,7 @@
 --   numbers2notes_spectrum.lua
 
 -- @changelog
+--   + Import drum maps without duplicate prefixes; match instruments and filter drum presets.
 --   + Open the actual N2N Drum Arranger map directory from the Drums tab.
 --   + Combined Theory and Chains into one scrollable Theory panel.
 --   + Added Drums tab with a shortcut to REAPER's MIDI note names folder.
@@ -444,9 +445,8 @@ function Check_Plugins_On_Startup()
         {name = "N2N Arp", ext = ".jsfx", source = 3},
         {name = "N2N Drum Arranger", ext = ".jsfx", source = 3},
         -- Added your bundled VSTis (Fallback strings will catch VST3 vs CLAP differences)
-        {name = "CLAP: Surge XT", fallback = "VST3i: Surge XT", ext = "", source = 8},
-        {name = "Monster Drums", fallback = "VSTi: MONSTER Drums v3", ext = "", source = 21},
-        {name = "Monster Drums", fallback = "VSTi: MONSTER Drums v3", ext = "", source = 22}
+        {name = "CLAP: Surge XT", fallback = "VST3i: Surge XT", ext = "", source = 8}
+        -- Drum instruments are optional; the track builder offers installed families.
     }
 
     local track_idx = reaper.CountTracks(0)
@@ -1062,6 +1062,21 @@ local track_builder_was_open = false
 function Draw_Track_Builder_Modal()
     -- Only trigger OpenPopup exactly on the frame the state transitions to true
     if is_track_builder_open and not track_builder_was_open then
+        if gmem_export.RefreshDrumChoices then
+            local instruments = gmem_export.RefreshDrumChoices()
+            for _,tr in ipairs(config.track_recipe) do
+                if tr.type == 31 then
+                    local prev = tr.vsti_choice
+                    local family = prev and gmem_export.DrumInstrumentFamily(prev.search)
+                    tr.vsti_list = instruments
+                    local selected
+                    for _,opt in ipairs(instruments) do if family and opt.family == family then selected=opt;break end end
+                    if not selected and prev and not family and prev.search and prev.search~="" then selected=prev end
+                    tr.vsti_choice = selected or instruments[1]
+                    tr.preset_list,tr.preset_choice = gmem_export.FilterDrumChoices(tr.vsti_choice,tr.preset_choice)
+                end
+            end
+        end
         reaper.ImGui_OpenPopup(ctx, "Configure N2N Tracks")
     end
     track_builder_was_open = is_track_builder_open
@@ -1181,6 +1196,9 @@ function Draw_Track_Builder_Modal()
                     dropdown_x_offset = dropdown_x_offset + 340
                 end
 
+                if tr.type == 31 and gmem_export.FilterDrumChoices then
+                    tr.preset_list,tr.preset_choice = gmem_export.FilterDrumChoices(tr.vsti_choice,tr.preset_choice)
+                end
                 if tr.preset_list and tr.preset_choice then
                     reaper.ImGui_SameLine(ctx, dropdown_x_offset)
                     local preset_changed, new_preset =
@@ -2558,7 +2576,7 @@ Form: I V C V C B C O]]
             r.ImGui_Dummy(ctx,0,8)
             r.ImGui_Text(ctx,"Drum Maps")
             r.ImGui_Separator(ctx)
-            local midi_note_names_path = r.GetResourcePath() .. "/Data/AHS_Music_Tech/DrumArranger"
+            local midi_note_names_path = r.GetResourcePath() .. "/Data/AHS_Music_Tech/DrumArranger/MIDINoteNames"
             if r.ImGui_Button(ctx,"Open Drum Arranger Map Directory",0,30) then
                 if r.CF_ShellExecute then
                     r.CF_ShellExecute(midi_note_names_path)
@@ -2567,6 +2585,10 @@ Form: I V C V C B C O]]
                 end
             end
             r.ImGui_TextWrapped(ctx,midi_note_names_path)
+            if gmem_export.ImportDrumNoteNames and r.ImGui_Button(ctx,"Import New MIDI Note Names",0,30) then
+                local n=gmem_export.ImportDrumNoteNames()
+                r.ShowMessageBox(tostring(n).." new drum maps imported. Existing maps were not overwritten.","Drum Maps",0)
+            end
         end
         if feedback_tab_mode == 12 then
             r.ImGui_Dummy(ctx,0,8)
@@ -4132,6 +4154,17 @@ function Compile_Dynamic_Track_Table(recipe)
                 local active_choice = tr.vsti_choice or tr.vst_choice or tr.audio_choice
 
                 local chosen_drum_preset = tr.preset_choice and tr.preset_choice.preset or nil
+                if tr.type == 31 then
+                    t_data.drum_preset = chosen_drum_preset
+                    t_data.drum_map = tr.preset_choice and tr.preset_choice.map or nil
+                    if active_choice and gmem_export.BestDrumInstrument then
+                        local best = gmem_export.BestDrumInstrument(active_choice.search)
+                        if best then
+                            local choice = {};for k,v in pairs(active_choice) do choice[k]=v end
+                            choice.search=best;active_choice=choice
+                        end
+                    end
+                end
 
                 for _, fx_info in ipairs(t_data[5]) do
                     if fx_info[1] == "REPLACEFX" and active_choice then
@@ -4144,14 +4177,13 @@ function Compile_Dynamic_Track_Table(recipe)
                     end
                 end
 
-                if tr.type == 31 and chosen_drum_preset and chosen_drum_preset ~= "" then
+                if tr.type == 31 then
                     for _, fx_info in ipairs(t_data[5]) do
-                        if
-                            fx_info[1] and
-                                (fx_info[1]:find("N2N Drum Arranger") or fx_info[1]:find("N2N Rhythm") or
-                                    (active_choice and fx_info[1] == (active_choice.search or "")))
-                         then
+                        if fx_info[1] and fx_info[1]:find("N2N Drum Arranger",1,true) then
                             fx_info[3] = chosen_drum_preset
+                        elseif active_choice and fx_info[1] == (active_choice.search or "") then
+                            -- The native kit is selected from the arranger's actual map after loading.
+                            fx_info[3] = nil
                         end
                     end
                 end
@@ -4289,11 +4321,14 @@ local function Safe_Add_FX(track, fx_search_name, preset_name, source_id)
     end
     local fx_idx = reaper.TrackFX_AddByName(track, fx_search_name, false, -1)
     if fx_idx >= 0 then
+        local loaded = true
         if preset_name and preset_name ~= "" then
-            reaper.TrackFX_SetPreset(track, fx_idx, preset_name)
+            loaded = reaper.TrackFX_SetPreset(track, fx_idx, preset_name)
         end
+        return fx_idx,loaded
     else
         table.insert(G_MISSING_PLUGINS, {name = fx_search_name, source = source_id or 0})
+        return -1,false
     end
 end
 
@@ -4344,6 +4379,7 @@ function Build_Single_Track(tr)
         reaper.GetSetMediaTrackInfo_String(track_to_use, "P_EXT:N2N:ID", unique_id, true)
 
         local plug_order = 1000
+        local arranger_idx,arranger_ready
         for _, fx_info in ipairs(tr[5]) do
             local fx_name = fx_info[1]
             local fx_enabled = fx_info[2]
@@ -4351,13 +4387,23 @@ function Build_Single_Track(tr)
             local fx_source = fx_info[4] or 0
 
             if fx_name and fx_name ~= "" then
-                Safe_Add_FX(track_to_use, fx_name, fx_preset, fx_source)
-                local added_idx = reaper.TrackFX_GetByName(track_to_use, fx_name, false)
-                if added_idx >= 0 then
+                local added_idx,loaded = Safe_Add_FX(track_to_use, fx_name, fx_preset, fx_source)
+                if added_idx and added_idx >= 0 then
                     reaper.TrackFX_SetEnabled(track_to_use, added_idx, fx_enabled)
+                    if tr_type==31 and fx_name:find("N2N Drum Arranger",1,true) then
+                        arranger_idx=added_idx
+                        arranger_ready=loaded and fx_preset and fx_preset~=""
+                        if not arranger_ready and tr.drum_map and gmem_export.SelectDrumMap then
+                            arranger_ready=gmem_export.SelectDrumMap(track_to_use,added_idx,tr.drum_map)
+                        end
+                    end
                 end
             end
             plug_order = plug_order - 1
+        end
+        if arranger_idx and arranger_ready and gmem_export.SyncDrumInstrument then
+            local ok,why=gmem_export.SyncDrumInstrument(0,track_to_use,arranger_idx)
+            if not ok then reaper.ShowConsoleMsg("N2N drum kit: "..tostring(why).."\n") end
         end
     end
 
@@ -9402,6 +9448,7 @@ reaper.atexit(function()
     reaper.DeleteExtState("N2N_EDITOR_WINDOWS","numbers2notes:focus",false)
 end)
 LoadLastNumbers2NotesChart()
+if gmem_export.ImportDrumNoteNames then gmem_export.ImportDrumNoteNames() end
 
 -- RUN THE STARTUP AUDIT
 local errors_found = Check_Plugins_On_Startup()
