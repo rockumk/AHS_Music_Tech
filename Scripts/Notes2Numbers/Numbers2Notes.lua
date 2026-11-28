@@ -1,5 +1,5 @@
 -- @description Numbers2Notes
--- @version 2.0.4-dev.44
+-- @version 2.0.4-dev.45
 -- @author Rock Kennedy
 -- @about
 --   # Numbers2Notes 2.0.3
@@ -16,6 +16,7 @@
 --   numbers2notes_spectrum.lua
 
 -- @changelog
+--   + Associate unrecognized drum maps with a user-selected instrument and clean filename prefix.
 --   + Offer replacement instruments when a drum kit's instrument is unavailable.
 --   + Import drum maps without duplicate prefixes; match instruments and filter drum presets.
 --   + Open the actual N2N Drum Arranger map directory from the Drums tab.
