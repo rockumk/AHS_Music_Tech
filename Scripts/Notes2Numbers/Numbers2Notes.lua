@@ -1,5 +1,5 @@
 -- @description Numbers2Notes
--- @version 2.0.4-dev.47
+-- @version 2.0.4-dev.48
 -- @author Rock Kennedy
 -- @about
 --   # Numbers2Notes 2.0.3
@@ -16,6 +16,7 @@
 --   numbers2notes_spectrum.lua
 
 -- @changelog
+--   + Build the drum library incrementally at startup and reuse a compact cached catalog in Setup and Render.
 --   + Center drum instrument replacement dialog over its requesting Drum Arranger window.
 --   + Synchronize a stable drum kit selection during playback after a half-second delay.
 --   + Associate unrecognized drum maps with a user-selected instrument and clean filename prefix.
@@ -1062,12 +1063,17 @@ end
 is_track_builder_open = false -- Global state
 
 local track_builder_was_open = false
+local drum_catalog_revision = -1
+local drum_catalog_scanning = false
+local drum_catalog_ready = false
 
 function Draw_Track_Builder_Modal()
-    -- Only trigger OpenPopup exactly on the frame the state transitions to true
-    if is_track_builder_open and not track_builder_was_open then
-        if gmem_export.RefreshDrumChoices then
-            local instruments = gmem_export.RefreshDrumChoices()
+    -- Consume a small in-memory snapshot; never scan preset INIs from the modal.
+    if is_track_builder_open and gmem_export.RefreshDrumChoices then
+        local instruments,revision,scanning,ready = gmem_export.RefreshDrumChoices()
+        drum_catalog_scanning,drum_catalog_ready=scanning,ready
+        if ready and revision~=drum_catalog_revision then
+            drum_catalog_revision=revision
             for _,tr in ipairs(config.track_recipe) do
                 if tr.type == 31 then
                     local prev = tr.vsti_choice
@@ -1081,6 +1087,8 @@ function Draw_Track_Builder_Modal()
                 end
             end
         end
+    end
+    if is_track_builder_open and not track_builder_was_open then
         reaper.ImGui_OpenPopup(ctx, "Configure N2N Tracks")
     end
     track_builder_was_open = is_track_builder_open
@@ -1860,6 +1868,7 @@ function IM_GUI_Loop()
         gmem_export.PublishTrackIdentity(false)
         gmem_export.ServicePatternLibrary()
         if gmem_export.ServiceDrumPatternSets then gmem_export.ServiceDrumPatternSets() end
+        if gmem_export.ServiceDrumCatalog then gmem_export.ServiceDrumCatalog() end
         if gmem_export.ServiceDrumKitSync then gmem_export.ServiceDrumKitSync() end
     end
     local rv
@@ -9455,7 +9464,7 @@ reaper.atexit(function()
     reaper.DeleteExtState("N2N_EDITOR_WINDOWS","numbers2notes:focus",false)
 end)
 LoadLastNumbers2NotesChart()
-if gmem_export.ImportDrumNoteNames then gmem_export.ImportDrumNoteNames() end
+if gmem_export.StartDrumCatalog then gmem_export.StartDrumCatalog() end
 
 -- RUN THE STARTUP AUDIT
 local errors_found = Check_Plugins_On_Startup()
