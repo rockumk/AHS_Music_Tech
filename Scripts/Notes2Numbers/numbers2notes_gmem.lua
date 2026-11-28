@@ -1,5 +1,5 @@
 -- @description numbers2notes_gmem
--- @version 1.9.39
+-- @version 1.9.40
 -- @author Rock Kennedy
 -- @noindex
 -- @about
@@ -2442,8 +2442,28 @@ function export.DrawDrumInstrumentFallback(ctx)
   if not q.opened then table.remove(kit_sync.pending,1);return end
   q.invalid=true
  end
- if not q.opened then r.ImGui_OpenPopup(ctx,"No match found##N2NDrumInstrument");q.opened=true end
- local shown=r.ImGui_BeginPopupModal(ctx,"No match found##N2NDrumInstrument",nil,r.ImGui_WindowFlags_AlwaysAutoResize())
+ if not q.opened then
+  q.opened=true
+  r.ImGui_OpenPopup(ctx,"No match found##N2NDrumInstrument")
+  -- Resolve this exact FX instance, not a title shared by multiple arrangers.
+  local hwnd=fx~=nil and r.TrackFX_GetFloatingWindow(q.track,fx)
+  if hwnd and r.JS_Window_GetRect and (not r.JS_Window_IsVisible or r.JS_Window_IsVisible(hwnd)) then
+   local ok,left,top,right,bottom=r.JS_Window_GetRect(hwnd)
+   if ok and right>left and math.abs(bottom-top)>0 then
+    q.cx,q.cy=(left+right)/2,(top+bottom)/2
+    if r.ImGui_PointConvertNative then q.cx,q.cy=r.ImGui_PointConvertNative(ctx,q.cx,q.cy,false) end
+   end
+  end
+  if not q.cx then
+   local x,y=r.ImGui_GetWindowPos(ctx)
+   local w,h=r.ImGui_GetWindowSize(ctx)
+   q.cx,q.cy=x+w/2,y+h/2
+  end
+  r.ImGui_SetNextWindowFocus(ctx)
+ end
+ -- Use a center pivot even as the dialog expands to the instrument picker.
+ if q.cx then r.ImGui_SetNextWindowPos(ctx,q.cx,q.cy,r.ImGui_Cond_Always(),.5,.5) end
+ local shown=r.ImGui_BeginPopupModal(ctx,"No match found##N2NDrumInstrument",nil,r.ImGui_WindowFlags_AlwaysAutoResize()|r.ImGui_WindowFlags_NoSavedSettings())
  if not shown then q.opened=false;return end
  local function finish()
   table.remove(kit_sync.pending,1);r.ImGui_CloseCurrentPopup(ctx)
