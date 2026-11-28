@@ -1,5 +1,5 @@
 -- @description numbers2notes_gmem
--- @version 1.9.35
+-- @version 1.9.36
 -- @author Rock Kennedy
 -- @noindex
 -- @about
@@ -2275,14 +2275,22 @@ local function switch_drum(project,track,arranger,f,preset,replacement)
  if not dest then return false,why end
  ensure_drum_audio(dest,fx)
  if dest==track then
+  local _,previous=r.GetSetMediaTrackInfo_String(track,"P_EXT:N2N_ACTIVE_DRUM_FX","",false)
+  local unknown={}
+  local recognized=false
   for i=arranger+1,r.TrackFX_GetCount(track)-1 do
-   local ok,n=r.TrackFX_GetFXName(track,i,"");local family=ok and drum.family(n,true)
-   local fmt=ok and n:lower():match("^%s*([^:]+):")
-   local instrument=fmt=="vsti" or fmt=="vst3i" or fmt=="vst2i" or fmt=="clapi" or fmt=="aui" or fmt=="lv2i"
-   if i~=fx and ((family and family~="General") or instrument) then
-    r.TrackFX_SetEnabled(track,i,false)
+   if i~=fx then
+    local ok,n=r.TrackFX_GetFXName(track,i,"");local family=ok and drum.family(n,true)
+    local fmt=ok and n:lower():match("^%s*([^:]+):")
+    local instrument=fmt=="vsti" or fmt=="vst3i" or fmt=="vst2i" or fmt=="clapi" or fmt=="aui" or fmt=="lv2i"
+    if (family and family~="General") or (previous and previous~="" and r.TrackFX_GetFXGUID(track,i)==previous) then
+     recognized=true;r.TrackFX_SetEnabled(track,i,false)
+    elseif instrument and r.TrackFX_GetEnabled(track,i) then unknown[#unknown+1]=i end
    end
   end
+  -- If the old instrument wasn't recognized, bypass only an unambiguous candidate.
+  if not recognized and #unknown==1 then r.TrackFX_SetEnabled(track,unknown[1],false) end
+  r.GetSetMediaTrackInfo_String(track,"P_EXT:N2N_ACTIVE_DRUM_FX",r.TrackFX_GetFXGUID(track,fx),true)
  end
  r.TrackFX_SetEnabled(dest,fx,true)
  r.MarkProjectDirty(project)
@@ -2344,7 +2352,7 @@ function export.DrawDrumInstrumentFallback(ctx)
  end
  if not q.opened then r.ImGui_OpenPopup(ctx,"No match found##N2NDrumInstrument");q.opened=true end
  local shown=r.ImGui_BeginPopupModal(ctx,"No match found##N2NDrumInstrument",nil,r.ImGui_WindowFlags_AlwaysAutoResize())
- if not shown then return end
+ if not shown then q.opened=false;return end
  local function finish()
   table.remove(kit_sync.pending,1);r.ImGui_CloseCurrentPopup(ctx)
  end
@@ -2354,9 +2362,9 @@ function export.DrawDrumInstrumentFallback(ctx)
  elseif q.mode==0 then
   r.ImGui_Text(ctx,"No match found for "..q.family)
   r.ImGui_TextWrapped(ctx,"Map: "..q.map)
-  if r.ImGui_Button(ctx,"Keep the current instrument",340,0) then finish()
-  elseif r.ImGui_Button(ctx,"Load a replacement instrument",340,0) then q.mode=1;q.list=replacement_list()
-  elseif r.ImGui_Button(ctx,"Load a replacement instrument and use it from now on",340,0) then q.mode=2;q.list=replacement_list() end
+  if r.ImGui_Button(ctx,"Keep the current instrument",490,0) then finish()
+  elseif r.ImGui_Button(ctx,"Load a replacement instrument",490,0) then q.mode=1;q.list=replacement_list()
+  elseif r.ImGui_Button(ctx,"Load a replacement instrument and use it from now on",490,0) then q.mode=2;q.list=replacement_list() end
  else
   r.ImGui_Text(ctx,q.mode==2 and "Choose a replacement to remember" or "Choose a replacement for this track")
   r.ImGui_SetNextItemWidth(ctx,460)
