@@ -1,5 +1,5 @@
 -- @description numbers2notes_gmem
--- @version 1.9.34
+-- @version 1.9.35
 -- @author Rock Kennedy
 -- @noindex
 -- @about
@@ -1989,7 +1989,7 @@ end
 
 -- Drum map is authoritative. Do not monitor instrument preset changes or
 -- set a Drum Arranger FX preset: that could replace all serialized patterns.
-local kit_sync={poll=0,seen={},project=nil}
+local kit_sync={poll=0,seen={},project=nil,pending={}}
 function kit_sync.map_name(track,fx)
     local ok,name=reaper.TrackFX_GetFormattedParamValue(track,fx,9,"")
     if not ok then return "" end
@@ -2004,7 +2004,7 @@ for _,f in ipairs({
  {"EZDrummer","ezdrummer","ezdrummer2","ezdrummer3"},{"Pro Punk Drums","propunkdrums"},
  {"SSD5","ssd5","stevenslatedrums5"},{"Roland SRX","rolandsrx"},{"Spitfire LABS","spitfirelabs","labs"},
  {"AVL Drumkits","avldrumkits","avldrumkit"},{"Kick Back","kickback"},{"Dr. Nine","drnine","dr9"},
- {"Scoring Synth","scoringsynth"},{"Tukan PADS","tukanpads","pads","padstukan"},{"General","general"}
+ {"Scoring Synth","scoringsynth"},{"Tukan PADS","tukanpads","pads","padstukan","padstukanstudios"},{"General","general"}
 }) do
  drum.families[#drum.families+1]=f[1]
  for i=2,#f do drum.alias[f[i]]=f[1] end
@@ -2014,6 +2014,8 @@ function drum.clean(s)
  s=s:gsub("^vst3i?%s*:%s*",""):gsub("^vst2i?%s*:%s*",""):gsub("^vsti?%s*:%s*","")
     :gsub("^clapi?%s*:%s*",""):gsub("^aui?%s*:%s*",""):gsub("^js%s*:%s*","")
  s=s:gsub("%b()",""):gsub("%.jsfx%s*$",""):gsub("%s+$","")
+ -- JS effects sometimes expose a repository-relative path as their display name.
+ s=s:gsub("\\","/"):match("([^/]+)$") or s
  s=s:gsub("[%s_%-]+version%s*%d+[%d%.]*%s*$",""):gsub("[%s_%-]+v%s*%d+[%d%.]*%s*$",""):gsub("%s+%d+[%d%.]*%s*$","")
  return (s:gsub("[^%w]",""))
 end
@@ -2030,7 +2032,11 @@ function drum.one_edit(a,b)
 end
 function drum.family(s,fuzzy)
  local k=drum.clean(s);local f=drum.alias[k]
- if f or not fuzzy or #k<7 then return f end
+ if f or not fuzzy then return f end
+ -- Accept a known family followed by a version without whitespace, e.g. MonsterDrumsV3.
+ local stripped=k:gsub("v%d+$","")
+ if stripped~=k and drum.alias[stripped] then return drum.alias[stripped] end
+ if #k<7 then return nil end
  for a,v in pairs(drum.alias) do
   if v~="General" and #a>=7 and drum.one_edit(k,a) then
    if f and f~=v then return nil end;f=v
@@ -2135,6 +2141,39 @@ function export.BestDrumInstrument(s)
  local f=drum.family(s,true);local best=drum.installed or drum.refresh_installed()
  return f and best[f] and best[f].name or nil
 end
+local function installed_drum_replacement(f)
+ local r=reaper
+ local saved=r.GetExtState("N2N_DrumInstrumentReplacements",f)
+ if saved=="" then return nil end
+ for i=0,math.huge do local ok,n=r.EnumInstalledFX(i);if not ok then break end
+  if n==saved then return n end
+ end
+end
+local function sync_family(map)
+ local f,k=drum.split(map)
+ if f then return f,k end
+ -- A deliberately prefixed map from a newer library can identify a family
+ -- even before it has been added to the built-in alias table.
+ local p,kit=drum.stem(map):match("^(.-) %- (.+)$")
+ if p and p:lower()~="general" then return p,kit end
+end
+local function is_same_plugin(a,b)
+ return (a or ""):lower()==(b or ""):lower() or
+  (drum.rank(a or "")==drum.rank(b or "") and drum.clean(a)==drum.clean(b))
+end
+local function installed_family(f)
+ local r=reaper
+ local n=export.BestDrumInstrument(f)
+ if not n then drum.refresh_installed();n=export.BestDrumInstrument(f) end
+ if n then return n end
+ -- Exact normalized matching for a newly introduced instrument family.
+ local best
+ local wanted=drum.clean(f)
+ for i=0,math.huge do local ok,name=r.EnumInstalledFX(i);if not ok then break end
+  if wanted~="" and drum.clean(name)==wanted and (not best or drum.rank(name)<drum.rank(best)) then best=name end
+ end
+ return best
+end
 function export.RefreshDrumChoices()
  export.ImportDrumNoteNames()
  local best=drum.refresh_installed();local lists={};local seen={}
@@ -2183,56 +2222,167 @@ function export.SelectDrumMap(track,fx,map)
  end
  return false
 end
-function kit_sync.find_on(track,f)
- local r=reaper
+function kit_sync.find_on(track,f,replacement)
+ local r=reaper;local first
  for fx=0,r.TrackFX_GetCount(track)-1 do
   local ok,n=r.TrackFX_GetFXName(track,fx,"")
-  if ok and drum.family(n,true)==f then return fx end
+  local matches=ok and ((replacement and is_same_plugin(n,replacement)) or
+   (not replacement and (drum.family(n,true)==f or drum.clean(n)==drum.clean(f))))
+  if matches then
+   if r.TrackFX_GetEnabled(track,fx) then return fx end
+   first=first or fx
+  end
  end
+ return first
 end
-function kit_sync.instrument(project,track,f,arranger)
- local r=reaper;local fx=kit_sync.find_on(track,f)
+function kit_sync.instrument(project,track,f,arranger,replacement)
+ local r=reaper;local fx=kit_sync.find_on(track,f,replacement)
  if fx then return track,fx end
  local dest,dfx
  for i=0,r.GetTrackNumSends(track,0)-1 do
   if r.GetTrackSendInfo_Value(track,0,i,"B_MUTE")==0 and (math.floor(r.GetTrackSendInfo_Value(track,0,i,"I_MIDIFLAGS"))&31)~=31 then
    local d=r.GetTrackSendInfo_Value(track,0,i,"P_DESTTRACK")
    if d and r.ValidatePtr2(project,d,"MediaTrack*") then
-    local x=kit_sync.find_on(d,f)
+    local x=kit_sync.find_on(d,f,replacement)
     if x then if dest and dest~=d then return nil,nil,"Multiple matching MIDI destinations" end;dest,dfx=d,x end
    end
   end
  end
  if dest then return dest,dfx end
- local name=export.BestDrumInstrument(f)
+ local name=replacement or installed_family(f)
  if not name then return nil,nil,"Instrument not installed: "..f end
- -- Place the instrument directly after the arranger, before downstream FX.
+ -- Place it before downstream audio effects, without replacing arranger state.
  fx=r.TrackFX_AddByName(track,name,false,-1000-(arranger+1))
  if fx<0 then return nil,nil,"Could not load "..name end
  return track,fx
 end
-function export.SyncDrumInstrument(project,track,arranger)
- local r=reaper;local map=kit_sync.map_name(track,arranger)
- local f,preset=drum.split(map)
- if not f or f=="General" then return true end
- local dest,fx,why=kit_sync.instrument(project,track,f,arranger)
+local function ensure_drum_audio(track,fx)
+ local r=reaper
+ -- Do not shrink existing track channel counts or remove the downmix.
+ if r.TrackFX_GetIOSize then
+  local _,_,outputs=r.TrackFX_GetIOSize(track,fx)
+  if outputs and outputs>2 and outputs<=64 then
+   local needed=math.min(64,math.ceil(outputs/2)*2)
+   if r.GetMediaTrackInfo_Value(track,"I_NCHAN")<needed then
+    r.SetMediaTrackInfo_Value(track,"I_NCHAN",needed)
+   end
+  end
+ end
+end
+local function switch_drum(project,track,arranger,f,preset,replacement)
+ local r=reaper
+ local dest,fx,why=kit_sync.instrument(project,track,f,arranger,replacement)
  if not dest then return false,why end
- -- Preserve previous instruments and their settings; bypass other recognized
- -- drum families on this same chain instead of deleting their FX state.
+ ensure_drum_audio(dest,fx)
  if dest==track then
-  for i=0,r.TrackFX_GetCount(track)-1 do
+  for i=arranger+1,r.TrackFX_GetCount(track)-1 do
    local ok,n=r.TrackFX_GetFXName(track,i,"");local family=ok and drum.family(n,true)
-   if family and family~="General" and i~=fx then r.TrackFX_SetEnabled(track,i,false) end
+   local fmt=ok and n:lower():match("^%s*([^:]+):")
+   local instrument=fmt=="vsti" or fmt=="vst3i" or fmt=="vst2i" or fmt=="clapi" or fmt=="aui" or fmt=="lv2i"
+   if i~=fx and ((family and family~="General") or instrument) then
+    r.TrackFX_SetEnabled(track,i,false)
+   end
   end
  end
  r.TrackFX_SetEnabled(dest,fx,true)
- if preset:lower()~="default" then
+ r.MarkProjectDirty(project)
+ -- A substitute instrument need not have the original instrument's kit names.
+ if not replacement and preset and preset:lower()~="default" then
   local _,current=r.TrackFX_GetPreset(dest,fx,"")
   if current~=preset and not r.TrackFX_SetPreset(dest,fx,preset) then
-   return false,"Instrument preset not found: "..f.." - "..preset
+   return false,"Instrument loaded; native preset not found: "..f.." - "..preset
   end
  end
- r.MarkProjectDirty(project);return true
+ return true
+end
+function export.SyncDrumInstrument(project,track,arranger)
+ local r=reaper
+ if project==0 then project=r.EnumProjects(-1,"") end
+ local map=kit_sync.map_name(track,arranger)
+ local f,preset=sync_family(map)
+ if not f or f=="General" then return true end
+ local replacement
+ local existing=kit_sync.find_on(track,f)
+ if not existing and not installed_family(f) then replacement=installed_drum_replacement(f) end
+ local ok,why=switch_drum(project,track,arranger,f,preset,replacement)
+ if not ok and why and (why:find("Instrument not installed:",1,true) or why:find("Could not load ",1,true)) then
+  local guid=r.TrackFX_GetFXGUID(track,arranger)
+  for _,q in ipairs(kit_sync.pending) do
+   if q.project==project and q.guid==guid and q.map==map then return true end
+  end
+  kit_sync.pending[#kit_sync.pending+1]={project=project,track=track,guid=guid,map=map,family=f,preset=preset,filter="",mode=0,selected=nil}
+  return true
+ end
+ return ok,why
+end
+local function pending_arranger(q)
+ local r=reaper
+ if r.EnumProjects(-1,"")~=q.project or not r.ValidatePtr2(q.project,q.track,"MediaTrack*") then return nil end
+ for i=0,r.TrackFX_GetCount(q.track)-1 do
+  if r.TrackFX_GetFXGUID(q.track,i)==q.guid and kit_sync.map_name(q.track,i)==q.map then return i end
+ end
+end
+local function replacement_list()
+ local r=reaper;local out={}
+ for i=0,math.huge do
+  local ok,n=r.EnumInstalledFX(i);if not ok then break end
+  local p=n:lower():match("^%s*([^:]+):")
+  if p=="vsti" or p=="vst3i" or p=="vst2i" or p=="clapi" or p=="clap" or p=="aui" or p=="lv2i" or p=="js" then
+   out[#out+1]=n
+  end
+ end
+ table.sort(out,function(a,b)return a:lower()<b:lower() end)
+ return out
+end
+function export.DrawDrumInstrumentFallback(ctx)
+ local r=reaper;local q=kit_sync.pending[1]
+ if not q then return end
+ local fx=pending_arranger(q)
+ if fx==nil then
+  if not q.opened then table.remove(kit_sync.pending,1);return end
+  q.invalid=true
+ end
+ if not q.opened then r.ImGui_OpenPopup(ctx,"No match found##N2NDrumInstrument");q.opened=true end
+ local shown=r.ImGui_BeginPopupModal(ctx,"No match found##N2NDrumInstrument",nil,r.ImGui_WindowFlags_AlwaysAutoResize())
+ if not shown then return end
+ local function finish()
+  table.remove(kit_sync.pending,1);r.ImGui_CloseCurrentPopup(ctx)
+ end
+ if q.invalid then
+  r.ImGui_Text(ctx,"The drum map or project changed.")
+  if r.ImGui_Button(ctx,"Close") then finish() end
+ elseif q.mode==0 then
+  r.ImGui_Text(ctx,"No match found for "..q.family)
+  r.ImGui_TextWrapped(ctx,"Map: "..q.map)
+  if r.ImGui_Button(ctx,"Keep the current instrument",340,0) then finish()
+  elseif r.ImGui_Button(ctx,"Load a replacement instrument",340,0) then q.mode=1;q.list=replacement_list()
+  elseif r.ImGui_Button(ctx,"Load a replacement instrument and use it from now on",340,0) then q.mode=2;q.list=replacement_list() end
+ else
+  r.ImGui_Text(ctx,q.mode==2 and "Choose a replacement to remember" or "Choose a replacement for this track")
+  r.ImGui_SetNextItemWidth(ctx,460)
+  local changed;q.filter=q.filter or "";changed,q.filter=r.ImGui_InputText(ctx,"##drumreplacementfilter",q.filter)
+  if r.ImGui_BeginChild(ctx,"##drumreplacementlist",460,300,0) then
+   local filter=q.filter:lower()
+   for _,n in ipairs(q.list) do
+    if n:lower():find(filter,1,true) and r.ImGui_Selectable(ctx,n,q.selected==n) then q.selected=n end
+   end
+   r.ImGui_EndChild(ctx)
+  end
+  if q.error then r.ImGui_TextWrapped(ctx,q.error) end
+  if q.selected and r.ImGui_Button(ctx,"Load selected instrument") then
+   if r.GetPlayStateEx(q.project)~=0 then q.error="Stop playback before changing instruments."
+   else
+    local ok,why=switch_drum(q.project,q.track,fx,q.family,q.preset,q.selected)
+    if ok then
+     if q.mode==2 then r.SetExtState("N2N_DrumInstrumentReplacements",q.family,q.selected,true) end
+     finish()
+    else q.error=tostring(why) end
+   end
+  end
+  r.ImGui_SameLine(ctx)
+  if r.ImGui_Button(ctx,"Back") then q.mode=0;q.error=nil end
+ end
+ r.ImGui_EndPopup(ctx)
 end
 function kit_sync.apply(project,t,map)
  local fx=locate(t);if fx==nil then return true end
