@@ -1,5 +1,5 @@
 -- @description N2N Topline
--- @version 5.4-dev.10
+-- @version 5.4-dev.11
 -- @author Rock Kennedy and Gemini 4 Hydrogen (which did an absolutely fabulous job of transforming the vision into solid Lua code)
 -- @about
 --   Numbers2Notes Topline Melody Editor (1200x640 minimum):
@@ -151,6 +151,7 @@ local state = {
   grid_idx=3, triplet=false, snap=true, auto_scroll=true, tool="draw", default_vel=100,
   wheel_mods={ v_scroll="None", h_scroll="Shift", h_zoom="Ctrl", v_zoom="Alt" },
 
+  midi_output_chan=0, -- REAPER MIDI channels are zero-based; default channel 1
   mpe_enabled=true, mpe_bend_range=48, instrument_bend_verified=false,
   mpe_release_tail_ms=500, mpe_chan_min=1, mpe_chan_max=15,
 
@@ -266,6 +267,7 @@ local function save_project_state()
     next_note_id=state.next_note_id, next_section_seq=state.next_section_seq,
     selected_section_uid=state.selected_section_uid, output_track_guid=state.output_track_guid,
     auto_arm_preview=state.auto_arm_preview, commit_state=state.commit_state, audition_mode=state.audition_mode,
+    midi_output_chan=state.midi_output_chan,
     mpe_enabled=state.mpe_enabled, mpe_bend_range=state.mpe_bend_range, instrument_bend_verified=state.instrument_bend_verified,
     view_mode=state.view_mode, tonic_pc=state.tonic_pc, mode_idx=state.mode_idx, sync_key_from_gmem=state.sync_key_from_gmem,
     in_scale_h=state.in_scale_h, groove_enabled=state.groove_enabled, groove_unit=state.groove_unit,
@@ -285,6 +287,7 @@ local function load_project_state()
   state.auto_arm_preview=(data.auto_arm_preview==true)
   if data.commit_state then state.commit_state=data.commit_state end; if data.audition_mode then state.audition_mode=data.audition_mode end
   if data.mpe_enabled~=nil then state.mpe_enabled=data.mpe_enabled end; if data.mpe_bend_range then state.mpe_bend_range=data.mpe_bend_range end
+  state.midi_output_chan=clamp(math.floor(tonumber(data.midi_output_chan) or 0),0,15)
   state.instrument_bend_verified=(data.instrument_bend_verified==true)
   if data.view_mode then state.view_mode=data.view_mode end; if data.tonic_pc~=nil then state.tonic_pc=data.tonic_pc end
   if data.mode_idx~=nil then state.mode_idx=data.mode_idx end; if data.sync_key_from_gmem~=nil then state.sync_key_from_gmem=data.sync_key_from_gmem end
@@ -487,7 +490,7 @@ local function note_or_chain_has_bend(root)
 end
 
 local function reallocate_all_mpe_channels()
-  if not state.mpe_enabled then for _, n in ipairs(state.notes) do n.chan = 0 end; return end
+  if not state.mpe_enabled then for _, n in ipairs(state.notes) do n.chan = state.midi_output_chan end; return end
   local roots = {}; for _, n in ipairs(state.notes) do if get_incoming_note(n.id) == nil then table.insert(roots, n) end end
   table.sort(roots, function(a, b) return a.start_qn < b.start_qn end)
   local tail_sec, ch_busy_until, ch_tail_until, ch_bent, exhausted = (state.mpe_release_tail_ms or 500) / 1000.0, {}, {}, {}, false
@@ -871,7 +874,8 @@ end
 
 local function load_track_note_names(tr)
   state.track_note_names = {}; if not tr or not reaper.ValidatePtr2(0, tr, "MediaTrack*") then return end
-  for p = 0, 127 do local nm = reaper.GetTrackMIDINoteNameEx(0, tr, p, 0); if nm and nm ~= "" then state.track_note_names[p] = nm end end
+  local ch = state.mpe_enabled and 0 or state.midi_output_chan
+  for p = 0, 127 do local nm = reaper.GetTrackMIDINoteNameEx(0, tr, p, ch); if nm and nm ~= "" then state.track_note_names[p] = nm end end
 end
 
 local function restore_auto_arm_track()
@@ -903,7 +907,7 @@ end
 
 local function send_bend_range_rpn(semitones)
   local st = clamp(math.floor(semitones), 0, 127)
-  for ch = (state.mpe_enabled and state.mpe_chan_min or 0), (state.mpe_enabled and state.mpe_chan_max or 0) do
+  for ch = (state.mpe_enabled and state.mpe_chan_min or state.midi_output_chan), (state.mpe_enabled and state.mpe_chan_max or state.midi_output_chan) do
     reaper.StuffMIDIMessage(0, 0xB0+ch, 101, 0); reaper.StuffMIDIMessage(0, 0xB0+ch, 100, 0); reaper.StuffMIDIMessage(0, 0xB0+ch, 6, st); reaper.StuffMIDIMessage(0, 0xB0+ch, 38, 0)
   end
   state.status_msg = string.format("Sent RPN 0,0 (±%d st); verify instrument matches", st)
@@ -1014,8 +1018,9 @@ end
 function state.preview_key(pitch)
   if state.kbd_held_pitch==pitch then return end
   if state.kbd_held_pitch then send_midi_note_off(state.kbd_held_pitch,state.kbd_held_chan);state.kbd_held_pitch=nil end
-  if pitch and send_midi_note_on(pitch,state.default_vel,0) then
-    state.kbd_held_pitch=pitch;state.kbd_held_chan=0
+  local ch=state.mpe_enabled and 0 or state.midi_output_chan
+  if pitch and send_midi_note_on(pitch,state.default_vel,ch) then
+    state.kbd_held_pitch=pitch;state.kbd_held_chan=ch
   end
 end
 
@@ -1028,7 +1033,7 @@ local function check_preview_arm_hint()
 end
 
 local function trigger_preview_note(pitch, vel, chan, duration)
-  chan = chan or 0
+  chan = state.mpe_enabled and (chan or 0) or state.midi_output_chan
   for i = #state.previews, 1, -1 do local pr = state.previews[i]; if pr.pitch == pitch and pr.chan == chan then send_midi_note_off(pr.pitch, pr.chan); table.remove(state.previews, i) end end
   if send_midi_note_on(pitch,vel or 100,chan) then table.insert(state.previews,{pitch=pitch,chan=chan,expire=reaper.time_precise()+(duration or .22)}) end
 end
@@ -1436,6 +1441,18 @@ local function draw_toolbar()
     save_global_prefs()
   end); x = x + g_w + 4
 
+  register_btn("midi_channel", x, y, 64, h, state.mpe_enabled and "Ch:MPE" or string.format("Ch: %d",state.midi_output_chan+1), false, function(bx, by, bw, bh)
+    if state.mpe_enabled then state.status_msg="MPE allocates channels automatically. Turn MPE off to select a fixed output channel."; return end
+    gfx.x, gfx.y = bx, by + bh; local menu = {}
+    for ch=0,15 do menu[#menu+1]=(state.midi_output_chan==ch and "!" or "") .. string.format("Channel %d",ch+1) end
+    local choice=gfx.showmenu(table.concat(menu,"|"))
+    if choice>=1 and choice<=16 and choice-1~=state.midi_output_chan then
+      state.stop_preview_notes(); state.midi_output_chan=choice-1
+      load_track_note_names(state.output_track); sync_section_clips()
+      state.status_msg=string.format("MIDI output: Channel %d",choice)
+    end
+  end); x = x + 68
+
   register_btn("triplet_btn", x, y, 26, h, "T", state.triplet, function() state.triplet = not state.triplet; save_global_prefs() end); x = x + 30
 
   local play_teal = { 20/255, 102/255, 102/255 }
@@ -1794,7 +1811,7 @@ local function draw_bottom_controls(canvas_w)
   set_col(bg); gfx.rect(0, param_y, canvas_w, state.param_bar_h, 1); set_col(border, 0.75); gfx.line(0, param_y, canvas_w, param_y)
   local cx = 8
   register_btn("show_vel_btn", cx, param_y + 5, 72, 28, "Show Vel", state.show_vel_lane, function() state.show_vel_lane = not state.show_vel_lane; save_global_prefs() end); cx = cx + 76
-  register_btn("mpe_toggle", cx, param_y + 5, 68, 28, "MPE:" .. (state.mpe_enabled and "ON" or "OFF"), state.mpe_enabled, function() state.mpe_enabled = not state.mpe_enabled; save_global_prefs(); sync_section_clips() end); cx = cx + 72
+  register_btn("mpe_toggle", cx, param_y + 5, 68, 28, "MPE:" .. (state.mpe_enabled and "ON" or "OFF"), state.mpe_enabled, function() state.stop_preview_notes(); state.mpe_enabled = not state.mpe_enabled; load_track_note_names(state.output_track); save_global_prefs(); sync_section_clips() end); cx = cx + 72
 
   local sel = get_selected_notes(); local target = sel[1]
   gfx.setfont(1, "Segoe UI", 13); set_col(CONFIG.dark_mode and {0.88,0.90,0.94} or {0.20,0.22,0.26})
