@@ -1,5 +1,5 @@
 -- @description Numbers2Notes
--- @version 2.0.4-dev.53
+-- @version 2.0.4-dev.54
 -- @author Rock Kennedy
 -- @about
 --   # Numbers2Notes 2.0.3
@@ -16,6 +16,7 @@
 --   numbers2notes_spectrum.lua
 
 -- @changelog
+--   + Match JSFX drum instrument names with bracketed source paths.
 --   + Recognize four AVL drum instruments and automatically prune old recovery backups.
 --   + Reopen the replacement drum instrument editor if the previous instrument was floating.
 --   + Show a topmost drum instrument loading modal and replace previous instruments after successful setup.
