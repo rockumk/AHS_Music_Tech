@@ -1,5 +1,5 @@
 -- @description numbers2notes_gmem
--- @version 1.9.46
+-- @version 1.9.47
 -- @author Rock Kennedy
 -- @noindex
 -- @about
@@ -2184,6 +2184,34 @@ function drum.family(s,fuzzy)
  end
  return f
 end
+-- Search the instrument's main text, independent of host decorations.
+-- Keep map-prefix parsing exact; this relaxed search is for plugin names only.
+function drum.plugin_family(s)
+ local exact=drum.family(s)
+ if exact and exact~="AVL Drumkits" then return exact end
+ local raw=(s or ""):lower()
+ local compact=raw:gsub("[^%w]","")
+ local found
+ for _,f in ipairs(drum.families) do
+  if f~="General" and f~="AVL Drumkits" then
+   local key=f:lower():gsub("[^%w]","")
+   if raw:find(f:lower(),1,true) or compact:find(key,1,true) then
+    if found and found~=f then return nil end
+    found=f
+   end
+  end
+ end
+ if found then return found end
+ if exact then return exact end
+ -- Distinctive aliases cover alternative spelling and file identifiers.
+ for key,f in pairs(drum.alias) do
+  if #key>=7 and f~="General" and f~="AVL Drumkits" and compact:find(key,1,true) then
+   if found and found~=f then return nil end
+   found=f
+  end
+ end
+ return found or drum.family(s,true)
+end
 function drum.stem(s)
  return ((s or ""):gsub("\\","/"):match("([^/]+)$") or ""):gsub("%.[Tt][Xx][Tt]$","")
 end
@@ -2218,7 +2246,7 @@ function drum.dir() return reaper.GetResourcePath().."/Data/AHS_Music_Tech/DrumA
 -- The selected display name is kept readable; known product families retain
 -- their canonical spellings. No host type, developer/output labels or versions.
 function drum.short_instrument(name)
- local f=drum.family(name,true)
+ local f=drum.plugin_family(name)
  if f and f~="General" then return f end
  local n=drum.display_name(name):gsub("^%s*[%w]+:%s*","")
  n=n:gsub("\\","/"):match("([^/]+)$") or n
@@ -2333,18 +2361,19 @@ function drum.refresh_installed(checkpoint)
  for i=0,math.huge do
   local ok,name,ident=reaper.EnumInstalledFX(i);if not ok then break end
   if checkpoint then checkpoint() end
-  local exact=drum.family(name) or drum.family(ident);local f=exact or drum.family(name,true) or drum.family(ident,true)
+  local f=drum.plugin_family(name) or drum.plugin_family(ident)
+  local exact=f and (drum.family(name)==f or drum.family(ident)==f)
   if f and f~="General" then
-   local x={name=name,rank=drum.rank(name),version=drum.version(name),exact=exact~=nil};local o=best[f]
-   if not o or (x.exact and not o.exact) or (x.exact==o.exact and (x.rank<o.rank or (x.rank==o.rank and drum.newer(x.version,o.version)))) then best[f]=x end
+   local x={name=name,rank=drum.rank(name),version=drum.version(name),exact=exact==true};local o=best[f]
+   if not o or x.rank<o.rank or (x.rank==o.rank and (drum.newer(x.version,o.version) or (not drum.newer(o.version,x.version) and x.exact and not o.exact))) then best[f]=x end
   end
  end
  drum.installed=best;return best
 end
-function export.DrumInstrumentFamily(s) return drum.family(s,true) end
+function export.DrumInstrumentFamily(s) return drum.plugin_family(s) end
 function export.CanonicalDrumMapName(s) return drum.map_name(s) end
 function export.BestDrumInstrument(s)
- local f=drum.family(s,true);local best=drum.installed or {}
+ local f=drum.plugin_family(s);local best=drum.installed or {}
  return f and best[f] and best[f].name or nil
 end
 local function installed_drum_replacement(f)
@@ -2376,7 +2405,13 @@ local function installed_family(f)
  local best
  local wanted=drum.clean(f)
  for i=0,math.huge do local ok,name,ident=r.EnumInstalledFX(i);if not ok then break end
-  if wanted~="" and (drum.clean(name)==wanted or drum.family(name,true)==f or drum.clean(ident)==wanted or drum.family(ident,true)==f) and (not best or drum.rank(name)<drum.rank(best)) then best=name end
+   local known=drum.plugin_family(name) or drum.plugin_family(ident)
+  local main=(name or ""):lower()
+  local id=(ident or ""):lower()
+  local match=known==f or (not known and wanted~="" and
+   (main:find(f:lower(),1,true) or id:find(f:lower(),1,true) or drum.clean(name)==wanted or drum.clean(ident)==wanted))
+  if match and (not best or drum.rank(name)<drum.rank(best) or
+   (drum.rank(name)==drum.rank(best) and drum.newer(drum.version(name),drum.version(best)))) then best=name end
  end
  return best
 end
@@ -2385,7 +2420,7 @@ end
 drum.revision=0
 drum.options={}
 drum.cache_ready=false
-function drum.cache_path() return drum.dir().."/../DrumLibraryCache-v2.tsv" end
+function drum.cache_path() return drum.dir().."/../DrumLibraryCache-v3.tsv" end
 function drum.pack(s)
  return (tostring(s or ""):gsub("%%","%%25"):gsub("\t","%%09"):gsub("\r","%%0D"):gsub("\n","%%0A"))
 end
@@ -2527,7 +2562,7 @@ function export.RefreshDrumChoices()
  return drum.options,drum.revision,drum.job~=nil,drum.cache_ready
 end
 function export.FilterDrumChoices(choice,current)
- local f=choice and (choice.family or drum.family(choice.search,true))
+ local f=choice and (choice.family or drum.plugin_family(choice.search))
  local options=drum.choices[f or "General"] or {}
  if #options==0 then options={{selection_label="No matching presets",preset=""}} end
  for _,o in ipairs(options) do if current and o.preset==current.preset then return options,o end end
@@ -2548,7 +2583,7 @@ function kit_sync.find_on(track,f,replacement)
  for fx=0,r.TrackFX_GetCount(track)-1 do
   local ok,n=r.TrackFX_GetFXName(track,fx,"")
   local matches=ok and ((replacement and is_same_plugin(n,replacement)) or
-   (not replacement and (drum.family(n,true)==f or drum.clean(n)==drum.clean(f))))
+   (not replacement and (drum.plugin_family(n)==f or drum.clean(n)==drum.clean(f))))
   if matches then
    if r.TrackFX_GetEnabled(track,fx) then return fx end
    first=first or fx
@@ -2628,7 +2663,7 @@ local function switch_drum(project,track,arranger,f,preset,replacement)
   local remove,unknown={},{}
   for i=arranger+1,r.TrackFX_GetCount(track)-1 do
    if i~=fx then
-    local ok,n=r.TrackFX_GetFXName(track,i,"");local family=ok and drum.family(n,true)
+    local ok,n=r.TrackFX_GetFXName(track,i,"");local family=ok and drum.plugin_family(n)
     local fmt=ok and n:lower():match("^%s*([^:]+):")
     local instrument=fmt=="vsti" or fmt=="vst3i" or fmt=="vst2i" or fmt=="clapi" or fmt=="aui" or fmt=="lv2i"
     if (family and family~="General") or (previous and previous~="" and r.TrackFX_GetFXGUID(track,i)==previous) then
