@@ -1,5 +1,5 @@
 -- @description N2N Topline
--- @version 5.4-dev.12
+-- @version 5.4-dev.13
 -- @author Rock Kennedy and Gemini 4 Hydrogen (which did an absolutely fabulous job of transforming the vision into solid Lua code)
 -- @about
 --   Numbers2Notes Topline Melody Editor (1200x640 minimum):
@@ -813,7 +813,7 @@ local function refresh_regions_and_sections()
     local retval, isrgn, pos_sec, rgnend_sec, name, markrgn_num, color = reaper.EnumProjectMarkers3(0, idx)
     if retval == 0 then break end
     if isrgn and rgnend_sec > pos_sec then
-      local _, _, cml = reaper.TimeMap2_timeToBeats(0, pos_sec); local rgb = { 0.42, 0.50, 0.62 }
+      local _, _, cml = reaper.TimeMap2_timeToBeats(0, pos_sec); local rgb = { 0.20, 0.28, 0.40 }
       if color and color ~= 0 then local r, g, b = reaper.ColorFromNative(color); rgb = { r/255, g/255, b/255 } end
       table.insert(reaper_regs, { markrgn_num=markrgn_num, start_qn=reaper.TimeMap2_timeToQN(0, pos_sec), end_qn=reaper.TimeMap2_timeToQN(0, rgnend_sec), pos_sec=pos_sec, bar_qn=(cml and cml>0) and cml or 4.0, name=(name and name~="") and name or ("Region "..tostring(markrgn_num)), rgb=rgb })
     end

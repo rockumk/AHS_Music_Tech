@@ -1,5 +1,5 @@
 -- @description numbers2notes_form
--- @version 1.1.0
+-- @version 1.1.1
 -- @author Rock Kennedy
 -- @noindex
 -- @about
@@ -11,24 +11,27 @@
 
 local form = {
 
-    sections_colors = { 
-        ["Chorus"] = {255, 102, 102},      -- Red 
-        ["Drop"] = {70, 70, 70},         -- 
-        ["Ramp"] = {179, 102, 255},        -- Purple/Blue
-        ["Pre-Chorus"] = {102, 153, 255},  -- Purple/Blue
-        ["Intro"] = {51, 255, 255},        -- Cyan
-        ["Solo"] = {36, 159, 40},          -- Green
-        ["Bridge"] = {255, 230, 51},       -- Yellow/Orange
-        ["Middle 8"] = {255, 230, 51},     -- Magenta
-        ["Verse"] = {102, 153, 255},       -- Blue
-        ["Outro"] = {128, 204, 179},       -- Teal/Green
-        ["Fadeout"] = {70, 70, 70},
-        ["Breakdown"] = {70, 70, 70},
-        ["User 1"] = {70, 70, 70},
-        ["User 2"] = {70, 70, 70},
-        ["User 3"] = {70, 70, 70},
-        ["Count In"] = {133, 133, 133},        -- Dark Gray
-        ["else"] = {133, 133, 133}         -- Medium Gray
+    sections_colors = {
+        ["Chorus"] = {102, 41, 41},
+        ["Drop"] = {56, 56, 56},
+        ["Ramp"] = {82, 51, 102},
+        ["Pre-Chorus"] = {82, 51, 102},
+        ["Intro"] = {20, 102, 102},
+        ["Solo"] = {20, 82, 31},
+        ["Bridge"] = {102, 92, 20},
+        ["Middle 8"] = {102, 92, 20},
+        ["Verse"] = {51, 71, 102},
+        ["Outro"] = {51, 82, 71},
+        ["Fadeout"] = {56, 56, 56},
+        ["Breakdown"] = {56, 56, 56},
+        ["User 1"] = {56, 56, 56},
+        ["User 2"] = {56, 56, 56},
+        ["User 3"] = {56, 56, 56},
+        ["Count In"] = {71, 71, 71},
+        ["Count-In"] = {71, 71, 71},
+        ["Default"] = {71, 71, 92},
+        ["#"] = {71, 71, 71},
+        ["else"] = {53, 53, 53},
     },
 
     process_the_form = function(user_header_entry, user_progression_entry)

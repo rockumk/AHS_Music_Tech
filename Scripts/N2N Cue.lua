@@ -1,8 +1,8 @@
 --desc:N2N Cue
---version: 4.1.1
+--version: 4.1.2
 --author: Rock Kennedy
 --about:
--- # N2NCue
+-- # N2N Cue
 --  - Live and layout cuing of N2N drum and arp patterns
 
 local r = reaper
@@ -179,15 +179,15 @@ local function add_tab(id, row, d_name, a_name, d_w, a_w, rr, gg, bb, prog)
   ta(id, row, a_name, a_w, rr, gg, bb, prog)
 end
 
-add_tab(26, 1, "Default", "Default", (W_SECT+3*W_TAB+3*GAP), (W_SECT+3*W_TAB+3*GAP), 0.55, 0.55, 0.55, 25)
+add_tab(26, 1, "Default", "Default", (W_SECT+3*W_TAB+3*GAP), (W_SECT+3*W_TAB+3*GAP), 0.7, 0.7, 0.9, 25)
 add_tab(5, 1, "Verse 1", "Verse 1", W_SECT, W_SECT, 0.5, 0.7, 1, 36)
 add_tab(6, 1, "B", "B", W_TAB, W_TAB, 0.5, 0.7, 1, 37)
 add_tab(7, 1, "C", "C", W_TAB, W_TAB, 0.5, 0.7, 1, 38)
 add_tab(8, 1, "D", "D", W_TAB, W_TAB, 0.5, 0.7, 1, 39)
-add_tab(9, 1, "Pre 1", "Pre 1", W_SECT, W_SECT, 0.5, 0.7, 1, 48)
-add_tab(10, 1, "B", "B", W_TAB, W_TAB, 0.5, 0.7, 1, 49)
-add_tab(11, 1, "C", "C", W_TAB, W_TAB, 0.5, 0.7, 1, 50)
-add_tab(12, 1, "D", "D", W_TAB, W_TAB, 0.5, 0.7, 1, 51)
+add_tab(9, 1, "Pre 1", "Pre 1", W_SECT, W_SECT, 0.8, 0.5, 1, 48)
+add_tab(10, 1, "B", "B", W_TAB, W_TAB, 0.8, 0.5, 1, 49)
+add_tab(11, 1, "C", "C", W_TAB, W_TAB, 0.8, 0.5, 1, 50)
+add_tab(12, 1, "D", "D", W_TAB, W_TAB, 0.8, 0.5, 1, 51)
 add_tab(13, 1, "Chorus 1", "Chorus 1", W_SECT, W_SECT, 1, 0.4, 0.4, 60)
 add_tab(14, 1, "B", "B", W_TAB, W_TAB, 1, 0.4, 0.4, 61)
 add_tab(15, 1, "C", "C", W_TAB, W_TAB, 1, 0.4, 0.4, 62)
@@ -198,15 +198,15 @@ add_tab(19, 1, "C", "C", W_TAB, W_TAB, 1, 0.9, 0.2, 74)
 add_tab(20, 1, "D", "D", W_TAB, W_TAB, 1, 0.9, 0.2, 75)
 add_tab(27, 1, "User 1", "User 1", W_SECT, W_SECT, 0.55, 0.55, 0.55, 1)
 add_tab(75, 1, "Drop", "Drop", W_SECT, W_SECT, 0.55, 0.55, 0.55, 84)
-add_tab(77, 2, "Count-In", "Count-In", (W_SECT+3*W_TAB+3*GAP), (W_SECT+3*W_TAB+3*GAP), 0.55, 0.55, 0.55, 86)
+add_tab(77, 2, "Count-In", "Count-In", (W_SECT+3*W_TAB+3*GAP), (W_SECT+3*W_TAB+3*GAP), 0.7, 0.7, 0.7, 86)
 add_tab(32, 2, "Verse 2", "Verse 2", W_SECT, W_SECT, 0.5, 0.7, 1, 40)
 add_tab(33, 2, "B", "B", W_TAB, W_TAB, 0.5, 0.7, 1, 41)
 add_tab(34, 2, "C", "C", W_TAB, W_TAB, 0.5, 0.7, 1, 42)
 add_tab(35, 2, "D", "D", W_TAB, W_TAB, 0.5, 0.7, 1, 43)
-add_tab(36, 2, "Pre 2", "Pre 2", W_SECT, W_SECT, 0.5, 0.7, 1, 52)
-add_tab(37, 2, "B", "B", W_TAB, W_TAB, 0.5, 0.7, 1, 53)
-add_tab(38, 2, "C", "C", W_TAB, W_TAB, 0.5, 0.7, 1, 54)
-add_tab(39, 2, "D", "D", W_TAB, W_TAB, 0.5, 0.7, 1, 55)
+add_tab(36, 2, "Pre 2", "Pre 2", W_SECT, W_SECT, 0.8, 0.5, 1, 52)
+add_tab(37, 2, "B", "B", W_TAB, W_TAB, 0.8, 0.5, 1, 53)
+add_tab(38, 2, "C", "C", W_TAB, W_TAB, 0.8, 0.5, 1, 54)
+add_tab(39, 2, "D", "D", W_TAB, W_TAB, 0.8, 0.5, 1, 55)
 add_tab(40, 2, "Chorus 2", "Chorus 2", W_SECT, W_SECT, 1, 0.4, 0.4, 64)
 add_tab(41, 2, "B", "B", W_TAB, W_TAB, 1, 0.4, 0.4, 65)
 add_tab(42, 2, "C", "C", W_TAB, W_TAB, 1, 0.4, 0.4, 66)
@@ -225,10 +225,10 @@ add_tab(59, 3, "Verse 3", "Verse 3", W_SECT, W_SECT, 0.5, 0.7, 1, 44)
 add_tab(60, 3, "B", "B", W_TAB, W_TAB, 0.5, 0.7, 1, 45)
 add_tab(61, 3, "C", "C", W_TAB, W_TAB, 0.5, 0.7, 1, 46)
 add_tab(62, 3, "D", "D", W_TAB, W_TAB, 0.5, 0.7, 1, 47)
-add_tab(63, 3, "Pre 3", "Pre 3", W_SECT, W_SECT, 0.5, 0.7, 1, 56)
-add_tab(64, 3, "B", "B", W_TAB, W_TAB, 0.5, 0.7, 1, 57)
-add_tab(65, 3, "C", "C", W_TAB, W_TAB, 0.5, 0.7, 1, 58)
-add_tab(66, 3, "D", "D", W_TAB, W_TAB, 0.5, 0.7, 1, 59)
+add_tab(63, 3, "Pre 3", "Pre 3", W_SECT, W_SECT, 0.8, 0.5, 1, 56)
+add_tab(64, 3, "B", "B", W_TAB, W_TAB, 0.8, 0.5, 1, 57)
+add_tab(65, 3, "C", "C", W_TAB, W_TAB, 0.8, 0.5, 1, 58)
+add_tab(66, 3, "D", "D", W_TAB, W_TAB, 0.8, 0.5, 1, 59)
 add_tab(67, 3, "Chorus 3", "Chorus 3", W_SECT, W_SECT, 1, 0.4, 0.4, 68)
 add_tab(68, 3, "B", "B", W_TAB, W_TAB, 1, 0.4, 0.4, 69)
 add_tab(69, 3, "C", "C", W_TAB, W_TAB, 1, 0.4, 0.4, 70)
@@ -245,7 +245,7 @@ local prog_to_color = {}
 local prog_to_name  = {}
 for _,tb in ipairs(tabs_drum) do
   prog_to_tabid[tb.prog] = tb.id
-  prog_to_color[tb.prog] = {tb.r, tb.g, tb.b}
+  prog_to_color[tb.prog] = {tb.r*.4, tb.g*.4, tb.b*.4}
   prog_to_name[tb.prog]  = tb.name
   if tb.name:match('^[BCD]$') then prog_to_name[tb.prog]=prog_to_name[tb.prog-1]:gsub(' [BCD]$','')..' '..tb.name end
 end
@@ -895,20 +895,20 @@ local function draw_tab_row(row, active_prog, tr_data, cursor, track_idx, tabs_a
         first = false
       end
       
-      local r0,g0,b0 = mute_rgb(tb.r, tb.g, tb.b)
+      local r0,g0,b0 = tb.r*.4, tb.g*.4, tb.b*.4
       if not tr_data.is_alive then
         r0,g0,b0 = UI_GRAY, UI_GRAY, UI_GRAY
       end
 
       local is_active = (active_prog == tb.prog)
-      local txt_col = is_active and rgba_u32(0,0,0,1) or rgba_u32(1,1,1,1)
+      local txt_col = rgba_u32(1,1,1,1)
       if is_active then
-        r0, g0, b0 = brighten_rgb(r0, g0, b0, 0.4)
+        r0, g0, b0 = brighten_rgb(r0, g0, b0, 0.15)
       end
 
       r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(),        rgba_u32(r0,g0,b0,1))
-      r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), rgba_u32(brighten_rgb(r0,g0,b0,0.20)))
-      r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(),  rgba_u32(brighten_rgb(r0,g0,b0,0.30)))
+      r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), rgba_u32(brighten_rgb(r0,g0,b0,0.10)))
+      r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(),  rgba_u32(brighten_rgb(r0,g0,b0,0.15)))
       r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(),          txt_col)
 
       local clicked = r.ImGui_Button(ctx, tb.name.."##tab"..tb.id.."##t"..track_idx, tb.w, BTN_H)

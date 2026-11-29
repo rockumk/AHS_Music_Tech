@@ -1,5 +1,5 @@
 -- @description Numbers2Notes
--- @version 2.0.4-dev.63
+-- @version 2.0.4-dev.64
 -- @author Rock Kennedy
 -- @about
 --   # Numbers2Notes 2.0.3
@@ -16,6 +16,7 @@
 --   numbers2notes_spectrum.lua
 
 -- @changelog
+--   + Use unhighlighted Arp section colors across regions and editors; rename N2N Cue launcher.
 --   + Align N2N Advanced Cueing with current song sections and explicit live overrides.
 --   + Remove Arp pre-load recovery files, matching Drum Arranger confirmation-only loading.
 --   + Add three Chmaha channel-program synths and named patch selection.
@@ -1807,7 +1808,9 @@ function Get_Transport_Sections(header_text, chord_text)
         elseif upper_token:match("^D%d*$") or upper_token == "DROP" then base_name = "Drop"
         elseif upper_token:match("^S%d*$") or upper_token == "SOLO" then base_name = "Solo"
         elseif upper_token:match("^F%d*$") or upper_token == "FADEOUT" then base_name = "Fadeout"
-        elseif upper_token == "#" then base_name = "#"
+        elseif upper_token == "X" or upper_token == "BREAKDOWN" then base_name = "Breakdown"
+        elseif upper_token:match("^[123]$") then base_name = "User " .. upper_token
+        elseif upper_token == "#" then base_name = "Count In"
         end
         
         local is_missing = false
@@ -1818,7 +1821,7 @@ function Get_Transport_Sections(header_text, chord_text)
             end
         end
 
-        local r, g, b = 80, 80, 100
+        local r, g, b = 53, 53, 53
         if form and form.sections_colors then
             local c_vals = form.sections_colors[base_name] or form.sections_colors[token]
             if c_vals then r, g, b = c_vals[1], c_vals[2], c_vals[3] end
@@ -3914,7 +3917,7 @@ Form: I V C V C B C O]]
                     reaper.ImGui_SetCursorPosY(ctx, 18)
                     
                     local luminance = (sec.r * 0.299) + (sec.g * 0.587) + (sec.b * 0.114)
-                    local text_col = (luminance < 0.45) and white_color or black_color
+                    local text_col = (luminance < 0.55) and white_color or black_color
                     
                     reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_Text(), text_col)
                     reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_Button(), reaper.ImGui_ColorConvertDouble4ToU32(sec.r, sec.g, sec.b, 1.0))
@@ -6696,7 +6699,7 @@ function place_special()
         end
 
         -- 2. Apply Colors using the expanded base_color_name!
-        local region_item_color = reaper.ColorToNative(133, 133, 133) | 0x1000000
+        local region_item_color = reaper.ColorToNative(53, 53, 53) | 0x1000000
 
         -- Pull the color dictionary from form.lua
         if form.sections_colors and form.sections_colors[base_color_name] then

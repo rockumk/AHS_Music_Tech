@@ -1,5 +1,5 @@
 -- @description numbers2notes_gmem
--- @version 1.9.55
+-- @version 1.9.56
 -- @author Rock Kennedy
 -- @noindex
 -- @about
@@ -843,16 +843,16 @@ local function launch_cue()
     local r=reaper
     local source=debug.getinfo(1,"S").source:gsub("^@",""):gsub("\\","/")
     local parent=source:match("^(.*)/Notes2Numbers/[^/]+$")
-    local path=parent and (parent.."/N2NCue.lua")
+    local path=parent and (parent.."/N2N Cue.lua")
     local file=path and io.open(path,"rb")
     if file then file:close() else path=find_script("n2ncue") end
     if not path then
         local accepted
-        accepted,path=r.GetUserFileNameForRead(r.GetResourcePath().."/Scripts/","Locate installed N2NCue script",".lua")
+        accepted,path=r.GetUserFileNameForRead(r.GetResourcePath().."/Scripts/","Locate installed N2N Cue script",".lua")
         if not accepted then return end
     end
     local cmd=r.AddRemoveReaScript(true,0,path,true)
-    if cmd and cmd>0 then r.Main_OnCommand(cmd,0) else r.MB("Could not launch N2NCue.","N2N Tracks",0) end
+    if cmd and cmd>0 then r.Main_OnCommand(cmd,0) else r.MB("Could not launch N2N Cue.","N2N Tracks",0) end
 end
 -- Topline is region based, rather than a library of repeating A-D patterns.
 local function valid_topline(t)
@@ -1252,7 +1252,7 @@ function export.DrawTracks(ctx,font,open_topline)
     r.ImGui_SetCursorPosY(ctx,r.ImGui_GetCursorPosY(ctx)+footer_gap)
     r.ImGui_SetCursorPosX(ctx,box_x)
     if r.ImGui_Button(ctx,"N2N Advanced Cueing",launcher_width,footer_height) then launch_cue() end
-    if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx,"Open N2NCue for manual cue placement and live cueing") end
+    if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx,"Open N2N Cue for manual cue placement and live cueing") end
     -- SameLine's absolute offset is relative to the current group in ImGui.
     -- Position in screen coordinates instead to avoid double-counting the right panel.
     r.ImGui_SameLine(ctx)
