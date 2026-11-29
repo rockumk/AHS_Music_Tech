@@ -1,5 +1,5 @@
 -- @description Numbers2Notes
--- @version 2.0.4-dev.50
+-- @version 2.0.4-dev.51
 -- @author Rock Kennedy
 -- @about
 --   # Numbers2Notes 2.0.3
@@ -16,6 +16,7 @@
 --   numbers2notes_spectrum.lua
 
 -- @changelog
+--   + Show a topmost drum instrument loading modal and replace previous instruments after successful setup.
 --   + Bound drum recovery storage and avoid redundant snapshots; report backup cleanup errors.
 --   + Build the drum library incrementally at startup and reuse a compact cached catalog in Setup and Render.
 --   + Center drum instrument replacement dialog over its requesting Drum Arranger window.
