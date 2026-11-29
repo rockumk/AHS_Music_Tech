@@ -1,5 +1,5 @@
 -- @description Numbers2Notes
--- @version 2.0.4-dev.66
+-- @version 2.0.4-dev.67
 -- @author Rock Kennedy
 -- @about
 --   # Numbers2Notes 2.0.3
@@ -16,6 +16,7 @@
 --   numbers2notes_spectrum.lua
 
 -- @changelog
+--   + Optional other mixer tracks and compact Topline region buttons.
 --   + Align Tracks columns in signal-chain order, with dedicated ID placeholders.
 --   + Match rendered groove offsets to Arp and Drum Arranger; resolve exact N2N Cue filename.
 --   + Use unhighlighted Arp section colors across regions and editors; rename N2N Cue launcher.

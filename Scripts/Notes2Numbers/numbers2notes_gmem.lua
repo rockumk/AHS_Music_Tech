@@ -1,5 +1,5 @@
 -- @description numbers2notes_gmem
--- @version 1.9.58
+-- @version 1.9.59
 -- @author Rock Kennedy
 -- @noindex
 -- @about
@@ -517,6 +517,7 @@ end
 -- 6. Shared track inventory and compact management panel.
 local INFO_BASE, REG_BASE, INV_BASE, EDIT_BASE = 8200000, 8000000, 7500000, 8300000
 local tracks, duplicate, last_project_tracks = {}, {}, nil
+local show_other_mixer_tracks = reaper.GetExtState("Numbers2Notes","TracksShowOtherMixerTracks") ~= "0"
 local identity_last_poll = -math.huge
 local fx_hover, hover_until, hover_pos, id_popup, id_popup_open, id_suggestion
 local function kind_of(track,fx)
@@ -554,6 +555,7 @@ local function scan(project)
             local rr,gg,bb=reaper.ColorFromNative(native)
             red,green,blue=rr/255,gg/255,bb/255
         end
+        local before=#result
         if is_topline(tr,name) then
             result[#result+1]={track=tr,guid=reaper.GetTrackGUID(tr),name=name,number=i+1,kind="Topline",r=red,g=green,b=blue}
         elseif is_sustained(tr,name) then
@@ -567,6 +569,9 @@ local function scan(project)
                 result[#result+1]={track=tr,fx=fx,guid=guid,name=name,number=i+1,kind=kind,id=id,r=red,g=green,b=blue}
                 counts[id]=(counts[id] or 0)+1
             end
+        end
+        if #result==before and reaper.GetMediaTrackInfo_Value(tr,"B_SHOWINMIXER")>0 then
+            result[#result+1]={track=tr,guid=reaper.GetTrackGUID(tr),name=name,number=i+1,kind="Other",r=red,g=green,b=blue}
         end
     end
     return result,counts
@@ -921,24 +926,32 @@ end
 local function topline_grid(ctx,t,regions,width,scale,gap)
     local r=reaper
     local x=r.ImGui_GetCursorPosX(ctx)
-    local cols=7
-    local w=(width-(cols-1)*gap)/cols
+    local w=math.floor((width-6*gap)/7*.8)
+    local countw=math.min(w,math.max(12,r.ImGui_CalcTextSize(ctx,"#")+8))
+    local used=0
     local h=math.floor(math.floor(10*scale+.5)*.75+.5)
     if #regions==0 then
         r.ImGui_TextDisabled(ctx,"No song regions. Render the song form first.")
         return
     end
     for i,sec in ipairs(regions) do
-        if (i-1)%cols~=0 then r.ImGui_SameLine(ctx) else r.ImGui_SetCursorPosX(ctx,x) end
-        local label=sec.name:gsub("Pre%-Chorus","Pre"):gsub("Breakdown","Break"):gsub("Count%-In","Count")
-        while #label>0 and r.ImGui_CalcTextSize(ctx,label)>w-4 do
+        local normalized=sec.name:lower():gsub("[%s%-_]","")
+        local countin=normalized=="countin" or normalized=="#"
+        local bw=countin and countw or w
+        if used>0 and used+gap+bw<=width then
+            r.ImGui_SameLine(ctx); used=used+gap+bw
+        else
+            r.ImGui_SetCursorPosX(ctx,x); used=bw
+        end
+        local label=countin and "#" or sec.name
+        while #label>0 and r.ImGui_CalcTextSize(ctx,label)>bw-4 do
             local p=utf8.offset(label,-1); label=label:sub(1,(p or #label)-1)
         end
         r.ImGui_PushStyleColor(ctx,r.ImGui_Col_Button(),color(sec.r,sec.g,sec.b))
         r.ImGui_PushStyleColor(ctx,r.ImGui_Col_ButtonHovered(),color(math.min(1,sec.r+.12),math.min(1,sec.g+.12),math.min(1,sec.b+.12)))
         r.ImGui_PushStyleColor(ctx,r.ImGui_Col_ButtonActive(),color(sec.r*.85,sec.g*.85,sec.b*.85))
         r.ImGui_PushStyleColor(ctx,r.ImGui_Col_Text(),(sec.r*.299+sec.g*.587+sec.b*.114)>.55 and 0x101010FF or 0xFFFFFFFF)
-        if r.ImGui_Button(ctx,label.."##topline_region_"..sec.id,w,h) then launch_topline(t,sec.id) end
+        if r.ImGui_Button(ctx,label.."##topline_region_"..sec.id,bw,h) then launch_topline(t,sec.id) end
         r.ImGui_PopStyleColor(ctx,4)
         if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx,sec.name.."\nOpen this region in N2N Topline") end
     end
@@ -1111,11 +1124,21 @@ function export.DrawTracks(ctx,font,open_topline)
     for id,n in pairs(duplicate) do if n>1 or id<1 or id>512 then conflict_count=conflict_count+1 end end
     if conflict_count>0 then
         r.ImGui_TextColored(ctx,0xFF7777FF,("%d ID conflict(s)"):format(conflict_count))
-    else r.ImGui_TextColored(ctx,0xA0E0A0FF,("%d tracks / instances | IDs OK"):format(#tracks)) end
+    else
+        local visible_count=0
+        for _,t in ipairs(tracks) do if t.kind~="Other" or show_other_mixer_tracks then visible_count=visible_count+1 end end
+        r.ImGui_TextColored(ctx,0xA0E0A0FF,("%d tracks / instances | IDs OK"):format(visible_count))
+    end
     r.ImGui_SameLine(ctx)
     r.ImGui_PushStyleVar(ctx,r.ImGui_StyleVar_FramePadding(),2,0)
     if r.ImGui_SmallButton(ctx,"Refresh") then export.PublishTrackIdentity(true) end
     r.ImGui_PopStyleVar(ctx)
+    r.ImGui_SameLine(ctx)
+    local changed,show=r.ImGui_Checkbox(ctx,"Other mixer tracks",show_other_mixer_tracks)
+    if changed then
+        show_other_mixer_tracks=show
+        r.SetExtState("Numbers2Notes","TracksShowOtherMixerTracks",show and "1" or "0",true)
+    end
     local box_x=r.ImGui_GetCursorPosX(ctx)
     local box_screen_x=r.ImGui_GetCursorScreenPos(ctx)
     local footer_width=math.min(panel_width,r.ImGui_GetContentRegionAvail(ctx))
@@ -1160,10 +1183,11 @@ function export.DrawTracks(ctx,font,open_topline)
         local regions
         for _,t in ipairs(tracks) do
             local top=t.kind=="Topline"
-            local sustained=t.kind=="Sustained"
+            local other=t.kind=="Other"
+            local sustained=t.kind=="Sustained" or other
             local plain=top or sustained
             local fx=not plain and locate(t)
-            if (plain and valid_topline(t)) or fx then
+            if (not other or show_other_mixer_tracks) and ((plain and valid_topline(t)) or fx) then
                 if not plain then t.fx=fx end
                 r.ImGui_SetCursorPosX(ctx,row_x)
                 r.ImGui_PushID(ctx,t.guid)
@@ -1308,7 +1332,7 @@ function export.DrawTracks(ctx,font,open_topline)
     -- standard tooltip (which cannot receive clicks reliably).
     if id_popup then fx_hover=nil end
     if fx_hover and r.time_precise()<=hover_until and
-        (((fx_hover.kind=="Topline" or fx_hover.kind=="Sustained") and valid_topline(fx_hover)) or locate(fx_hover)) then
+        (((fx_hover.kind=="Topline" or fx_hover.kind=="Sustained" or fx_hover.kind=="Other") and valid_topline(fx_hover)) or locate(fx_hover)) then
         local t=fx_hover
         local n=r.TrackFX_GetCount(t.track)
         local width=math.max(200,r.ImGui_CalcTextSize(ctx,t.name.." FX")+28,
