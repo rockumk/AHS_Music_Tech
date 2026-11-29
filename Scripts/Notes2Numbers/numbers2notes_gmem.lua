@@ -1,5 +1,5 @@
 -- @description numbers2notes_gmem
--- @version 1.9.49
+-- @version 1.9.50
 -- @author Rock Kennedy
 -- @noindex
 -- @about
@@ -2378,10 +2378,11 @@ function drum.newer(a,b)
  return false
 end
 function drum.refresh_installed(checkpoint)
- local best={}
+ local best,all={},{}
  for i=0,math.huge do
   local ok,name,ident=reaper.EnumInstalledFX(i);if not ok then break end
   if checkpoint then checkpoint() end
+  all[#all+1]={name=name,ident=ident}
   local f=drum.plugin_family(name) or drum.plugin_family(ident)
   local exact=f and (drum.family(name)==f or drum.family(ident)==f)
   if f and f~="General" then
@@ -2389,7 +2390,7 @@ function drum.refresh_installed(checkpoint)
    if not o or x.rank<o.rank or (x.rank==o.rank and (drum.newer(x.version,o.version) or (not drum.newer(o.version,x.version) and x.exact and not o.exact))) then best[f]=x end
   end
  end
- drum.installed=best;return best
+ drum.installed=best;drum.all_installed=all;return best
 end
 function export.DrumInstrumentFamily(s) return drum.plugin_family(s) end
 function export.CanonicalDrumMapName(s) return drum.map_name(s) end
@@ -2404,6 +2405,29 @@ local function installed_drum_replacement(f)
  for i=0,math.huge do local ok,n=r.EnumInstalledFX(i);if not ok then break end
   if n==saved then return n end
  end
+end
+-- Search the complete filename against installed FX names first.
+function drum.find_filename(map,entries)
+ local needle=drum.stem(map):lower()
+ if needle=="" then return nil end
+ local best
+ local function consider(name)
+  if not name then return end
+  local fmt=name:lower():match("^%s*([^:]+):")
+  local instrument=fmt=="vsti" or fmt=="vst3i" or fmt=="vst2i" or fmt=="clapi" or fmt=="aui" or fmt=="lv2i" or fmt=="js" or fmt=="clap"
+  if not instrument then return end
+  local display=drum.display_name(name):lower()
+  if display:find("n2n ",1,true) or display:find("numbers2notes",1,true) then return end
+  if not display:find(needle,1,true) then return end
+  if not best or drum.rank(name)<drum.rank(best) or
+     (drum.rank(name)==drum.rank(best) and drum.newer(drum.version(name),drum.version(best))) then best=name end
+ end
+ if entries then
+  for _,entry in ipairs(entries) do consider(entry.name) end
+ else
+  for i=0,math.huge do local ok,name=reaper.EnumInstalledFX(i);if not ok then break end;consider(name) end
+ end
+ return best
 end
 local function sync_family(map)
  local f,k=drum.split(map)
@@ -2441,7 +2465,7 @@ end
 drum.revision=0
 drum.options={}
 drum.cache_ready=false
-function drum.cache_path() return drum.dir().."/../DrumLibraryCache-v5.tsv" end
+function drum.cache_path() return drum.dir().."/../DrumLibraryCache-v6.tsv" end
 function drum.pack(s)
  return (tostring(s or ""):gsub("%%","%%25"):gsub("\t","%%09"):gsub("\r","%%0D"):gsub("\n","%%0A"))
 end
@@ -2539,7 +2563,17 @@ function drum.build_catalog()
  for _,n in ipairs(drum.files(drum.dir(),".txt")) do
   local associated=drum.association(n)
   if associated=="" or drum.stem(associated):lower()==drum.stem(n):lower() then
-   local f,k=drum.split(n);if f then add(f,drum.stem(n),n,k) end
+   local f,k=drum.split(n)
+   if not f or f=="General" then
+    local direct=drum.find_filename(n,drum.all_installed)
+    if not direct and f=="General" then direct=drum.find_filename(k,drum.all_installed) end
+    if direct then
+     f=drum.plugin_family(direct) or drum.stem(n)
+     k="Default"
+     if not best[f] then best[f]={name=direct,rank=drum.rank(direct),version=drum.version(direct)} end
+    end
+   end
+   if f then add(f,drum.stem(n),n,k) end
   end
   checkpoint()
  end
@@ -2619,21 +2653,24 @@ function kit_sync.find_on(track,f,replacement)
  end
  return first
 end
-function kit_sync.instrument(project,track,f,arranger,replacement)
- local r=reaper;local fx=kit_sync.find_on(track,f,replacement)
+function kit_sync.instrument(project,track,f,arranger,replacement,direct)
+ local r=reaper;local target=replacement or direct
+ local fx=kit_sync.find_on(track,f,target)
+ if not fx and direct and not replacement and drum.family(f) then fx=kit_sync.find_on(track,f) end
  if fx then return track,fx end
  local dest,dfx
  for i=0,r.GetTrackNumSends(track,0)-1 do
   if r.GetTrackSendInfo_Value(track,0,i,"B_MUTE")==0 and (math.floor(r.GetTrackSendInfo_Value(track,0,i,"I_MIDIFLAGS"))&31)~=31 then
    local d=r.GetTrackSendInfo_Value(track,0,i,"P_DESTTRACK")
    if d and r.ValidatePtr2(project,d,"MediaTrack*") then
-    local x=kit_sync.find_on(d,f,replacement)
+    local x=kit_sync.find_on(d,f,target)
+     if not x and direct and not replacement and drum.family(f) then x=kit_sync.find_on(d,f) end
     if x then if dest and dest~=d then return nil,nil,"Multiple matching MIDI destinations" end;dest,dfx=d,x end
    end
   end
  end
  if dest then return dest,dfx end
- local name=replacement or installed_family(f)
+ local name=target or installed_family(f)
  if not name then return nil,nil,"Instrument not installed: "..f end
  -- Place it before downstream audio effects, without replacing arranger state.
  fx=r.TrackFX_AddByName(track,name,false,-1000-(arranger+1))
@@ -2663,9 +2700,9 @@ local function avl_param(track,fx,name,value)
  end
  return false
 end
-local function switch_drum(project,track,arranger,f,preset,replacement)
+local function switch_drum(project,track,arranger,f,preset,replacement,direct)
  local r=reaper
- local dest,fx,why,added=kit_sync.instrument(project,track,f,arranger,replacement)
+ local dest,fx,why,added=kit_sync.instrument(project,track,f,arranger,replacement,direct)
  if not dest then return false,why end
  local guid=r.TrackFX_GetFXGUID(dest,fx)
  -- Configure the replacement before deleting any old instrument.
@@ -2736,16 +2773,29 @@ function export.SyncDrumInstrument(project,track,arranger)
  if project==0 then project=r.EnumProjects(-1,"") end
  local map=kit_sync.map_name(track,arranger)
  local associated=drum.association(map)
- local f,preset=sync_family(associated~="" and associated or map)
- if not f then f,preset="General",drum.stem(map) end
+ local source=associated~="" and associated or map
+ local direct=drum.find_filename(source,drum.all_installed)
+ if not direct then
+  -- Older imports may have prepended General to a standalone filename.
+  local bare=drum.stem(source):match("^[Gg][Ee][Nn][Ee][Rr][Aa][Ll]%s+%-%s+(.+)$")
+  if bare then direct=drum.find_filename(bare,drum.all_installed) end
+ end
+ local f,preset
+ if direct then
+  f=drum.plugin_family(direct) or drum.stem(source)
+  preset="Default"
+ else
+  f,preset=sync_family(source)
+  if not f then f,preset="General",drum.stem(map) end
+ end
  local guid=r.TrackFX_GetFXGUID(track,arranger)
  for _,q in ipairs(kit_sync.pending) do
   if q.project==project and q.guid==guid and q.map==map then return true end
  end
- local q={project=project,track=track,guid=guid,map=map,family=f,preset=preset,filter="",mode=0}
+ local q={project=project,track=track,guid=guid,map=map,family=f,preset=preset,direct=direct,filter="",mode=0}
  if f~="General" then
   local existing=kit_sync.find_on(track,f)
-  if not existing and not installed_family(f) then q.replacement=installed_drum_replacement(f) end
+  if not direct and not existing and not installed_family(f) then q.replacement=installed_drum_replacement(f) end
   if associated~="" then q.preset=nil end
   q.loading=true;q.automatic=true
  end
@@ -2811,7 +2861,7 @@ function export.DrawDrumInstrumentFallback(ctx)
   r.ImGui_Text(ctx,"The drum map or project changed.")
   if r.ImGui_Button(ctx,"Close") then finish() end
  elseif q.loading then
-  local name=q.selected or q.replacement or q.family
+  local name=q.selected or q.replacement or q.direct or q.family
   r.ImGui_Text(ctx,"Loading drum instrument...")
   r.ImGui_TextWrapped(ctx,name)
   if q.preset and not q.selected and not q.replacement then r.ImGui_TextWrapped(ctx,"Kit: "..q.preset) end
@@ -2822,7 +2872,7 @@ function export.DrawDrumInstrumentFallback(ctx)
   q.notice_at=q.notice_at or now
   if q.notice_frames>=3 and now-q.notice_at>=.2 and (r.GetPlayStateEx(q.project)&4)==0 then
    r.Undo_BeginBlock2(q.project)
-   local called,ok,why=pcall(switch_drum,q.project,q.track,fx,q.family,q.preset,q.selected or q.replacement)
+   local called,ok,why=pcall(switch_drum,q.project,q.track,fx,q.family,q.preset,q.selected or q.replacement,q.direct)
    r.Undo_EndBlock2(q.project,"N2N: Switch drum instrument",-1)
    if not called then why=ok;ok=false end
    q.loading=false;q.notice_frames=nil;q.notice_at=nil
