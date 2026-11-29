@@ -1,5 +1,5 @@
 -- @description numbers2notes_gmem
--- @version 1.9.42
+-- @version 1.9.43
 -- @author Rock Kennedy
 -- @noindex
 -- @about
@@ -2520,7 +2520,7 @@ function kit_sync.instrument(project,track,f,arranger,replacement)
  -- Place it before downstream audio effects, without replacing arranger state.
  fx=r.TrackFX_AddByName(track,name,false,-1000-(arranger+1))
  if fx<0 then return nil,nil,"Could not load "..name end
- return track,fx
+ return track,fx,nil,true
 end
 local function ensure_drum_audio(track,fx)
  local r=reaper
@@ -2537,36 +2537,44 @@ local function ensure_drum_audio(track,fx)
 end
 local function switch_drum(project,track,arranger,f,preset,replacement)
  local r=reaper
- local dest,fx,why=kit_sync.instrument(project,track,f,arranger,replacement)
+ local dest,fx,why,added=kit_sync.instrument(project,track,f,arranger,replacement)
  if not dest then return false,why end
+ local guid=r.TrackFX_GetFXGUID(dest,fx)
+ -- Configure the replacement before deleting any old instrument.
+ if not replacement and preset and preset:lower()~="default" then
+  local _,current=r.TrackFX_GetPreset(dest,fx,"")
+  if current~=preset and not r.TrackFX_SetPreset(dest,fx,preset) then
+   if added then r.TrackFX_Delete(dest,fx) end
+   return false,"Native preset not found: "..f.." - "..preset..". Previous instrument retained."
+  end
+ end
  ensure_drum_audio(dest,fx)
+ r.TrackFX_SetEnabled(dest,fx,true)
  if dest==track then
   local _,previous=r.GetSetMediaTrackInfo_String(track,"P_EXT:N2N_ACTIVE_DRUM_FX","",false)
-  local unknown={}
-  local recognized=false
+  local remove,unknown={},{}
   for i=arranger+1,r.TrackFX_GetCount(track)-1 do
    if i~=fx then
     local ok,n=r.TrackFX_GetFXName(track,i,"");local family=ok and drum.family(n,true)
     local fmt=ok and n:lower():match("^%s*([^:]+):")
     local instrument=fmt=="vsti" or fmt=="vst3i" or fmt=="vst2i" or fmt=="clapi" or fmt=="aui" or fmt=="lv2i"
     if (family and family~="General") or (previous and previous~="" and r.TrackFX_GetFXGUID(track,i)==previous) then
-     recognized=true;r.TrackFX_SetEnabled(track,i,false)
+     remove[#remove+1]=i
     elseif instrument and r.TrackFX_GetEnabled(track,i) then unknown[#unknown+1]=i end
    end
   end
-  -- If the old instrument wasn't recognized, bypass only an unambiguous candidate.
-  if not recognized and #unknown==1 then r.TrackFX_SetEnabled(track,unknown[1],false) end
-  r.GetSetMediaTrackInfo_String(track,"P_EXT:N2N_ACTIVE_DRUM_FX",r.TrackFX_GetFXGUID(track,fx),true)
- end
- r.TrackFX_SetEnabled(dest,fx,true)
- r.MarkProjectDirty(project)
- -- A substitute instrument need not have the original instrument's kit names.
- if not replacement and preset and preset:lower()~="default" then
-  local _,current=r.TrackFX_GetPreset(dest,fx,"")
-  if current~=preset and not r.TrackFX_SetPreset(dest,fx,preset) then
-   return false,"Instrument loaded; native preset not found: "..f.." - "..preset
+  -- Leave unrelated effects and ambiguous instruments alone.
+  if #remove==0 and #unknown==1 then remove[1]=unknown[1] end
+  table.sort(remove,function(x,y)return x>y end)
+  for _,i in ipairs(remove) do
+   if not r.TrackFX_Delete(track,i) then
+    r.ShowConsoleMsg("N2N Drum Kit Sync: Could not remove previous instrument.\n")
+    r.TrackFX_SetEnabled(track,i,false)
+   end
   end
+  r.GetSetMediaTrackInfo_String(track,"P_EXT:N2N_ACTIVE_DRUM_FX",guid,true)
  end
+ r.MarkProjectDirty(project)
  return true
 end
 function export.SyncDrumInstrument(project,track,arranger)
@@ -2576,26 +2584,19 @@ function export.SyncDrumInstrument(project,track,arranger)
  local associated=drum.association(map)
  local f,preset=sync_family(associated~="" and associated or map)
  if not f then f,preset="General",drum.stem(map) end
- local replacement
- local ok,why
- if f=="General" then
-  ok=false;why="Instrument not installed: General"
- else
+ local guid=r.TrackFX_GetFXGUID(track,arranger)
+ for _,q in ipairs(kit_sync.pending) do
+  if q.project==project and q.guid==guid and q.map==map then return true end
+ end
+ local q={project=project,track=track,guid=guid,map=map,family=f,preset=preset,filter="",mode=0}
+ if f~="General" then
   local existing=kit_sync.find_on(track,f)
-  if not existing and not installed_family(f) then replacement=installed_drum_replacement(f) end
-  -- Explicit map associations need not have a native preset of the same name.
-  if associated~="" then preset=nil end
-  ok,why=switch_drum(project,track,arranger,f,preset,replacement)
+  if not existing and not installed_family(f) then q.replacement=installed_drum_replacement(f) end
+  if associated~="" then q.preset=nil end
+  q.loading=true;q.automatic=true
  end
- if not ok and why and (why:find("Instrument not installed:",1,true) or why:find("Could not load ",1,true)) then
-  local guid=r.TrackFX_GetFXGUID(track,arranger)
-  for _,q in ipairs(kit_sync.pending) do
-   if q.project==project and q.guid==guid and q.map==map then return true end
-  end
-  kit_sync.pending[#kit_sync.pending+1]={project=project,track=track,guid=guid,map=map,family=f,preset=preset,filter="",mode=0,selected=nil}
-  return true
- end
- return ok,why
+ kit_sync.pending[#kit_sync.pending+1]=q
+ return true
 end
 local function pending_arranger(q)
  local r=reaper
@@ -2626,7 +2627,7 @@ function export.DrawDrumInstrumentFallback(ctx)
  end
  if not q.opened then
   q.opened=true
-  r.ImGui_OpenPopup(ctx,"No match found##N2NDrumInstrument")
+  r.ImGui_OpenPopup(ctx,"Drum instrument##N2NDrumInstrument")
   -- Resolve this exact FX instance, not a title shared by multiple arrangers.
   local hwnd=fx~=nil and r.TrackFX_GetFloatingWindow(q.track,fx)
   if hwnd and r.JS_Window_GetRect and (not r.JS_Window_IsVisible or r.JS_Window_IsVisible(hwnd)) then
@@ -2645,13 +2646,56 @@ function export.DrawDrumInstrumentFallback(ctx)
  end
  -- Use a center pivot even as the dialog expands to the instrument picker.
  if q.cx then r.ImGui_SetNextWindowPos(ctx,q.cx,q.cy,r.ImGui_Cond_Always(),.5,.5) end
- local shown=r.ImGui_BeginPopupModal(ctx,"No match found##N2NDrumInstrument",nil,r.ImGui_WindowFlags_AlwaysAutoResize()|r.ImGui_WindowFlags_NoSavedSettings())
+ local flags=r.ImGui_WindowFlags_AlwaysAutoResize()|r.ImGui_WindowFlags_NoSavedSettings()
+ if r.ImGui_WindowFlags_TopMost then flags=flags|r.ImGui_WindowFlags_TopMost() end
+ local shown=r.ImGui_BeginPopupModal(ctx,"Drum instrument##N2NDrumInstrument",nil,flags)
  if not shown then q.opened=false;return end
  local function finish()
   table.remove(kit_sync.pending,1);r.ImGui_CloseCurrentPopup(ctx)
  end
  if q.invalid then
   r.ImGui_Text(ctx,"The drum map or project changed.")
+  if r.ImGui_Button(ctx,"Close") then finish() end
+ elseif q.loading then
+  local name=q.selected or q.replacement or q.family
+  r.ImGui_Text(ctx,"Loading drum instrument...")
+  r.ImGui_TextWrapped(ctx,name)
+  if q.preset and not q.selected and not q.replacement then r.ImGui_TextWrapped(ctx,"Kit: "..q.preset) end
+  r.ImGui_TextWrapped(ctx,"Please wait. Loading an instrument or kit can take a moment.")
+  r.ImGui_TextWrapped(ctx,"The previous instrument is retained until the replacement is configured.")
+  local now=r.time_precise()
+  q.notice_frames=(q.notice_frames or 0)+1
+  q.notice_at=q.notice_at or now
+  if q.notice_frames>=3 and now-q.notice_at>=.2 and (r.GetPlayStateEx(q.project)&4)==0 then
+   r.Undo_BeginBlock2(q.project)
+   local called,ok,why=pcall(switch_drum,q.project,q.track,fx,q.family,q.preset,q.selected or q.replacement)
+   r.Undo_EndBlock2(q.project,"N2N: Switch drum instrument",-1)
+   if not called then why=ok;ok=false end
+   q.loading=false;q.notice_frames=nil;q.notice_at=nil
+   local id=math.floor(r.TrackFX_GetParam(q.track,fx,4)+.5)
+   if id>=1 and id<=512 then r.gmem_write(6602600+id,ok and 1 or -1) end
+   if ok then
+    if q.mode==2 then
+     local saved,target=drum.remember_association(q.map,q.selected)
+     if not saved then q.error="Instrument loaded, but map association was not saved: "..tostring(target)
+     else
+      if export.SelectDrumMap(q.track,fx,target) then
+       local state=kit_sync.seen[q.guid];if state then state.last=target end
+       r.SetProjExtState(q.project,"N2N_DrumKitSync","map:"..q.guid,target)
+      end
+      finish()
+     end
+    else finish() end
+   elseif q.automatic then
+    q.automatic=false
+    if why and (tostring(why):find("Instrument not installed:",1,true) or tostring(why):find("Could not load ",1,true)) then q.mode=0
+    else q.failure=tostring(why) end
+   else q.error=tostring(why) end
+  elseif (r.GetPlayStateEx(q.project)&4)~=0 then
+   r.ImGui_TextWrapped(ctx,"Waiting for recording to stop.")
+  end
+ elseif q.failure then
+  r.ImGui_TextWrapped(ctx,q.failure)
   if r.ImGui_Button(ctx,"Close") then finish() end
  elseif q.mode==0 then
   r.ImGui_Text(ctx,q.family=="General" and "No instrument associated with this map" or "No match found for "..q.family)
@@ -2677,24 +2721,7 @@ function export.DrawDrumInstrumentFallback(ctx)
   if q.error then r.ImGui_TextWrapped(ctx,q.error) end
   if q.selected and r.ImGui_Button(ctx,"Load selected instrument") then
    if (r.GetPlayStateEx(q.project)&4)~=0 then q.error="Stop recording before changing instruments."
-   else
-    local ok,why=switch_drum(q.project,q.track,fx,q.family,q.preset,q.selected)
-    if ok then
-     if q.mode==2 then
-      local saved,target=drum.remember_association(q.map,q.selected)
-      if not saved then q.error="Instrument loaded, but map association was not saved: "..tostring(target)
-      else
-       -- New file-slider entries may not appear until the FX is reloaded.
-       -- Do not reload the arranger or its patterns just to refresh this list.
-       if export.SelectDrumMap(q.track,fx,target) then
-        local state=kit_sync.seen[q.guid];if state then state.last=target end
-        r.SetProjExtState(q.project,"N2N_DrumKitSync","map:"..q.guid,target)
-       end
-       finish()
-      end
-     else finish() end
-    else q.error=tostring(why) end
-   end
+   else q.loading=true;q.automatic=false;q.error=nil;q.notice_frames=nil;q.notice_at=nil end
   end
   r.ImGui_SameLine(ctx)
   if r.ImGui_Button(ctx,"Back") then q.mode=0;q.error=nil end
