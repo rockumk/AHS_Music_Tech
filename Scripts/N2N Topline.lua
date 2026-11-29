@@ -1,5 +1,5 @@
 -- @description N2N Topline
--- @version 5.4-dev.11
+-- @version 5.4-dev.12
 -- @author Rock Kennedy and Gemini 4 Hydrogen (which did an absolutely fabulous job of transforming the vision into solid Lua code)
 -- @about
 --   Numbers2Notes Topline Melody Editor (1200x640 minimum):
@@ -1441,18 +1441,6 @@ local function draw_toolbar()
     save_global_prefs()
   end); x = x + g_w + 4
 
-  register_btn("midi_channel", x, y, 64, h, state.mpe_enabled and "Ch:MPE" or string.format("Ch: %d",state.midi_output_chan+1), false, function(bx, by, bw, bh)
-    if state.mpe_enabled then state.status_msg="MPE allocates channels automatically. Turn MPE off to select a fixed output channel."; return end
-    gfx.x, gfx.y = bx, by + bh; local menu = {}
-    for ch=0,15 do menu[#menu+1]=(state.midi_output_chan==ch and "!" or "") .. string.format("Channel %d",ch+1) end
-    local choice=gfx.showmenu(table.concat(menu,"|"))
-    if choice>=1 and choice<=16 and choice-1~=state.midi_output_chan then
-      state.stop_preview_notes(); state.midi_output_chan=choice-1
-      load_track_note_names(state.output_track); sync_section_clips()
-      state.status_msg=string.format("MIDI output: Channel %d",choice)
-    end
-  end); x = x + 68
-
   register_btn("triplet_btn", x, y, 26, h, "T", state.triplet, function() state.triplet = not state.triplet; save_global_prefs() end); x = x + 30
 
   local play_teal = { 20/255, 102/255, 102/255 }
@@ -1812,6 +1800,18 @@ local function draw_bottom_controls(canvas_w)
   local cx = 8
   register_btn("show_vel_btn", cx, param_y + 5, 72, 28, "Show Vel", state.show_vel_lane, function() state.show_vel_lane = not state.show_vel_lane; save_global_prefs() end); cx = cx + 76
   register_btn("mpe_toggle", cx, param_y + 5, 68, 28, "MPE:" .. (state.mpe_enabled and "ON" or "OFF"), state.mpe_enabled, function() state.stop_preview_notes(); state.mpe_enabled = not state.mpe_enabled; load_track_note_names(state.output_track); save_global_prefs(); sync_section_clips() end); cx = cx + 72
+  register_btn("midi_channel", cx, param_y + 5, 64, 28, state.mpe_enabled and "Ch:MPE" or string.format("Ch: %d",state.midi_output_chan+1), false, function(bx, by, bw, bh)
+    if state.mpe_enabled then state.status_msg="MPE allocates channels automatically. Turn MPE off to select a fixed output channel."; return end
+    gfx.x, gfx.y = bx, by + bh; local menu = {}
+    for ch=0,15 do menu[#menu+1]=(state.midi_output_chan==ch and "!" or "") .. string.format("Channel %d",ch+1) end
+    local choice=gfx.showmenu(table.concat(menu,"|"))
+    if choice>=1 and choice<=16 and choice-1~=state.midi_output_chan then
+      state.stop_preview_notes(); state.midi_output_chan=choice-1
+      load_track_note_names(state.output_track); sync_section_clips()
+      state.status_msg=string.format("MIDI output: Channel %d",choice)
+    end
+  end); cx = cx + 68
+
 
   local sel = get_selected_notes(); local target = sel[1]
   gfx.setfont(1, "Segoe UI", 13); set_col(CONFIG.dark_mode and {0.88,0.90,0.94} or {0.20,0.22,0.26})
