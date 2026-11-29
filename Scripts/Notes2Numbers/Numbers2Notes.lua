@@ -1,5 +1,5 @@
 -- @description Numbers2Notes
--- @version 2.0.4-dev.64
+-- @version 2.0.4-dev.65
 -- @author Rock Kennedy
 -- @about
 --   # Numbers2Notes 2.0.3
@@ -16,6 +16,7 @@
 --   numbers2notes_spectrum.lua
 
 -- @changelog
+--   + Match rendered groove offsets to Arp and Drum Arranger; resolve exact N2N Cue filename.
 --   + Use unhighlighted Arp section colors across regions and editors; rename N2N Cue launcher.
 --   + Align N2N Advanced Cueing with current song sections and explicit live overrides.
 --   + Remove Arp pre-load recovery files, matching Drum Arranger confirmation-only loading.
@@ -5806,7 +5807,8 @@ function place_MIDI_data(
                     start_step_idx = 1
                 end
 
-                local start_ticks_shift = math.floor((groove_data[start_step_idx] or 0.0) * 60)
+                -- Match the JSFX groove range: +/- 0.125 QN (one 32nd note).
+                local start_ticks_shift = math.floor((groove_data[start_step_idx] or 0.0) * (G_ticks_per_measure / 8))
 
                 local end_qn_project = 0
                 if grid_item_first_take then
@@ -5822,7 +5824,7 @@ function place_MIDI_data(
                     end_step_idx = 1
                 end
 
-                local end_ticks_shift = math.floor((groove_data[end_step_idx] or 0.0) * 60)
+                local end_ticks_shift = math.floor((groove_data[end_step_idx] or 0.0) * (G_ticks_per_measure / 8))
 
                 local final_start = pmd_running_ppqpos_total + start_ticks_shift
                 local raw_end = pmd_note_end_ppqpos + end_ticks_shift

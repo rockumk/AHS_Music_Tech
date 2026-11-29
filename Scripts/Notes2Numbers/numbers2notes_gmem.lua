@@ -1,5 +1,5 @@
 -- @description numbers2notes_gmem
--- @version 1.9.56
+-- @version 1.9.57
 -- @author Rock Kennedy
 -- @noindex
 -- @about
@@ -773,7 +773,7 @@ local function find_free_id()
         if not used[id] and reaper.gmem_read(REG_BASE+id)==0 then return id end
     end
 end
-local function find_script(wanted)
+local function find_script(wanted, exact_filename)
     local r=reaper
     local function search(dir,depth)
         if depth>7 then return end
@@ -782,7 +782,9 @@ local function find_script(wanted)
             local file=r.EnumerateFiles(dir,i)
             if not file then break end
             local name=file:lower():gsub("[%s_%-]","")
-            if name==wanted..".lua" or name==wanted then return dir.."/"..file end
+            if exact_filename then
+                if file:lower()==exact_filename:lower() then return dir.."/"..file end
+            elseif name==wanted..".lua" or name==wanted then return dir.."/"..file end
             i=i+1
         end
         i=0
@@ -845,11 +847,15 @@ local function launch_cue()
     local parent=source:match("^(.*)/Notes2Numbers/[^/]+$")
     local path=parent and (parent.."/N2N Cue.lua")
     local file=path and io.open(path,"rb")
-    if file then file:close() else path=find_script("n2ncue") end
+    if file then file:close() else path=find_script("n2ncue","N2N Cue.lua") end
     if not path then
         local accepted
         accepted,path=r.GetUserFileNameForRead(r.GetResourcePath().."/Scripts/","Locate installed N2N Cue script",".lua")
         if not accepted then return end
+        if not path or path:match("([^/\\]+)$")~="N2N Cue.lua" then
+            r.MB("Please select the renamed N2N Cue.lua script, not the old N2NCue.lua.","N2N Tracks",0)
+            return
+        end
     end
     local cmd=r.AddRemoveReaScript(true,0,path,true)
     if cmd and cmd>0 then r.Main_OnCommand(cmd,0) else r.MB("Could not launch N2N Cue.","N2N Tracks",0) end
