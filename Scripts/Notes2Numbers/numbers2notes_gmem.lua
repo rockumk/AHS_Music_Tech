@@ -1,5 +1,5 @@
 -- @description numbers2notes_gmem
--- @version 1.9.43
+-- @version 1.9.44
 -- @author Rock Kennedy
 -- @noindex
 -- @about
@@ -2565,6 +2565,12 @@ local function switch_drum(project,track,arranger,f,preset,replacement)
   end
   -- Leave unrelated effects and ambiguous instruments alone.
   if #remove==0 and #unknown==1 then remove[1]=unknown[1] end
+  -- Preserve floating editor visibility across instrument swaps.
+  local reopen=false
+  for _,i in ipairs(remove) do
+   local hwnd=r.TrackFX_GetFloatingWindow(track,i)
+   if hwnd and (not r.JS_Window_IsVisible or r.JS_Window_IsVisible(hwnd)) then reopen=true end
+  end
   table.sort(remove,function(x,y)return x>y end)
   for _,i in ipairs(remove) do
    if not r.TrackFX_Delete(track,i) then
@@ -2573,6 +2579,12 @@ local function switch_drum(project,track,arranger,f,preset,replacement)
    end
   end
   r.GetSetMediaTrackInfo_String(track,"P_EXT:N2N_ACTIVE_DRUM_FX",guid,true)
+  if reopen then
+   -- Deleting previous FX may shift the replacement index; resolve its GUID.
+   for i=0,r.TrackFX_GetCount(track)-1 do
+    if r.TrackFX_GetFXGUID(track,i)==guid then r.TrackFX_Show(track,i,3);break end
+   end
+  end
  end
  r.MarkProjectDirty(project)
  return true
