@@ -1,5 +1,5 @@
 -- @description Numbers2Notes
--- @version 2.0.4-dev.56
+-- @version 2.0.4-dev.57
 -- @author Rock Kennedy
 -- @about
 --   # Numbers2Notes 2.0.3
@@ -16,6 +16,7 @@
 --   numbers2notes_spectrum.lua
 
 -- @changelog
+--   + Recognize standalone drum instrument map names, including Dr. Nine Drum.
 --   + Accept Chmaha AVL grouping prefixes on drum maps while preserving individual instrument identity.
 --   + Match drum instruments by their main name text, with format and version preference.
 --   + Match JSFX drum instrument names with bracketed source paths.
