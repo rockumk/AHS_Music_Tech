@@ -1,8 +1,8 @@
 desc: N2N Drum Arranger
-version: 7.8.0-dev.33
+version: 7.8.0-dev.34
 author: Rock Kennedy
 about:
-  # N2N Drum Arranger v7.8.0-dev.33 -
+  # N2N Drum Arranger v7.8.0-dev.34 -
   GMEM song-form following, independent power switch, and pattern library.
 provides:[data] ../Data/DrumArranger/[8-BIT] 01 Game Over.txt > AHS_Music_Tech/DrumArranger/[8-BIT] 01 Game Over.txt
 provides:[data] ../Data/DrumArranger/[8-BIT] 02 Krusty Kit.txt > AHS_Music_Tech/DrumArranger/[8-BIT] 02 Krusty Kit.txt
@@ -3577,7 +3577,15 @@ btn(draw_x, draw_y, item_w, "   STRETCH") ? (
     track_label_x=draw_x; track_label_w=90;
     bank_online=abs(time_precise()-gmem[8320000])<2 && abs(time_precise()-gmem[BANK_BASE+8])<3;
     bank_status=my_slot>=1 && my_slot<=512 ? gmem[BANK_BASE+2080+my_slot] : 0;
-    !bank_online || bank_status<0 ? (
+    bank_online && bank_status==-2 ? (
+        rect(track_label_x,row1_y,track_label_w,22,.35,.28,.15,1);
+        gfx_setfont(1,os_font,fontsize,'b');
+        draw_text(track_label_x+8,row1_y+4,"BACKUP LIMIT",1,.87,.5);
+        gfx_setfont(1,os_font,fontsize-1,'b');
+        draw_text(track_label_x+8,ROW2_Y+22,"AUTO RETRY",1,.8,.35);
+        draw_text(track_label_x+8,ROW2_Y+39,"SAVE PROJECT",1,.8,.35);
+        gfx_setfont(1,os_font,fontsize,'b');
+    ) : !bank_online || bank_status<0 ? (
         rect(track_label_x,row1_y,track_label_w,22,.52,.22,.12,1);
         gfx_setfont(1,os_font,fontsize,'b');
         draw_text(track_label_x+13,row1_y+4,bank_online?"BACKUP ERR":"OFFLINE",1,.87,.5);
