@@ -1,5 +1,5 @@
 -- @description numbers2notes_gmem
--- @version 1.9.48
+-- @version 1.9.49
 -- @author Rock Kennedy
 -- @noindex
 -- @about
@@ -2133,7 +2133,7 @@ for _,f in ipairs({
  {"SSD5","ssd5","stevenslatedrums5"},{"Roland SRX","rolandsrx"},{"Spitfire LABS","spitfirelabs","labs"},
  {"AVL Drumkits","avldrumkits","avldrumkit"},{"Busk Stop","buskstop","buskstopbychmaha"},
  {"Captain's Kit","captainskit","captainskitbychmaha"},{"Goldibops","goldibops","goldibop","goldibopsbychmaha"},{"Led Head","ledhead","ledheadbychmaha"},
- {"Kick Back","kickback"},{"Dr. Nine","drnine","dr9"},
+ {"Kick Back","kickback"},{"Dr. Nine","drnine","dr9","drninedrum","drninedrumsynthesizer"},
  {"Scoring Synth","scoringsynth"},{"Tukan PADS","tukanpads","pads","padstukan","padstukanstudios"},{"General","general"}
 }) do
  drum.families[#drum.families+1]=f[1]
@@ -2232,6 +2232,12 @@ function drum.split(s)
  end
  local p,k=n:match("^(.-) %- (.+)$")
  local f=p and drum.family(p)
+ if f=="General" and k then
+  -- Recover maps previously imported as General when the entire name is
+  -- actually a recognized instrument, without guessing at generic maps.
+  local bare=drum.family(k)
+  if bare and bare~="General" then return bare,"Default" end
+ end
  if f then
   -- Normalize legacy repeated prefixes, including General - Monster Drums V3.
   while true do
@@ -2243,7 +2249,7 @@ function drum.split(s)
   return f,k
  end
  local bare=drum.family(n)
- if bare=="Busk Stop" or bare=="Captain's Kit" or bare=="Goldibops" or bare=="Led Head" then return bare,"Default" end
+ if bare and bare~="General" then return bare,"Default" end
  if n:match("^%[[^%]]+%]%s+%d%d%s+") then return "MONSTER Drums",n end
 end
 function drum.map_name(s)
@@ -2435,7 +2441,7 @@ end
 drum.revision=0
 drum.options={}
 drum.cache_ready=false
-function drum.cache_path() return drum.dir().."/../DrumLibraryCache-v4.tsv" end
+function drum.cache_path() return drum.dir().."/../DrumLibraryCache-v5.tsv" end
 function drum.pack(s)
  return (tostring(s or ""):gsub("%%","%%25"):gsub("\t","%%09"):gsub("\r","%%0D"):gsub("\n","%%0A"))
 end
@@ -2664,7 +2670,13 @@ local function switch_drum(project,track,arranger,f,preset,replacement)
  local guid=r.TrackFX_GetFXGUID(dest,fx)
  -- Configure the replacement before deleting any old instrument.
  local avl=f=="Busk Stop" or f=="Captain's Kit" or f=="Goldibops" or f=="Led Head"
- if avl and not replacement then
+ if f=="Dr. Nine" and not replacement and (not preset or preset:lower()=="default" or preset:lower()=="general midi" or preset:lower()=="chromatic from c1") then
+  local mode=preset and preset:lower()=="chromatic from c1" and 1 or 0
+  if not avl_param(dest,fx,"Note Map",mode) or not avl_param(dest,fx,"MIDI Channel",0) then
+   if added then r.TrackFX_Delete(dest,fx) end
+   return false,"Could not initialize Dr. Nine. Previous instrument retained."
+  end
+ elseif avl and not replacement then
   if not avl_param(dest,fx,"MIDI Channel",0) or (f=="Goldibops" and preset and
     (preset:lower()=="sticks" or preset:lower()=="hot rods") and
     not avl_param(dest,fx,"Kit",preset:lower()=="hot rods" and 1 or 0)) then
