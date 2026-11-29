@@ -1,5 +1,5 @@
 -- @description numbers2notes_gmem
--- @version 1.9.53
+-- @version 1.9.54
 -- @author Rock Kennedy
 -- @noindex
 -- @about
@@ -1366,24 +1366,6 @@ function DB.safe_id(value)
     if v=="" then error("Missing project, track or FX identity",0) end
     return v
 end
-function DB.project_id(project)
-    local r=reaper
-    local _,path=r.EnumProjects(-1,"")
-    local ok,id=r.GetProjExtState(project,"N2N_DrumSet","id")
-    local _,oldpath=r.GetProjExtState(project,"N2N_DrumSet","path")
-    -- Save As creates an independent backup family; the first Save of an
-    -- unsaved project keeps its original ID. Store the identity in the RPP.
-    if ok==0 or id=="" or (oldpath~="" and path~="" and oldpath~=path) then
-        id=r.genGuid()
-        r.SetProjExtState(project,"N2N_DrumSet","id",id)
-        r.MarkProjectDirty(project)
-    end
-    if path~=oldpath then
-        r.SetProjExtState(project,"N2N_DrumSet","path",path)
-        r.MarkProjectDirty(project)
-    end
-    return DB.safe_id(id)
-end
 function DB.kit(t)
     local fx=locate(t)
     if fx==nil then error("Drum Arranger no longer exists",0) end
@@ -1842,9 +1824,6 @@ function AB.begin(project,t,key,cmd)
             prompt="Saved mode: "..ARP_MODES[targetmode].."\nCurrent mode: "..ARP_MODES[s.mode].."\n\nSwitch to the saved mode and load all patterns? Save your project first if you want to keep the current arrangement."
         end
         if r.MB(prompt,"Load All Arp Patterns",4)~=6 then AB.active=nil;return end
-        local recovery=root.."/Recovery/"..DB.project_id(project)
-        r.RecursiveCreateDirectory(recovery,0)
-        s.recovery=recovery.."/"..DB.safe_id(t.guid)..".n2arpset"
     end
     if r.GetPlayStateEx(project)~=0 or AB.mode(t)~=s.mode then error("Transport or mode changed before Arp transfer.",0) end
     AB.send(s,1,-1)
@@ -1881,7 +1860,6 @@ function AB.advance(s)
         r.gmem_write(AB.base,0)
         if s.record<127 then s.record=s.record+1;AB.send(s,1,s.record);return end
         if s.path then DB.write_manual(s.path,AB.pack(s.records));AB.active=nil;return end
-        DB.write_manual(s.recovery,AB.pack(s.records))
         s.phase="stage";s.record=-1;AB.send(s,3,-1);return
     end
     r.gmem_write(AB.base,0)

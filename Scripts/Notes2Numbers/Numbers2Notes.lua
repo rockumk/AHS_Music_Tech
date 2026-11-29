@@ -1,5 +1,5 @@
 -- @description Numbers2Notes
--- @version 2.0.4-dev.61
+-- @version 2.0.4-dev.62
 -- @author Rock Kennedy
 -- @about
 --   # Numbers2Notes 2.0.3
@@ -16,6 +16,7 @@
 --   numbers2notes_spectrum.lua
 
 -- @changelog
+--   + Remove Arp pre-load recovery files, matching Drum Arranger confirmation-only loading.
 --   + Add three Chmaha channel-program synths and named patch selection.
 --   + Remove automatic drum recovery backups; retain manual pattern sets and project serialization.
 --   + Avoid creating empty recovery folders and report actual backup storage usage on limit.
