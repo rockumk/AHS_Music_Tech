@@ -1,5 +1,5 @@
 --desc:N2N Cue
---version: 4.1.2
+--version: 4.1.3
 --author: Rock Kennedy
 --about:
 -- # N2N Cue
@@ -508,7 +508,7 @@ local function step_read_instance_ids()
   for _, tr_data in ipairs(g_tracks) do
     if tr_data.is_alive and r.ValidatePtr(tr_data.track, "MediaTrack*") then
       local val = r.TrackFX_GetParam(tr_data.track, tr_data.fx_idx, 4)
-      tr_data.inst_id = math.floor(val + 0.5)
+      tr_data.inst_id = math.floor((tonumber(val) or 0) + 0.5)
     else
       tr_data.inst_id = 0
     end
@@ -517,7 +517,7 @@ end
 
 local function step_read_gmem_packet(packet_idx)
   for idx, tr_data in ipairs(g_tracks) do
-    if tr_data.is_alive and tr_data.inst_id > 0 then
+    if tr_data.is_alive and tr_data.inst_id and tr_data.inst_id >= 1 and tr_data.inst_id <= 512 then
       local base_addr = GMEM_BASE_ADDR + ((tr_data.inst_id - 1) * GMEM_SLOTS_PER_INSTANCE)
       local addr = base_addr + packet_idx
       local value = r.gmem_read(addr)
@@ -562,23 +562,25 @@ local function step_finalize()
 end
 
 local function process_gmem_state_machine()
+  -- Attach before reading, including the very first standalone refresh.
+  if not r.gmem_attach(GMEM_NAMESPACE) then return end
   local now = r.time_precise()
+  local heartbeat = tonumber(r.gmem_read(8320000)) or 0
+  local hub_online = heartbeat > 0 and math.abs(now-heartbeat)<2
   local REFRESH_INTERVAL = 2.0
   
   if now - last_full_refresh_time >= REFRESH_INTERVAL then
     step_validate_and_refresh(true)
     last_full_refresh_time = now
-    pending_gmem_write = math.abs(now-r.gmem_read(8320000))>=2
+    pending_gmem_write = not hub_online
   end
 
   if pending_gmem_write and (now - last_gmem_write > 2.0) then
-    if math.abs(now-r.gmem_read(8320000))>=2 then write_track_info_to_gmem() end
+    if not hub_online then write_track_info_to_gmem() end
     last_gmem_write = now
     pending_gmem_write = false
   end
 
-  r.gmem_attach(GMEM_NAMESPACE)
-  
   if gmem_step == 0 then step_validate_and_refresh(false); gmem_step = 1
   elseif gmem_step == 1 then step_read_instance_ids(); gmem_step = 2
   elseif gmem_step == 2 then step_read_gmem_packet(0); gmem_step = 3
@@ -600,7 +602,8 @@ end
 local function send_live_cue(inst_id, pattern)
   if not inst_id or inst_id < 1 or inst_id > 512 then return end
   local offset = GMEM_CUE_INST_BASE + (inst_id - 1)
-  if is_dup_id(inst_id) or r.gmem_read(8000000+inst_id)==0 then return end
+  if not r.gmem_attach(GMEM_NAMESPACE) then return end
+  if is_dup_id(inst_id) or (tonumber(r.gmem_read(8000000+inst_id)) or 0)==0 then return end
   r.gmem_write(offset, pattern + 1)
 end
 
