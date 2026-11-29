@@ -1,5 +1,5 @@
 -- @description numbers2notes_gmem
--- @version 1.9.52
+-- @version 1.9.53
 -- @author Rock Kennedy
 -- @noindex
 -- @about
@@ -1019,6 +1019,66 @@ local function pattern_grid(ctx,t,width,scale,gap)
     end
 end
 export.ToplineFooterLauncher=true
+-- Named factory programs from the Chmaha integration audit, 2026-11-27.
+-- Only channel-specific parameter selectors; no MIDI routing changes.
+local synth_patches={
+    scoring={{0,"Grand Piano"},{1,"Bright Grand Piano"},{2,"Electric Grand Piano"},{3,"Honky-Tonk Piano"},{4,"Tine Electric Piano"},{5,"FM Electric Piano"},{6,"Harpsichord"},{7,"Clavinet"},{8,"Celeste"},{9,"Glockenspiel"},{10,"Music Box"},{11,"Vibraphone"},{12,"Marimba"},{13,"Xylophone"},{14,"Tubular Bells"},{15,"Dulcimer"},{16,"Tonewheel Organ"},{17,"Percussive Organ"},{18,"Rock Organ"},{19,"Pipe Organ"},{20,"Reed Organ"},{21,"Accordion"},{22,"Harmonica"},{23,"Bandoneon"},{24,"Nylon Guitar"},{25,"Steel Guitar"},{26,"Jazz Guitar"},{27,"Clean Guitar"},{28,"Muted Guitar"},{29,"Overdrive Guitar"},{30,"Distortion Guitar"},{31,"Guitar Harmonics"},{32,"Acoustic Bass"},{33,"Finger Bass"},{34,"Pick Bass"},{35,"Fretless Bass"},{36,"Slap Bass 1"},{37,"Slap Bass 2"},{38,"Synth Bass 1"},{39,"Synth Bass 2"},{40,"Violin"},{41,"Viola"},{42,"Cello"},{43,"Double Bass"},{44,"Tremolo Strings"},{45,"Pizzicato Strings"},{46,"Orchestral Harp"},{47,"Timpani"},{48,"Fast Strings"},{49,"Slow Strings"},{50,"Synth Strings 1"},{51,"Synth Strings 2"},{52,"Concert Choir"},{53,"Voice Oohs"},{54,"Synth Voice"},{55,"Orchestra Hit"},{56,"Trumpet"},{57,"Trombone"},{58,"Tuba"},{59,"Muted Trumpet"},{60,"French Horns"},{61,"Brass Section"},{62,"Synth Brass 1"},{63,"Synth Brass 2"},{64,"Soprano Sax"},{65,"Alto Sax"},{66,"Tenor Sax"},{67,"Baritone Sax"},{68,"Oboe"},{69,"English Horn"},{70,"Bassoon"},{71,"Clarinet"},{72,"Piccolo"},{73,"Flute"},{74,"Recorder"},{75,"Pan Flute"},{76,"Bottle Blow"},{77,"Shakuhachi"},{78,"Whistle"},{79,"Ocarina"},{80,"Square Lead"},{81,"Saw Lead"},{82,"Synth Calliope"},{83,"Chiffer Lead"},{84,"Charang"},{85,"Solo Vox"},{86,"5th Saw Wave"},{87,"Bass & Lead"},{88,"Fantasia"},{89,"Warm Pad"},{90,"Polysynth"},{91,"Space Voice"},{92,"Bowed Glass"},{93,"Metal Pad"},{94,"Halo Pad"},{95,"Sweep Pad"},{96,"Ice Rain"},{97,"Soundtrack"},{98,"Crystal"},{99,"Atmosphere"},{100,"Brightness"},{101,"Goblin"},{102,"Echo Drops"},{103,"Star Theme"},{104,"Sitar"},{105,"Banjo"},{106,"Shamisen"},{107,"Koto"},{108,"Kalimba"},{109,"Bagpipes"},{110,"Fiddle"},{111,"Shenai"},{112,"Tinker Bell"},{113,"Agogo"},{114,"Steel Drums"},{115,"Wood Block"},{116,"Taiko Drum"},{117,"Melodic Tom"},{118,"Synth Drum"},{119,"Reverse Cymbal"},{120,"Fret Noise"},{121,"Breath Noise"},{122,"Seashore"},{123,"Birds"},{124,"Telephone 1"},{125,"Helicopter"},{126,"Applause"},{127,"Gun Shot"},{166,"Synth Bass 101"},{172,"Tremolo Strings Mono"},{176,"Fast Strings Mono"},{177,"Slow Strings Mono"},{180,"Concert Choir Mono"},{184,"Trumpet 2"},{185,"Trombone 2"},{188,"Solo French Horn"},{189,"Brass Section Mono"},{208,"Square Wave"},{209,"Saw Wave"},{226,"Synth Mallet"},{248,"Cut Noise"},{249,"Fl. Key Click"},{250,"Rain"},{251,"Dog"},{252,"Telephone 2"},{253,"Car-Engine"},{254,"Laughing"},{255,"Machine Gun"},{358,"Echo Pan"},{376,"String Slap"},{378,"Thunder"},{379,"Horse Gallop"},{380,"Door Creaking"},{381,"Car-Stop"},{382,"Scream"},{383,"Lasergun"},{506,"Wind"},{507,"Bird 2"},{508,"Door"},{509,"Car-Pass"},{510,"Punch"},{511,"Explosion"},{634,"Stream"},{636,"Scratch"},{637,"Car-Crash"},{638,"Heart Beat"},{762,"Bubbles"},{764,"Windchime"},{765,"Siren"},{766,"Footsteps"},{893,"Train"},{1021,"Jet Plane"},{1028,"Chorused Tine EP"},{1029,"Chorused FM EP"},{1030,"Coupled Harpsichord"},{1038,"Church Bells"},{1040,"Detuned Tnwl. Organ"},{1041,"Detuned Perc. Organ"},{1043,"Pipe Organ 2"},{1045,"Italian Accordion"},{1048,"Ukulele"},{1049,"12-String Guitar"},{1050,"Hawaiian Guitar"},{1051,"Chorused Clean Gt."},{1052,"Funk Guitar"},{1054,"Feedback Guitar"},{1055,"Guitar Feedback"},{1062,"Acid Bass"},{1063,"Beef FM Bass"},{1072,"Orchestra Pad"},{1074,"Synth Strings 3"},{1085,"Brass Section 2"},{1086,"Synth Brass 3"},{1087,"Synth Brass 4"},{1104,"Sine Wave"},{1105,"Doctor Solo"},{1131,"Taisho Koto"},{1139,"Castanets"},{1140,"Concert Bass Drum"},{1141,"Melodic Tom 2"},{1142,"808 Tom"},{1149,"Starship"},{1166,"Carillon"},{1277,"Burst Noise"},{1408,"Piano & Str.-Fade"},{1409,"Piano & Str.-Sus"},{1412,"Tine & FM EPs"},{1413,"Piano & FM EP"},{1414,"Harpsichord noVel"},{1416,"Tinkling Bells"},{1419,"Vibraphone No Trem."},{1422,"Bell Tower"},{1424,"Tonewheel Org noVel"},{1425,"Percussive Org noVel"},{1426,"Rock Organ noVel"},{1427,"Pipe Organ noVel"},{1428,"Reed Organ noVel"},{1437,"Wah Guitar (CC21)"},{1446,"Techno Bass"},{1447,"Pulse Bass"},{1457,"Velo Strings"},{1458,"Synth Strings 4"},{1459,"Synth Strings 5"},{1469,"Brass Section 3"},{1486,"Whistlin'"},{1489,"Sawtooth Stab"},{1496,"Harpsi Pad"},{1497,"Solar Wind"},{1504,"Mystery Pad"},{1506,"Synth Chime"},{1508,"Bright Saw Stack"},{1527,"Cymbal Crash"},{1529,"Filter Snap"},{1530,"Howling Winds"},{1535,"Interference"},{1536,"Bell Piano"},{1540,"Bell Tine EP"},{1542,"Coupled Harpsi noVel"},{1546,"Christmas Bells"},{1552,"Detun Tnwl Org noVel"},{1553,"Detun Perc Org noVel"},{1555,"Pipe Organ 2 noVel"},{1563,"Clean Guitar 2"},{1574,"Mean Saw Bass"},{1584,"Full Orchestra"},{1585,"Velo Strings Mono"},{1616,"Square Lead 2"},{1617,"Saw Lead 2"},{1624,"Fantasia 2"},{1625,"Solar Wind 2"},{1655,"Tambourine"},{1658,"White Noise Wave"},{1663,"Shooting Star"},{1712,"Woodwind Choir"},{1744,"Square Lead 3"},{1745,"Saw Lead 3"},{1752,"Night Vision"},{2073,"Mandolin"},{3147,"Tin Whistle"},{3275,"Tin Whistle Nm"},{3403,"Tin Whistle Or"},{15360,"Standard 1 Kit"},{15361,"Standard 2 Kit"},{15362,"Standard 3 Kit"},{15368,"Room Kit"},{15376,"Power Kit"},{15384,"Electronic Kit"},{15385,"808/909 Kit"},{15386,"Dance Kit"},{15392,"Jazz Kit"},{15400,"Brush Kit"},{15408,"Orchestral Kit"},{15416,"SFX Kit"},{15487,"CM-64/32L Kit"},{16384,"Standard 1"},{16385,"Standard 2"},{16386,"Standard 3"},{16392,"Room"},{16400,"Power"},{16408,"Electronic"},{16409,"808/909"},{16410,"Dance"},{16416,"Jazz"},{16424,"Brush"},{16432,"Orchestral"},{16440,"SFX"},{16511,"CM-64/32L"}},
+    sound={{0,"Grand Piano"},{1,"House Piano"},{2,"Electric Grand"},{3,"Honky Tonk"},{4,"Electric Piano 1"},{5,"Electric Piano 2"},{6,"Harpsichord"},{7,"Clav"},{8,"Celesta"},{9,"Glockenspiel"},{10,"Music Box"},{11,"Vibraphone"},{12,"Marimba"},{13,"Xylophone"},{14,"Tubular Bells"},{15,"Dulcimer"},{16,"Drawbar Organ"},{17,"Percussive Organ"},{18,"Rock Organ"},{19,"Church Organ"},{20,"Reed Organ"},{21,"Accordion"},{22,"Harmonica"},{23,"Tango Accordion"},{24,"Nylon Guitar"},{25,"Steel Guitar"},{26,"Jazz Guitar"},{27,"Clean Guitar"},{28,"Muted Guitar"},{29,"Overdrive Guitar"},{30,"Distortion Guitar"},{31,"Guitar Harmonics"},{32,"Acoustic Bass"},{33,"Finger Bass"},{34,"Picked Bass"},{35,"Fretless Bass"},{36,"Slap Bass 1"},{37,"Slap Bass 2"},{38,"Synth Bass 1"},{39,"Synth Bass 2"},{40,"Violin"},{41,"Viola"},{42,"Cello"},{43,"Contrabass"},{44,"Tremolo Strings"},{45,"Pizzicato Strings"},{46,"Harp"},{47,"Timpani"},{48,"String Ensemble 1"},{49,"String Ensemble 2"},{50,"Synth Strings 1"},{51,"Synth Strings 2"},{52,"Choir Aahs"},{53,"Voice Oohs"},{54,"Synth Voice"},{55,"Orchestral Hit"},{56,"Trumpet"},{57,"Trombone"},{58,"Tuba"},{59,"Muted Trumpet"},{60,"French Horn"},{61,"Brass Section"},{62,"Synth Brass 1"},{63,"Synth Brass 2"},{64,"Soprano Sax"},{65,"Alto Sax"},{66,"Tenor Sax"},{67,"Baritone Sax"},{68,"Oboe"},{69,"English Horn"},{70,"Bassoon"},{71,"Clarinet"},{72,"Piccolo"},{73,"Flute"},{74,"Recorder"},{75,"Pan Flute"},{76,"Blown Bottle"},{77,"Shakuhachi"},{78,"Whistle"},{79,"Ocarina"},{80,"Square Wave"},{81,"Saw Wave"},{82,"Calliope Lead"},{83,"Chiff Lead"},{84,"Charang"},{85,"Solo Vox"},{86,"Fifths Lead"},{87,"Bass + Lead"},{88,"New Age"},{89,"Warm Pad"},{90,"Polysynth"},{91,"Space Voice"},{92,"Bowed Glass"},{93,"Metalic Pad"},{94,"Halo"},{95,"Sweep Pad"},{96,"Ice Rain"},{97,"Soundtrack"},{98,"Crystal"},{99,"Atmosphere"},{100,"Brightness"},{101,"Goblins"},{102,"Echoes"},{103,"Sci-Fi"},{104,"Sitar"},{105,"Banjo"},{106,"Shamisen"},{107,"Koto (Guzheng)"},{108,"Kalimba"},{109,"Bagpipe"},{110,"Fiddle"},{111,"Shehnai"},{112,"Tinkle Bells"},{113,"Agogo"},{114,"Steel Drums"},{115,"Woodblock"},{116,"Taiko Drum"},{117,"Melodic Tom"},{118,"Synth Drum"},{119,"Reverse Cymbal"},{120,"Guitar Fret Noise"},{121,"Breath Noise"},{122,"Seashore"},{123,"Bird Tweet"},{124,"Telephone Ring"},{125,"Helicopter"},{126,"Applause"},{127,"Gunshot"},{16384,"Drums"}},
+    major={{0,"Acoustic Grand Piano"},{1,"Bright Acoustic Piano"},{2,"Electric Grand Piano"},{3,"Honky-tonk Piano"},{4,"Electric Piano 1"},{5,"Electric Piano 2"},{6,"Harpsichord"},{7,"Clavi"},{8,"Celesta"},{9,"Glockenspiel"},{10,"Music Box"},{11,"Vibraphone"},{12,"Marimba"},{13,"Xylophone"},{14,"Tubular Bells"},{15,"Dulcimer"},{16,"Drawbar Organ"},{17,"Percussive Organ"},{18,"Rock Organ"},{19,"Church Organ"},{20,"Reed Organ"},{21,"Accordion"},{22,"Harmonica"},{23,"Tango Accordion"},{24,"Acoustic Guitar (nylon)"},{25,"Acoustic Guitar (steel)"},{26,"Electric Guitar (jazz)"},{27,"Electric Guitar (clean)"},{28,"Electric Guitar (muted)"},{29,"Overdriven Guitar"},{30,"Distortion Guitar"},{31,"Guitar Harmonics"},{32,"Acoustic Bass"},{33,"Electric Bass (finger)"},{34,"Electric Bass (pick)"},{35,"Fretless Bass"},{36,"Slap Bass 1"},{37,"Slap Bass 2"},{38,"Synth Bass 1"},{39,"Synth Bass 2"},{40,"Violin"},{41,"Viola"},{42,"Cello"},{43,"Contrabass"},{44,"Tremolo Strings"},{45,"Pizzicato Strings"},{46,"Orchestral Harp"},{47,"Timpani"},{48,"String Ensemble 1"},{49,"String Ensemble 2"},{50,"Synth Strings 1"},{51,"Synth Strings 2"},{52,"Choir Aahs"},{53,"Voice Oohs"},{54,"Synth Voice"},{55,"Orchestra Hit"},{56,"Trumpet"},{57,"Trombone"},{58,"Tuba"},{59,"Muted Trumpet"},{60,"French Horn"},{61,"Brass Section"},{62,"Synth Brass 1"},{63,"Synth Brass 2"},{64,"Soprano Sax"},{65,"Alto Sax"},{66,"Tenor Sax"},{67,"Baritone Sax"},{68,"Oboe"},{69,"English Horn"},{70,"Bassoon"},{71,"Clarinet"},{72,"Piccolo"},{73,"Flute"},{74,"Recorder"},{75,"Pan Flute"},{76,"Blown Bottle"},{77,"Shakuhachi"},{78,"Whistle"},{79,"Ocarina"},{80,"Lead 1 (square)"},{81,"Lead 2 (sawtooth)"},{82,"Lead 3 (calliope)"},{83,"Lead 4 (chiff)"},{84,"Lead 5 (charang)"},{85,"Lead 6 (voice)"},{86,"Lead 7 (fifths)"},{87,"Lead 8 (bass + lead)"},{88,"Pad 1 (new age)"},{89,"Pad 2 (warm)"},{90,"Pad 3 (polysynth)"},{91,"Pad 4 (choir)"},{92,"Pad 5 (bowed)"},{93,"Pad 6 (metallic)"},{94,"Pad 7 (halo)"},{95,"Pad 8 (sweep)"},{96,"FX 1 (rain)"},{97,"FX 2 (soundtrack)"},{98,"FX 3 (crystal)"},{99,"FX 4 (atmosphere)"},{100,"FX 5 (brightness)"},{101,"FX 6 (goblins)"},{102,"FX 7 (echoes)"},{103,"FX 8 (sci-fi)"},{104,"Sitar"},{105,"Banjo"},{106,"Shamisen"},{107,"Koto"},{108,"Kalimba"},{109,"Bag pipe"},{110,"Fiddle"},{111,"Shanai"},{112,"Tinkle Bell"},{113,"Agogo"},{114,"Steel Drums"},{115,"Woodblock"},{116,"Taiko Drum"},{117,"Melodic Tom"},{118,"Synth Drum"},{119,"Reverse Cymbal"},{120,"Guitar Fret Noise"},{121,"Breath Noise"},{122,"Seashore"},{123,"Bird Tweet"},{124,"Telephone Ring"},{125,"Helicopter"},{126,"Applause"},{127,"Gunshot"},{128,"Drum Kit"}},
+}
+local function synth_family(track,fx)
+    if not fx or fx<0 then return nil end
+    local r=reaper
+    local ok,name=r.TrackFX_GetFXName(track,fx,"")
+    if not ok then return nil end
+    name=(name or ""):lower()
+    if not name:find("chmaha",1,true) then return nil end
+    if name:find("scoring synth",1,true) then return "scoring" end
+    if name:find("sound blasted",1,true) then return "sound" end
+    if name:find("major general midi",1,true) then return "major" end
+end
+local function synth_channel_param(track,fx,family,ch)
+    local r=reaper
+    local wanted="Channel "..ch..(family=="major" and "" or " Preset (bank x 128 + program)")
+    for i=0,r.TrackFX_GetNumParams(track,fx)-1 do
+        local ok,n=r.TrackFX_GetParamName(track,fx,i,"")
+        if ok and n:lower()==wanted:lower() then return i end
+    end
+end
+local function draw_synth_patch_menu(ctx,track,fx,family)
+    local r=reaper
+    if not family then return end
+    if r.ImGui_BeginPopupContextItem(ctx,"##ChmahaPatch") then
+        r.ImGui_Text(ctx,"Factory patches (MIDI channel 1)")
+        local p=synth_channel_param(track,fx,family,1)
+        if p==nil then
+            r.ImGui_TextDisabled(ctx,"Patch selector not found; use instrument GUI.")
+        elseif r.GetPlayState()~=0 then
+            r.ImGui_TextDisabled(ctx,"Stop playback to change patches.")
+        else
+            local value,lo,hi=r.TrackFX_GetParam(track,fx,p)
+            local current_bank=-1
+            local opened=false
+            for _,patch in ipairs(synth_patches[family]) do
+                local raw,label=patch[1],patch[2]
+                local bank=family=="major" and 0 or math.floor(raw/128)
+                if bank~=current_bank then
+                    if opened then r.ImGui_EndMenu(ctx) end
+                    current_bank=bank
+                    opened=r.ImGui_BeginMenu(ctx,"Bank "..bank)
+                end
+                if opened and raw>=lo and raw<=hi then
+                    if r.ImGui_MenuItem(ctx,label.."##"..raw,nil,math.abs(value-raw)<.5) then
+                        if r.TrackFX_SetParam(track,fx,p,raw) then r.MarkProjectDirty(0)
+                        else r.MB("Instrument rejected the patch.","Factory Patch",0) end
+                    end
+                end
+            end
+            if opened then r.ImGui_EndMenu(ctx) end
+        end
+        r.ImGui_EndPopup(ctx)
+    end
+end
 function export.DrawTracks(ctx,font,open_topline)
     local r=reaper
     local percent=TRACK_SCALE_DEFAULT
@@ -1128,6 +1188,13 @@ function export.DrawTracks(ctx,font,open_topline)
                 local inst=r.TrackFX_GetInstrument(t.track)
                 if inst<0 or inst==fx then r.ImGui_BeginDisabled(ctx) end
                 if r.ImGui_Button(ctx,"Instrument",plain and instw+idw+track_gap or instw,row_height) then open_fx(t.track,inst) end
+                if inst>=0 and inst~=fx and not (t.kind=="DRUM") then
+                    local family=synth_family(t.track,inst)
+                    if family then
+                        if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx,"Left click: instrument. Right click: factory patches (channel 1).") end
+                        draw_synth_patch_menu(ctx,t.track,inst,family)
+                    end
+                end
                 if inst<0 or inst==fx then r.ImGui_EndDisabled(ctx) end
                 if not plain then
                 r.ImGui_SameLine(ctx)

@@ -1,5 +1,5 @@
 -- @description Numbers2Notes
--- @version 2.0.4-dev.60
+-- @version 2.0.4-dev.61
 -- @author Rock Kennedy
 -- @about
 --   # Numbers2Notes 2.0.3
@@ -16,6 +16,7 @@
 --   numbers2notes_spectrum.lua
 
 -- @changelog
+--   + Add three Chmaha channel-program synths and named patch selection.
 --   + Remove automatic drum recovery backups; retain manual pattern sets and project serialization.
 --   + Avoid creating empty recovery folders and report actual backup storage usage on limit.
 --   + Search installed drum instruments using the actual MIDI note name filename first.

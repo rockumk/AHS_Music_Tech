@@ -1,5 +1,5 @@
 -- @description numbers2notes_config
--- @version 1.7.8
+-- @version 1.7.9
 -- @noindex
 -- @author Rock Kennedy
 -- @about
@@ -39,6 +39,7 @@ config.pluginsources = {
 	[20] = "Librearp: https://librearp.gitlab.io/download/",
 	[21] = "https://drive.google.com/drive/folders/1z-N4sRaZBm2rlbc7fyfoCQB2Jkc57TNT?usp=sharing",
 	[22] = "https://drive.google.com/drive/folders/1GnEYhEyXL7VYmq1IJ2xdkWSCI_HuEW9-?usp=sharing",
+    [23] = "Chmaha DSP Ports: https://github.com/chmaha/DSP-Ports-JSFX/releases",
 	[99] = "Unknown Source."
 }
 
@@ -180,6 +181,9 @@ config.vsti_synth_options = {
     { selection_label = "POLY 24", search = "JS: POLY 24", preset = "", pluginsources = 7 },
     { selection_label = "Vital", search = "VST3i: Vital", preset = "", pluginsources = 16 },
     { selection_label = "WTFM Synth", search = "JS: WTFM Synth", preset = "", pluginsources = 7 },
+    { selection_label = "Scoring Synth", search = "JS: Scoring Synth (Fluidsynth + GeneralUser GS port) by chmaha", preset = "", pluginsources = 23 },
+    { selection_label = "Sound Blasted!", search = "JS: Sound Blasted! (FluidSynth port) by chmaha", preset = "", pluginsources = 23 },
+    { selection_label = "Major General MIDI", search = "JS: Major General MIDI (Sonivox EAS port) by chmaha", preset = "", pluginsources = 23 },
     { selection_label = "Select Other...", search = "", preset = "", pluginsources = 0 }
 }
 
@@ -195,6 +199,9 @@ config.vsti_bass_options = {
     { selection_label = "Vital", search = "VST3i: Vital", preset = "", pluginsources = 16 },
     { selection_label = "WTFM Synth", search = "JS: WTFM Synth", preset = "" , pluginsources = 7 },
     { selection_label = "Yutani Mono Bass Synth", search = "JS: Yutani Mono Bass Synth", preset = "", pluginsources = 5 },
+    { selection_label = "Scoring Synth", search = "JS: Scoring Synth (Fluidsynth + GeneralUser GS port) by chmaha", preset = "", pluginsources = 23 },
+    { selection_label = "Sound Blasted!", search = "JS: Sound Blasted! (FluidSynth port) by chmaha", preset = "", pluginsources = 23 },
+    { selection_label = "Major General MIDI", search = "JS: Major General MIDI (Sonivox EAS port) by chmaha", preset = "", pluginsources = 23 },
     { selection_label = "Select Other...", search = "", preset = "", pluginsources = 0 }
 }
 
