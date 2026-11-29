@@ -1,5 +1,5 @@
 -- @description numbers2notes_gmem
--- @version 1.9.51
+-- @version 1.9.52
 -- @author Rock Kennedy
 -- @noindex
 -- @about
@@ -1286,14 +1286,12 @@ end
 
 
 -- =========================================================
--- Drum pattern-set backup: immutable per-section files and complete manifests.
+-- Manual drum pattern-set transfer.
 -- No REAPER FX presets, state-chunk replacement, or executable serialization.
 -- =========================================================
-local drum_bank={base=6600000,data=6604096,maxvalues=65544,interval=120,keep=2,budget=250*1024*1024,
-    due={},observed={},poll=0,serial=0}
+local drum_bank={base=6600000,data=6604096,maxvalues=65544,poll=0,serial=0}
 local DB=drum_bank
 DB.setsig="N2N_DRUM_SET 1\n"
-DB.idxsig="N2N_DRUM_INDEX 1\n"
 function DB.slot(id) return DB.base+32+(id-1)*4 end
 function DB.status(id,value) reaper.gmem_write(DB.base+2080+id,value) end
 function DB.safe_id(value)
@@ -1318,15 +1316,6 @@ function DB.project_id(project)
         r.MarkProjectDirty(project)
     end
     return DB.safe_id(id)
-end
-function DB.root()
-    return reaper.GetResourcePath().."/Data/AHS_Music_Tech/DrumArranger/Backups"
-end
-function DB.folder(project,t)
-    local r=reaper
-    -- Do not create a project/FX directory until a backup can be written.
-    return DB.root().."/"
-        ..DB.project_id(project).."/"..DB.safe_id(r.GetTrackGUID(t.track)).."_"..DB.safe_id(t.guid)
 end
 function DB.kit(t)
     local fx=locate(t)
@@ -1367,11 +1356,11 @@ end
 function DB.write_new(path,data)
     local tmp=path..".tmp"
     local f,err=io.open(tmp,"wb")
-    if not f then error(err or "Cannot write drum backup",0) end
+    if not f then error(err or "Cannot write pattern set",0) end
     local ok,why=f:write(data);local closed,cerr=f:close()
-    if not ok or not closed then os.remove(tmp);error(why or cerr or "Incomplete drum backup",0) end
+    if not ok or not closed then os.remove(tmp);error(why or cerr or "Incomplete pattern set",0) end
     local renamed,msg=os.rename(tmp,path)
-    if not renamed then os.remove(tmp);error(msg or "Cannot finalize drum backup",0) end
+    if not renamed then os.remove(tmp);error(msg or "Cannot finalize pattern set",0) end
 end
 function DB.write_manual(path,data)
     local f=io.open(path,"rb")
@@ -1526,225 +1515,6 @@ function DB.remap_set(target,current)
     end
     return out
 end
-function DB.list(dir,prefix)
-    local r=reaper
-    local out={}
-    r.EnumerateFiles(dir,-1)
-    local i=0
-    while true do
-        local name=r.EnumerateFiles(dir,i)
-        if not name or name=="" then break end
-        if name:match("^"..prefix.."_%d+%.n2idx$") then out[#out+1]=name end
-        i=i+1
-    end
-    table.sort(out,function(a,b) return a>b end)
-    return out
-end
-function DB.index(dir,name,load_records)
-    local data=DB.read(dir.."/"..name,16384)
-    if data:sub(1,#DB.idxsig)~=DB.idxsig then error("Invalid drum backup index",0) end
-    local key,epoch,kit,pos=string.unpack("<dds4",data,#DB.idxsig+1)
-    if #kit>4096 then error("Invalid backup kit name",0) end
-    local a={kit=kit,key=key,epoch=epoch,names={},records={},index=data}
-    for i=1,81 do
-        local file;file,pos=string.unpack("<s4",data,pos)
-        if not file:match("^record_%d+_%d+%.bin$") then error("Invalid drum backup record name",0) end
-        a.names[i]=file
-        if load_records then
-            local blob=DB.read(dir.."/"..file,DB.maxvalues*8)
-            DB.values(blob,i-2)
-            a.records[i]=blob
-        end
-    end
-    if pos~=#data+1 then error("Invalid drum backup index tail",0) end
-    return a
-end
-function DB.files(dir,subdirs)
-    local enumerate=subdirs and reaper.EnumerateSubdirectories or reaper.EnumerateFiles
-    enumerate(dir,-1)
-    local out,i={},0
-    while true do
-        local name=enumerate(dir,i)
-        if not name or name=="" then break end
-        if name~="." and name~=".." then out[#out+1]=name end
-        i=i+1
-    end
-    return out
-end
-function DB.remove(path)
-    local ok,err=os.remove(path)
-    if not ok then error("Cannot clean drum backup: "..tostring(err),0) end
-end
-function DB.cleanup(dir,keep)
-    keep=keep or DB.keep
-    local names=DB.list(dir,"manifest")
-    local pins=DB.list(dir,"protected")
-    local refs={}
-    -- Validate retained manifests before pruning; their shared blobs remain safe.
-    local function preserve(name)
-        local a=DB.index(dir,name,false)
-        for _,file in ipairs(a.names) do refs[file]=true end
-    end
-    local retained={}
-    for i=1,math.min(keep,#names) do
-        local a=DB.index(dir,names[i],false)
-        retained[a.index]=true
-        for _,file in ipairs(a.names) do refs[file]=true end
-    end
-    -- A protected index is only an alias to one of the two retained snapshots.
-    -- Never keep a third distinct snapshot indefinitely.
-    local pin_kept=false
-    for _,pin in ipairs(pins) do
-        local a=DB.index(dir,pin,false)
-        if not pin_kept and retained[a.index] then pin_kept=true
-        else DB.remove(dir.."/"..pin) end
-    end
-    for i=keep+1,#names do DB.remove(dir.."/"..names[i]) end
-    for _,name in ipairs(DB.files(dir,false)) do
-        if (name:match("^record_%d+_%d+%.bin$") and not refs[name])
-            or name:match("^record_%d+_%d+%.bin%.tmp$")
-            or name:match("^manifest_%d+%.n2idx%.tmp$")
-            or name:match("^protected_%d+%.n2idx%.tmp$") then
-            DB.remove(dir.."/"..name)
-        end
-    end
-end
--- Approximate allocated space, including overhead for many tiny files.
--- Refuse new backups if the global budget cannot fit the complete write.
-function DB.cost(n) return math.max(4096,math.ceil(n/4096)*4096)+1024 end
-function DB.usage()
-    local total,bytes,files,largest,largest_path=0,0,0,0,""
-    local function count(dir)
-        for _,name in ipairs(DB.files(dir,false)) do
-            local f,err=io.open(dir.."/"..name,"rb")
-            if not f then error("Cannot measure drum backup storage: "..tostring(err),0) end
-            local n=f:seek("end");f:close()
-            if not n then error("Cannot measure drum backup file",0) end
-            total=total+DB.cost(n)
-            bytes=bytes+n;files=files+1
-            if n>largest then largest=n;largest_path=dir.."/"..name end
-        end
-    end
-    local root=DB.root()
-    count(root)
-    for _,project in ipairs(DB.files(root,true)) do
-        local p=root.."/"..project
-        count(p)
-        for _,family in ipairs(DB.files(p,true)) do count(p.."/"..family) end
-    end
-    return total,bytes,files,largest,largest_path
-end
--- Reclaim only automatic recovery data from closed projects, oldest first.
-function DB.make_room(session,cost)
-    if DB.usage()+cost<=DB.budget then return true end
-    local open={}
-    for i=0,math.huge do
-        local p=reaper.EnumProjects(i,"")
-        if not p then break end
-        local ok,id=reaper.GetProjExtState(p,"N2N_DrumSet","id")
-        if ok>0 and id~="" then open[DB.safe_id(id)]=true end
-    end
-    local candidates={}
-    local root=DB.root()
-    for _,project in ipairs(DB.files(root,true)) do
-        if not open[project] and project:match("^[%w%-]+$") then
-            for _,family in ipairs(DB.files(root.."/"..project,true)) do
-                local dir=root.."/"..project.."/"..family
-                if dir~=session.dir and family:match("^[%w%-]+_[%w%-]+$") then
-                    local names=DB.list(dir,"manifest")
-                    candidates[#candidates+1]={dir=dir,stamp=names[1] or ""}
-                end
-            end
-        end
-    end
-    table.sort(candidates,function(a,b)return a.stamp<b.stamp end)
-    for _,candidate in ipairs(candidates) do
-        DB.cleanup(candidate.dir,0)
-        if DB.usage()+cost<=DB.budget then return true end
-    end
-    -- Retain the newest snapshot of the current instance while writing.
-    DB.cleanup(session.dir,1)
-    return DB.usage()+cost<=DB.budget
-end
-function DB.same_meta(a,b)
-    if #a~=#b then return false end
-    -- Metadata field 7 is editor scrolling, not arrangement content.
-    -- Field 5 is a live mirror of GMEM swing when field 8 is zero.
-    local follow=string.unpack("<d",a,57)==0 and string.unpack("<d",b,57)==0
-    if follow then
-        return a:sub(1,32)==b:sub(1,32) and a:sub(41,48)==b:sub(41,48)
-            and a:sub(57)==b:sub(57)
-    end
-    return a:sub(1,48)==b:sub(1,48) and a:sub(57)==b:sub(57)
-end
-function DB.commit_backup(session)
-    local dir,records=session.dir,session.records
-    -- Sweep failed/incomplete writes even if the arrangement has not changed.
-    DB.cleanup(dir)
-    local list=DB.list(dir,"manifest")
-    local previous=list[1] and DB.index(dir,list[1],true) or nil
-    local changed=not previous or previous.kit~=session.kit
-    if previous and not changed then
-        if not DB.same_meta(records[1],previous.records[1]) then changed=true end
-        for i=2,81 do if records[i]~=previous.records[i] then changed=true;break end end
-    end
-    local observed=DB.observed[dir] or previous
-    if not changed then DB.observed[dir]={key=session.key,epoch=session.epoch};return end
-    local last=list[1] and tonumber(list[1]:match("_(%d+)")) or 0
-    local pins=DB.list(dir,"protected")
-    local lastpin=pins[1] and tonumber(pins[1]:match("_(%d+)")) or 0
-    local revision=string.format("%015.0f",math.max(os.time()*1000,last+1,lastpin+1))
-    local refs,known,pending={},{},{}
-    -- Reuse identical content across sections, including empty sections.
-    if previous then for i=1,81 do known[previous.records[i]]=previous.names[i] end end
-    for i=1,81 do
-        local file=known[records[i]]
-        if not file then
-            file="record_"..revision.."_"..i..".bin"
-            known[records[i]]=file
-            pending[#pending+1]={file=file,data=records[i]}
-        end
-        refs[i]=file
-    end
-    local out={DB.idxsig,string.pack("<dds4",session.key,session.epoch,session.kit)}
-    for _,file in ipairs(refs) do out[#out+1]=string.pack("<s4",file) end
-    local index=table.concat(out)
-    local protect=previous and observed and (observed.key~=session.key or observed.epoch~=session.epoch)
-    if protect then pending[#pending+1]={file="protected_"..revision..".n2idx",data=previous.index} end
-    pending[#pending+1]={file="manifest_"..revision..".n2idx",data=index}
-    local cost=0
-    for _,entry in ipairs(pending) do cost=cost+DB.cost(#entry.data) end
-    if not DB.make_room(session,cost) then
-        if session.target then
-            error("Not enough recovery space to safely back up the current arrangement before loading.",0)
-        end
-        session.backup_limited=true
-        local used,bytes,files,largest,largest_path=DB.usage()
-        local msg=string.format("N2N Drum backup limit: estimated %.2f MiB existing (%.2f MiB file data, %d files), %.2f MiB requested, %.2f MiB budget.\nBackup folder: %s\nLargest file: %s (%.2f MiB)\n",used/1048576,bytes/1048576,files,cost/1048576,DB.budget/1048576,DB.root(),largest_path,largest/1048576)
-        DB.limit_reports=DB.limit_reports or {}
-        if DB.limit_reports[session.duekey]~=msg then
-            DB.limit_reports[session.duekey]=msg
-            reaper.ShowConsoleMsg(msg)
-        end
-        return
-    end
-    -- No empty directories are created on failed or skipped backup attempts.
-    reaper.RecursiveCreateDirectory(dir,0)
-    local created={}
-    local ok,err=pcall(function()
-        for _,entry in ipairs(pending) do
-            DB.write_new(dir.."/"..entry.file,entry.data)
-            created[#created+1]=entry.file
-        end
-    end)
-    if not ok then
-        -- Manifest is written last; roll back only files from this failed write.
-        for _,name in ipairs(created) do os.remove(dir.."/"..name) end
-        error(err,0)
-    end
-    DB.observed[dir]={key=session.key,epoch=session.epoch}
-    DB.cleanup(dir)
-end
 function DB.send(session,op,record,blob)
     local r=reaper
     if r.gmem_read(DB.base)~=0 then error("Drum-set transfer mailbox is occupied",0) end
@@ -1770,28 +1540,12 @@ function DB.abort(message)
     local s=DB.active
     if not s then return end
     if r.gmem_read(DB.base+6)==s.token then r.gmem_write(DB.base,0) end
-    DB.status(s.id,-1)
-    DB.due[s.duekey]=r.time_precise()+DB.interval
+    DB.status(s.id,0)
     DB.active=nil
-    if s.manual then r.MB(tostring(message),"Drum Pattern Set",0)
-    else
-        DB.errors=DB.errors or {}
-        local msg=tostring(message)
-        if DB.errors[s.duekey]~=msg then
-            DB.errors[s.duekey]=msg
-            r.ShowConsoleMsg("N2N Drum backup: "..msg.."\n")
-        end
-    end
+    r.MB(tostring(message),"Drum Pattern Set",0)
 end
 function DB.finish(session)
-    if not session.savepath then
-        DB.status(session.id,session.backup_limited and -2 or 1)
-        if not session.backup_limited and DB.limit_reports then DB.limit_reports[session.duekey]=nil end
-    else
-        DB.status(session.id,session.prior_status or 0)
-    end
-    if DB.errors then DB.errors[session.duekey]=nil end
-    DB.due[session.duekey]=reaper.time_precise()+(session.backup_limited and 15 or DB.interval)
+    DB.status(session.id,0)
     DB.active=nil
 end
 function DB.manual_choice(session,cmd)
@@ -1809,18 +1563,11 @@ function DB.manual_choice(session,cmd)
         if f then f:close();if r.MB("Replace the existing pattern set?","Save Pattern Set",4)~=6 then return false end end
     else
         if r.GetPlayStateEx(session.project)~=0 then error("Stop playback before loading or restoring a drum pattern set.",0) end
-        if cmd==2 then
             local accepted,path=browse_pattern_file(dir,"Load Drum Pattern Set",".n2drumset")
             if not accepted then return false end
             session.target=DB.unpack_set(DB.read(path,45000000))
-        else
-            local names=DB.list(session.dir,cmd==5 and "protected" or "manifest")
-            local name=names[cmd==4 and 2 or 1]
-            if not name then error("No matching recovery backup exists yet.",0) end
-            session.target=DB.index(session.dir,name,true)
-        end
         if session.target.kit~=session.kit then
-            local answer=r.MB("Saved kit: "..session.target.kit.."\nCurrent kit: "..session.kit.."\n\nYES: Switch to the saved kit and load all patterns.\nNO: Keep the current kit and load all patterns.\nCANCEL: Do not load.\n\nThe current arrangement will be backed up first.","Different Drum Kit",3)
+            local answer=r.MB("Saved kit: "..session.target.kit.."\nCurrent kit: "..session.kit.."\n\nYES: Switch to the saved kit and load all patterns.\nNO: Keep the current kit and load all patterns.\nCANCEL: Do not load.\n\nSave your project first if you want to keep the current arrangement.","Different Drum Kit",3)
             if answer==2 then return false end
             if answer==6 then
                 local supported=r.gmem_read(DB.base+3120+session.id)==session.key
@@ -1831,7 +1578,7 @@ function DB.manual_choice(session,cmd)
                     if r.MB(why.."\n\nLoad with the current kit instead?\nChoose No to cancel and select the saved kit manually.","Saved Kit Unavailable",4)~=6 then return false end
                 end
             elseif answer~=7 then return false end
-        elseif r.MB("Replace all section patterns and row settings? The current arrangement will be backed up first.","Load Drum Pattern Set",4)~=6 then return false end
+        elseif r.MB("Replace all section patterns and row settings? Save your project first if you want to keep the current arrangement.","Load Drum Pattern Set",4)~=6 then return false end
     end
     return true
 end
@@ -1842,8 +1589,8 @@ function DB.begin(project,t,cmd,key)
     local session={project=project,t=t,id=t.id,key=key,token=token,manual=cmd>0,
         duekey=tostring(project)..":"..t.guid,phase="capture",record=-1,records={}}
     DB.active=session
-    session.dir=DB.folder(project,t);session.kit=DB.kit(t)
-    if cmd>0 and not DB.manual_choice(session,cmd) then DB.active=nil;return end
+    session.kit=DB.kit(t)
+    if not DB.manual_choice(session,cmd) then DB.active=nil;return end
     session.prior_status=r.gmem_read(DB.base+2080+t.id)
     DB.status(t.id,2)
     DB.send(session,1,-1)
@@ -1863,7 +1610,7 @@ function DB.advance(session)
         local n=r.gmem_read(DB.base+4)
         local epoch=r.gmem_read(DB.base+5)
         if not valid_number(n,1,DB.maxvalues) or n%1~=0 then error("Invalid drum transfer size",0) end
-        if session.epoch~=nil and session.epoch~=epoch then error("Drum state changed during backup; retrying on next cycle.",0) end
+        if session.epoch~=nil and session.epoch~=epoch then error("Drum state changed during transfer; retry manually.",0) end
         session.epoch=epoch
         local parts={}
         for i=0,n-1 do parts[i+1]=string.pack("<d",r.gmem_read(DB.data+i)) end
@@ -1874,15 +1621,14 @@ function DB.advance(session)
         if session.record<79 then
             session.record=session.record+1;DB.send(session,1,session.record);return
         end
-        if DB.kit(session.t)~=session.kit then error("Drum map changed during backup; retrying on next cycle.",0) end
+        if DB.kit(session.t)~=session.kit then error("Drum map changed during transfer; retry manually.",0) end
         -- A manual Save All is independent of automatic recovery storage.
-        if session.savepath then DB.write_manual(session.savepath,DB.pack_set(session))
-        else DB.commit_backup(session) end
+        if session.savepath then DB.write_manual(session.savepath,DB.pack_set(session)) end
         if not session.target then DB.finish(session);return end
         if session.target.kit~=session.kit and session.switch_kit==nil then
             session.target=DB.remap_set(session.target,session)
         end
-        -- Begin staged load only after complete, successful pre-load backup.
+        -- Begin staged load after validated capture for kit remapping.
         if r.GetPlayStateEx(session.project)~=0 then error("Transport started; pattern set was not loaded.",0) end
         session.phase="stage";session.record=-1
         DB.send(session,3,-1);return
@@ -1919,23 +1665,19 @@ function DB.tick()
     if now<DB.poll then return end
     DB.poll=now+.25
     local inventory,counts=scan(project)
-    local automatic,auto_key
     for _,t in ipairs(inventory) do
         if t.kind=="DRUM" and t.id>=1 and t.id<=512 and counts[t.id]==1 then
             local addr=DB.slot(t.id)
             local key=r.gmem_read(REG_BASE+t.id)
             if key>0 and key==r.gmem_read(addr) and math.abs(now-r.gmem_read(addr+1))<3 then
                 local cmd=r.gmem_read(addr+2)
-                if cmd>=1 and cmd<=5 then
+                if cmd>=1 and cmd<=2 then
                     r.gmem_write(addr+2,0)
                     if math.abs(now-r.gmem_read(addr+3))<30 then DB.begin(project,t,cmd,key);return end
                 end
-                local due=DB.due[tostring(project)..":"..t.guid] or 0
-                if not automatic and now>=due then automatic=t;auto_key=key end
             end
         end
     end
-    if automatic and r.GetPlayStateEx(project)==0 then DB.begin(project,automatic,0,auto_key) end
 end
 -- Arp full sets are independent of drum sets and retain the target's MIDI routing.
 -- 128 internal slots, including empty/inherited slots and explicit silence.
@@ -2028,9 +1770,9 @@ function AB.begin(project,t,key,cmd)
         if not ok then AB.active=nil;return end
         s.target=AB.unpack(DB.read(path,70000000))
         local targetmode=AB.values(s.target[1],-1)[9]
-        local prompt="Replace all Arp patterns and musical settings? The current arrangement will be backed up first."
+        local prompt="Replace all Arp patterns and musical settings? Save your project first if you want to keep the current arrangement."
         if targetmode~=s.mode then
-            prompt="Saved mode: "..ARP_MODES[targetmode].."\nCurrent mode: "..ARP_MODES[s.mode].."\n\nSwitch to the saved mode and load all patterns? The current arrangement will be backed up first."
+            prompt="Saved mode: "..ARP_MODES[targetmode].."\nCurrent mode: "..ARP_MODES[s.mode].."\n\nSwitch to the saved mode and load all patterns? Save your project first if you want to keep the current arrangement."
         end
         if r.MB(prompt,"Load All Arp Patterns",4)~=6 then AB.active=nil;return end
         local recovery=root.."/Recovery/"..DB.project_id(project)
@@ -2120,7 +1862,7 @@ function export.ServiceDrumPatternSets()
         local ok,err=pcall(DB.tick)
         if not ok then
             if DB.active then DB.abort(err)
-            else DB.poll=r.time_precise()+DB.interval end
+            else DB.poll=r.time_precise()+1 end
         end
     end
     local ok,err=pcall(AB.tick)

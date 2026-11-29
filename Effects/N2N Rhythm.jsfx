@@ -1,8 +1,8 @@
 desc: N2N Rhythm
-version: 1.0.0-dev.1
+version: 1.0.0-dev.2
 author: Rock Kennedy
 about:
-  # N2N Rhythm v1.0.0-dev.1 -
+  # N2N Rhythm v1.0.0-dev.2 -
   GMEM song-form following, independent power switch, and pattern library.
 provides:[data] ../Data/DrumArranger/[8-BIT] 01 Game Over.txt > AHS_Music_Tech/Rhythm/[8-BIT] 01 Game Over.txt
 provides:[data] ../Data/DrumArranger/[8-BIT] 02 Krusty Kit.txt > AHS_Music_Tech/Rhythm/[8-BIT] 02 Krusty Kit.txt
@@ -139,7 +139,7 @@ slider17:0<-100,100,0.01>-N2N Mix Intensity
 slider18:0<-500,500,1>-Visual Sync (ms)
 
 @init
-version_display = "v1.0.0-dev.1";
+version_display = "v1.0.0-dev.2";
 init_gate = 0;
 
 fontsize = 12; // use 16 for PC and 11 for Mac
@@ -1692,7 +1692,7 @@ function library_request(op,t,entry,revision) (
 
 function show_pattern_library(t) local(base,rev,count,k,j,n,addr,builtins,first_file,sel,mode,p) (
     mode=0;
-    strcpy(#lib_menu,"Save Pattern...|Load Pattern...||Save All Patterns...|Load All Patterns...||Export Pattern to Presets...|Browse Presets...||Force Silence|Inherit (clear pattern)||Restore Last Arrangement|Restore Previous Backup|Restore Pre-Load Backup||#PRESETS");
+    strcpy(#lib_menu,"Save Pattern...|Load Pattern...||Save All Patterns...|Load All Patterns...||Export Pattern to Presets...|Browse Presets...||Force Silence|Inherit (clear pattern)||#PRESETS");
     strcat(#lib_menu,"|Backbeat|Four on the Floor|Half-Time|Double-Time|Shuffle|Basic Funk|Basic Hip-Hop|Count-In"); builtins=8;
     base=6300000+mode*16384;
     rev=gmem[base]; count=0;
@@ -1724,14 +1724,13 @@ function show_pattern_library(t) local(base,rev,count,k,j,n,addr,builtins,first_
         mem[tab_mute_base+t]=sel==7?2:0;
         scan_active_tab(); needs_tab_update=1;
     ) :
-    sel>=9 && sel<=11 ? bank_request(sel-6) :
-    sel>=13 && sel<=12+builtins ? (
-        p=sel-12;
+    sel>=10 && sel<=9+builtins ? (
+        p=sel-9;
         
         factory_pattern(p,t);
     ) :
-    sel>12+builtins && sel<=12+builtins+count ? (
-        library_request(6,t,sel-12-builtins,rev);
+    sel>9+builtins && sel<=9+builtins+count ? (
+        library_request(6,t,sel-9-builtins,rev);
     );
 );
 
@@ -3379,7 +3378,7 @@ t_e = mem[ui_edit_tab];
 
     // LIBRARY: match the drawn width of Intro A (tab allocation minus its gap).
     item_w=mem[tab_w_base+1]-ui_gap_small;
-    tip_offer(draw_x,draw_y,item_w,btn_h,"Save, load or browse patterns, complete sets and backups.");
+    tip_offer(draw_x,draw_y,item_w,btn_h,"Save, load or browse patterns, complete sets.");
 centered_btn(draw_x,draw_y,item_w,"LIBRARY") ? (
         gfx_x=draw_x; gfx_y=draw_y+20;
         show_pattern_library(t_e);
@@ -3570,20 +3569,7 @@ btn(draw_x, draw_y, item_w, "   STRETCH") ? (
     // TRACK identity occupies the unused two-button-wide area above half-speed.
     // Use the actual flow position so it stays aligned with both speed buttons.
     track_label_x=draw_x; track_label_w=90;
-    bank_online=abs(time_precise()-gmem[8320000])<2 && abs(time_precise()-gmem[BANK_BASE+8])<3;
-    bank_status=my_slot>=1 && my_slot<=512 ? gmem[BANK_BASE+2080+my_slot] : 0;
-    !bank_online || bank_status<0 ? (
-        rect(track_label_x,row1_y,track_label_w,22,.52,.22,.12,1);
-        gfx_setfont(1,os_font,fontsize,'b');
-        draw_text(track_label_x+13,row1_y+4,bank_online?"BACKUP ERR":"OFFLINE",1,.87,.5);
-        bank_warn_bri=.65+.35*abs(sin(time_precise()*3));
-        gfx_setfont(1,os_font,30,'b');
-        draw_text(track_label_x+35,ROW2_Y+4,"!",1,bank_warn_bri,.1);
-        gfx_setfont(1,os_font,fontsize-1,'b');
-        draw_text(track_label_x+15,ROW2_Y+39,bank_online?"RETRYING":"RUN N2N",1,.8,.35);
-        draw_text(track_label_x+8,ROW2_Y+55,bank_online?"CHECK N2N":"NO BACKUP",1,.8,.35);
-        gfx_setfont(1,os_font,fontsize,'b');
-    ) : track_num>0 ? (
+    track_num>0 ? (
         rect(track_label_x,row1_y,track_label_w,22,track_r,track_g,track_b,1);
         lum=track_r*.299+track_g*.587+track_b*.114;
         gfx_setfont(1,os_font,fontsize,'b');
