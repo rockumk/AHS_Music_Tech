@@ -1,5 +1,5 @@
 -- @description Numbers2Notes
--- @version 2.0.4-dev.68
+-- @version 2.0.4-dev.69
 -- @author Rock Kennedy
 -- @about
 --   # Numbers2Notes 2.0.3
@@ -16,6 +16,7 @@
 --   numbers2notes_spectrum.lua
 
 -- @changelog
+--   + Organize track builder by role, instrument and contextual preset; compact selectors and taller dialog.
 --   + Restore visible count-in hash on Topline region buttons.
 --   + Optional other mixer tracks and compact Topline region buttons.
 --   + Align Tracks columns in signal-chain order, with dedicated ID placeholders.
@@ -1047,16 +1048,17 @@ local function GetLabel(item)
 end
 
 -- Dropdown Drawer
-local function Draw_Dropdown(id, current_val, options, tr_ref, field_name)
+local function Draw_Dropdown(id, current_val, options, tr_ref, field_name, width, label_fn)
     local changed = false
     local new_val = current_val
-    reaper.ImGui_SetNextItemWidth(ctx, 330)
+    reaper.ImGui_SetNextItemWidth(ctx, width or 230)
+    label_fn = label_fn or GetLabel
 
-    local preview_str = GetLabel(current_val)
+    local preview_str = label_fn(current_val)
 
     if reaper.ImGui_BeginCombo(ctx, id, preview_str) then
         for _, option in ipairs(options) do
-            local opt_str = GetLabel(option)
+            local opt_str = label_fn(option)
             local is_selected = (preview_str == opt_str)
 
             if reaper.ImGui_Selectable(ctx, opt_str, is_selected) then
@@ -1076,7 +1078,41 @@ local function Draw_Dropdown(id, current_val, options, tr_ref, field_name)
         reaper.ImGui_EndCombo(ctx)
     end
 
+    if reaper.ImGui_IsItemHovered(ctx) then reaper.ImGui_SetTooltip(ctx,preview_str) end
     return changed, new_val
+end
+
+-- Separate the visible instrument and preset choices while retaining the original
+-- recipe records, including preset names, plugin sources and track naming.
+function Draw_Builder_Synth_Choices(tr, instrument_x, preset_x)
+    local r=reaper
+    local function instrument_name(opt)
+        if opt.search == "CLAP: Surge XT" then return "Surge" end
+        return GetLabel(opt)
+    end
+    local function preset_name(opt)
+        if opt.search == "CLAP: Surge XT" then return GetLabel(opt):gsub("^Surge%s+", "") end
+        return opt.preset and opt.preset~="" and opt.preset or "Default"
+    end
+    local current=tr.vsti_choice
+    local instruments,seen={},{}
+    for _,opt in ipairs(tr.vsti_list) do
+        local name=instrument_name(opt)
+        if not seen[name] then instruments[#instruments+1]=opt;seen[name]=true end
+    end
+    r.ImGui_SameLine(ctx,instrument_x)
+    local changed,selected=Draw_Dropdown("##fxpick",current,instruments,tr,"vsti_choice",220,instrument_name)
+    if changed then current=selected;tr.vsti_choice=selected end
+    local presets={}
+    for _,opt in ipairs(tr.vsti_list) do
+        if opt.search==current.search and opt.selection_label~="Select Other..." then presets[#presets+1]=opt end
+    end
+    if #presets==0 then presets[1]=current end
+    r.ImGui_SameLine(ctx,preset_x)
+    if #presets==1 then r.ImGui_BeginDisabled(ctx) end
+    local picked,choice=Draw_Dropdown("##synthpreset",current,presets,nil,nil,230,preset_name)
+    if picked then tr.vsti_choice=choice end
+    if #presets==1 then r.ImGui_EndDisabled(ctx) end
 end
 
 is_track_builder_open = false -- Global state
@@ -1138,7 +1174,7 @@ function Draw_Track_Builder_Modal()
 
     reaper.ImGui_SetNextWindowPos(ctx, center_x, center_y, reaper.ImGui_Cond_Appearing(), 0.5, 0.5)
 
-    reaper.ImGui_SetNextWindowSize(ctx, 1300, 705, reaper.ImGui_Cond_Appearing())
+    reaper.ImGui_SetNextWindowSize(ctx, 1160, 850, reaper.ImGui_Cond_Appearing())
     if reaper.ImGui_BeginPopupModal(ctx, "Configure N2N Tracks", true) then
         reaper.ImGui_Text(ctx, "Configure your N2N Tracks for this project:")
         if drum_catalog_scanning then
@@ -1152,8 +1188,8 @@ function Draw_Track_Builder_Modal()
 
         reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_ChildBg(), 0x242933FF)
 
-        -- Adjusted height down to 400 so it doesn't stretch past small laptop screens!
-        if reaper.ImGui_BeginChild(ctx, "track_list_scroll", 0, 580, 0) then
+        -- Reserve the footer while allowing the list to grow with the modal.
+        if reaper.ImGui_BeginChild(ctx, "track_list_scroll", 0, -65, 0) then
             for i, tr in ipairs(track_recipe) do
                 -- Hide retired automatic cue rows without shifting recipe indices.
                 if tr.type ~= 32 and tr.type ~= 33 then
@@ -1170,7 +1206,7 @@ function Draw_Track_Builder_Modal()
                         reaper.ImGui_Separator(ctx)
 
                         -- RADIO BUTTONS FOR RENDER MODE
-                        reaper.ImGui_Dummy(ctx, 150, 0)
+                        reaper.ImGui_Dummy(ctx, 65, 0)
                         reaper.ImGui_SameLine(ctx)
                         reaper.ImGui_Text(ctx, "MIDI Render Mode:")
 
@@ -1187,12 +1223,12 @@ function Draw_Track_Builder_Modal()
                         end
                         reaper.ImGui_Dummy(ctx, 0, 5)
                     end
-                    reaper.ImGui_Dummy(ctx, 150, 0)
+                    reaper.ImGui_Dummy(ctx, 65, 0)
                     reaper.ImGui_SameLine(ctx)
                 end
 
                 if tr.IndentMIDI == 1 then
-                    reaper.ImGui_Dummy(ctx, 150, 0)
+                    reaper.ImGui_Dummy(ctx, 65, 0)
                     reaper.ImGui_SameLine(ctx)
                 end
 
@@ -1206,6 +1242,7 @@ function Draw_Track_Builder_Modal()
 
                 -- DYNAMIC TEXT REPLACEMENT: Swap <TYPE SELECT> with the active radio button choice
                 local display_label = tr.ItemLabel or ("Type " .. tostring(tr.type))
+                if tr.type==31 then display_label="N2N Drum Arranger" end
                 if display_label:find("<TYPE SELECT>") then
                     local mode_str = (G_render_mode == 0) and "Relative" or "Absolute"
                     display_label = display_label:gsub("<TYPE SELECT>", mode_str)
@@ -1214,43 +1251,39 @@ function Draw_Track_Builder_Modal()
                 -- Custom display: Shorten the text if it's too long, or just let it clip cleanly
                 reaper.ImGui_Text(ctx, display_label)
 
-                local dropdown_x_offset = 480
-
+                local role_x, instrument_x, preset_x, actions_x = 385, 535, 765, 1005
+                local dropdown_x_offset = actions_x
                 local list = tr.vsti_list or tr.vst_list or tr.audio_list
-                local field =
-                    tr.vsti_list and "vsti_choice" or
+                local field = tr.vsti_list and "vsti_choice" or
                     (tr.vst_list and "vst_choice" or (tr.audio_list and "audio_choice" or nil))
                 local cur = field and tr[field] or nil
 
-                if list and field and cur then
-                    reaper.ImGui_SameLine(ctx, dropdown_x_offset)
-                    local changed, new_val = Draw_Dropdown("##fxpick", cur, list, tr, field)
-                    if changed then
-                        tr[field] = new_val
-                    end
-                    dropdown_x_offset = dropdown_x_offset + 340
+                -- Keep legacy numeric template indices intact; only offer the two
+                -- supported synth roles when configuring new tracks.
+                if tr.mode then
+                    reaper.ImGui_SameLine(ctx, role_x)
+                    local mode_changed, new_mode = Draw_Dropdown("##mode", tr.mode,
+                        {mode_options[2],mode_options[1]}, nil,nil,140,
+                        function(v) return v==mode_options[1] and "N2N Arp" or GetLabel(v) end)
+                    if mode_changed then tr.mode = new_mode end
+                end
+
+                if tr.vsti_list and cur and tr.type~=31 then
+                    Draw_Builder_Synth_Choices(tr,instrument_x,preset_x)
+                elseif list and field and cur then
+                    reaper.ImGui_SameLine(ctx, instrument_x)
+                    local changed, new_val = Draw_Dropdown("##fxpick", cur, list, tr, field, 220)
+                    if changed then tr[field] = new_val end
                 end
 
                 if tr.type == 31 and drum_catalog_ready and gmem_export.FilterDrumChoices then
                     tr.preset_list,tr.preset_choice = gmem_export.FilterDrumChoices(tr.vsti_choice,tr.preset_choice)
                 end
                 if tr.preset_list and tr.preset_choice then
-                    reaper.ImGui_SameLine(ctx, dropdown_x_offset)
+                    reaper.ImGui_SameLine(ctx, preset_x)
                     local preset_changed, new_preset =
-                        Draw_Dropdown("##presetpick", tr.preset_choice, tr.preset_list, tr, "preset_choice")
-                    if preset_changed then
-                        tr.preset_choice = new_preset
-                    end
-                    dropdown_x_offset = dropdown_x_offset + 340
-                end
-
-                if tr.mode then
-                    reaper.ImGui_SameLine(ctx, dropdown_x_offset)
-                    local mode_changed, new_mode = Draw_Dropdown("##mode", tr.mode, mode_options)
-                    if mode_changed then
-                        tr.mode = new_mode
-                    end
-                    dropdown_x_offset = dropdown_x_offset + 340
+                        Draw_Dropdown("##presetpick", tr.preset_choice, tr.preset_list, tr, "preset_choice",230)
+                    if preset_changed then tr.preset_choice = new_preset end
                 end
 
                 if not tr.single then
@@ -1313,7 +1346,7 @@ function Draw_Track_Builder_Modal()
                     end
                 end
                 if tr.active and has_arranger then
-                    reaper.ImGui_Dummy(ctx, tr.IndentMIDI >= 0 and 180 or 30, 0)
+                    reaper.ImGui_Dummy(ctx, tr.IndentMIDI >= 0 and 95 or 30, 0)
                     reaper.ImGui_SameLine(ctx)
                     local changed, enabled = reaper.ImGui_Checkbox(ctx, "Advanced - Include a manual cueing track", tr.manual_cue == true)
                     if changed then tr.manual_cue = enabled end
