@@ -1,5 +1,5 @@
 -- @description numbers2notes_gmem
--- @version 1.9.57
+-- @version 1.9.58
 -- @author Rock Kennedy
 -- @noindex
 -- @about
@@ -1195,19 +1195,7 @@ function export.DrawTracks(ctx,font,open_topline)
                     if top then launch_topline(t) else open_fx(t.track,fx) end
                 end
                 r.ImGui_SameLine(ctx)
-                local inst=r.TrackFX_GetInstrument(t.track)
-                if inst<0 or inst==fx then r.ImGui_BeginDisabled(ctx) end
-                if r.ImGui_Button(ctx,"Instrument",plain and instw+idw+track_gap or instw,row_height) then open_fx(t.track,inst) end
-                if inst>=0 and inst~=fx and not (t.kind=="DRUM") then
-                    local family=synth_family(t.track,inst)
-                    if family then
-                        if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx,"Left click: instrument. Right click: factory patches (channel 1).") end
-                        draw_synth_patch_menu(ctx,t.track,inst,family)
-                    end
-                end
-                if inst<0 or inst==fx then r.ImGui_EndDisabled(ctx) end
                 if not plain then
-                r.ImGui_SameLine(ctx)
                 local bad=(duplicate[t.id] or 0)>1 or t.id<1 or t.id>512
                 if bad then
                     r.ImGui_PushStyleVar(ctx,r.ImGui_StyleVar_FrameBorderSize(),2)
@@ -1219,7 +1207,24 @@ function export.DrawTracks(ctx,font,open_topline)
                     r.ImGui_PopStyleVar(ctx)
                     if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx,"Instance ID conflict") end
                 end
+                else
+                    local dl=r.ImGui_GetWindowDrawList(ctx)
+                    local x,y=r.ImGui_GetCursorScreenPos(ctx)
+                    r.ImGui_DrawList_AddRectFilled(dl,x,y,x+idw,y+row_height,0x000000FF)
+                    r.ImGui_Dummy(ctx,idw,row_height)
                 end
+                r.ImGui_SameLine(ctx)
+                local inst=r.TrackFX_GetInstrument(t.track)
+                if inst<0 or inst==fx then r.ImGui_BeginDisabled(ctx) end
+                if r.ImGui_Button(ctx,"Instrument",instw,row_height) then open_fx(t.track,inst) end
+                if inst>=0 and inst~=fx and not (t.kind=="DRUM") then
+                    local family=synth_family(t.track,inst)
+                    if family then
+                        if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx,"Left click: instrument. Right click: factory patches (channel 1).") end
+                        draw_synth_patch_menu(ctx,t.track,inst,family)
+                    end
+                end
+                if inst<0 or inst==fx then r.ImGui_EndDisabled(ctx) end
                 r.ImGui_SameLine(ctx)
                 -- Hover alone opens the interactive flyout. There is no click-open menu.
                 r.ImGui_Button(ctx,"FX",fxw,row_height)
