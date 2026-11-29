@@ -1,5 +1,5 @@
 -- @description numbers2notes_gmem
--- @version 1.9.47
+-- @version 1.9.48
 -- @author Rock Kennedy
 -- @noindex
 -- @about
@@ -2132,7 +2132,7 @@ for _,f in ipairs({
  {"EZDrummer","ezdrummer","ezdrummer2","ezdrummer3"},{"Pro Punk Drums","propunkdrums"},
  {"SSD5","ssd5","stevenslatedrums5"},{"Roland SRX","rolandsrx"},{"Spitfire LABS","spitfirelabs","labs"},
  {"AVL Drumkits","avldrumkits","avldrumkit"},{"Busk Stop","buskstop","buskstopbychmaha"},
- {"Captain's Kit","captainskit","captainskitbychmaha"},{"Goldibops","goldibops","goldibopsbychmaha"},{"Led Head","ledhead","ledheadbychmaha"},
+ {"Captain's Kit","captainskit","captainskitbychmaha"},{"Goldibops","goldibops","goldibop","goldibopsbychmaha"},{"Led Head","ledhead","ledheadbychmaha"},
  {"Kick Back","kickback"},{"Dr. Nine","drnine","dr9"},
  {"Scoring Synth","scoringsynth"},{"Tukan PADS","tukanpads","pads","padstukan","padstukanstudios"},{"General","general"}
 }) do
@@ -2217,6 +2217,19 @@ function drum.stem(s)
 end
 function drum.split(s)
  local n=drum.stem(s)
+ -- Chmaha AVL is a display grouping, not the name of an instrument.
+ local grouped=n:match("^[Cc][Hh][Mm][Aa][Hh][Aa]%s+[Aa][Vv][Ll]%s+%-%s+(.+)$")
+ if not grouped then
+  local rest=n:match("^[Gg][Ee][Nn][Ee][Rr][Aa][Ll]%s+%-%s+(.+)$")
+  if rest then grouped=rest:match("^[Cc][Hh][Mm][Aa][Hh][Aa]%s+[Aa][Vv][Ll]%s+%-%s+(.+)$") end
+ end
+ if grouped then
+  local instrument,kit=grouped:match("^(.-) %- (.+)$")
+  local f=drum.family(instrument or grouped)
+  if f=="Busk Stop" or f=="Captain's Kit" or f=="Goldibops" or f=="Led Head" then
+   return f,kit or "Default"
+  end
+ end
  local p,k=n:match("^(.-) %- (.+)$")
  local f=p and drum.family(p)
  if f then
@@ -2229,6 +2242,8 @@ function drum.split(s)
   end
   return f,k
  end
+ local bare=drum.family(n)
+ if bare=="Busk Stop" or bare=="Captain's Kit" or bare=="Goldibops" or bare=="Led Head" then return bare,"Default" end
  if n:match("^%[[^%]]+%]%s+%d%d%s+") then return "MONSTER Drums",n end
 end
 function drum.map_name(s)
@@ -2420,7 +2435,7 @@ end
 drum.revision=0
 drum.options={}
 drum.cache_ready=false
-function drum.cache_path() return drum.dir().."/../DrumLibraryCache-v3.tsv" end
+function drum.cache_path() return drum.dir().."/../DrumLibraryCache-v4.tsv" end
 function drum.pack(s)
  return (tostring(s or ""):gsub("%%","%%25"):gsub("\t","%%09"):gsub("\r","%%0D"):gsub("\n","%%0A"))
 end
@@ -2572,10 +2587,17 @@ function export.SelectDrumMap(track,fx,map)
  if not map or not reaper.TrackFX_FormatParamValue then return false end
  local _,lo,hi=reaper.TrackFX_GetParam(track,fx,9)
  if not lo or not hi then return false end
+ local canonical,ambiguous
  for v=math.ceil(lo),math.floor(hi) do
   local ok,label=reaper.TrackFX_FormatParamValue(track,fx,9,v,"")
-  if ok and drum.stem(label):lower()==drum.stem(map):lower() then return reaper.TrackFX_SetParam(track,fx,9,v) end
+  if ok then
+   if drum.stem(label):lower()==drum.stem(map):lower() then return reaper.TrackFX_SetParam(track,fx,9,v) end
+   if drum.map_name(label):lower()==drum.map_name(map):lower() then
+    if canonical~=nil then ambiguous=true else canonical=v end
+   end
+  end
  end
+ if canonical~=nil and not ambiguous then return reaper.TrackFX_SetParam(track,fx,9,canonical) end
  return false
 end
 function kit_sync.find_on(track,f,replacement)
