@@ -1,8 +1,8 @@
 desc: N2N Drum Arranger
-version: 7.8.0-dev.35
+version: 7.8.0-dev.36
 author: Rock Kennedy
 about:
-  # N2N Drum Arranger v7.8.0-dev.35 -
+  # N2N Drum Arranger v7.8.0-dev.36 -
   GMEM song-form following, independent power switch, and pattern library.
 provides:[data] ../Data/DrumArranger/[8-BIT] 01 Game Over.txt > AHS_Music_Tech/DrumArranger/[8-BIT] 01 Game Over.txt
 provides:[data] ../Data/DrumArranger/[8-BIT] 02 Krusty Kit.txt > AHS_Music_Tech/DrumArranger/[8-BIT] 02 Krusty Kit.txt
@@ -2183,7 +2183,7 @@ final_source_type = -1;
     final_target_tab = midi_cue_tab;
     final_source_type = 0;
 ) :
-(form_count==0 && gmem_cue_tab > -1 && gmem_source_addr != cue_clear_addr) ? (
+((form_count==0 || gmem_source_addr==GMEM_INST_BASE+slider5-1) && gmem_cue_tab > -1 && gmem_source_addr != cue_clear_addr && gmem[reg_base+my_slot]==my_key) ? (
     final_target_tab = gmem_cue_tab;
     final_source_type = 1;
 ) :
@@ -2195,7 +2195,9 @@ final_source_type = -1;
 (final_target_tab > -1) ? (
     cue_armed = 1;
     cue_target_tab = final_target_tab;
-    cue_pending_midi = final_source_type==0 || final_source_type==2;
+    cue_pending_midi = final_source_type==0 || final_source_type==2 || (final_source_type==1 && gmem_source_addr==GMEM_INST_BASE+slider5-1);
+    // Consume explicit instance requests once; they override form like MIDI cues.
+    final_source_type==1 && gmem_source_addr==GMEM_INST_BASE+slider5-1 ? (gmem[gmem_source_addr]=0; gmem_source_addr=-1;);
     (cue_target_tab != mem[ui_play_prog_tab] && final_source_type == 1) ? (
          mem[ui_locked_tab] = -1; 
          gmem[GM_BASE+1] = -1; 

@@ -1,5 +1,5 @@
 -- @description numbers2notes_gmem
--- @version 1.9.54
+-- @version 1.9.55
 -- @author Rock Kennedy
 -- @noindex
 -- @about
@@ -841,7 +841,11 @@ function export.OpenEditor(wanted,title)
 end
 local function launch_cue()
     local r=reaper
-    local path=find_script("n2ncue")
+    local source=debug.getinfo(1,"S").source:gsub("^@",""):gsub("\\","/")
+    local parent=source:match("^(.*)/Notes2Numbers/[^/]+$")
+    local path=parent and (parent.."/N2NCue.lua")
+    local file=path and io.open(path,"rb")
+    if file then file:close() else path=find_script("n2ncue") end
     if not path then
         local accepted
         accepted,path=r.GetUserFileNameForRead(r.GetResourcePath().."/Scripts/","Locate installed N2NCue script",".lua")

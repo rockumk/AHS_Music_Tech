@@ -1,5 +1,5 @@
 -- @description Numbers2Notes
--- @version 2.0.4-dev.62
+-- @version 2.0.4-dev.63
 -- @author Rock Kennedy
 -- @about
 --   # Numbers2Notes 2.0.3
@@ -16,6 +16,7 @@
 --   numbers2notes_spectrum.lua
 
 -- @changelog
+--   + Align N2N Advanced Cueing with current song sections and explicit live overrides.
 --   + Remove Arp pre-load recovery files, matching Drum Arranger confirmation-only loading.
 --   + Add three Chmaha channel-program synths and named patch selection.
 --   + Remove automatic drum recovery backups; retain manual pattern sets and project serialization.

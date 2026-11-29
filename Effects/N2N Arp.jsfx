@@ -1,8 +1,8 @@
 desc:N2N Arp
-version: 12.4.0-dev.21
+version: 12.4.0-dev.22
 author: Rock Kennedy
 about:
-  # N2N Arp v12.4.0-dev.21
+  # N2N Arp v12.4.0-dev.22
   - Shared song form, revised sections, independent OFF, and pattern library.
 provides:
   [main] .
@@ -33,7 +33,7 @@ slider18:0<-500,500,1>-Visual Sync (ms)
 @init
 scale_dirty = 0;
 last_input_mode = -1;
-thisversion = "v12.4.0-dev.21";
+thisversion = "v12.4.0-dev.22";
 
 
 fontsize = 12;       // use 12 for PC and 11 for Mac
@@ -1907,7 +1907,7 @@ final_source_type = -1;
     final_target_tab = midi_cue_tab; final_source_type = 0;
 ) :
 // 2. GMEM
-(form_count==0 && gmem_cue_tab > -1 && gmem_source_addr != cue_clear_addr) ? (
+((form_count==0 || gmem_source_addr==GMEM_INST_BASE+slider5-1) && gmem_cue_tab > -1 && gmem_source_addr != cue_clear_addr && gmem[reg_base+my_slot]==my_key) ? (
     final_target_tab = gmem_cue_tab; final_source_type = 1;
 ) :
 // 3. MIDI PC
@@ -1918,7 +1918,9 @@ final_source_type = -1;
 (final_target_tab > -1) ? (
     cue_armed = 1;
     cue_target_tab = final_target_tab;
-    cue_pending_midi=final_source_type==0||final_source_type==2;
+    cue_pending_midi=final_source_type==0||final_source_type==2 || (final_source_type==1 && gmem_source_addr==GMEM_INST_BASE+slider5-1);
+    // Consume explicit instance requests once; they override form like MIDI cues.
+    final_source_type==1 && gmem_source_addr==GMEM_INST_BASE+slider5-1 ? (gmem[gmem_source_addr]=0; gmem_source_addr=-1;);
     // Auto-follow unlock
     (cue_target_tab != mem[ui_play_prog_tab] && final_source_type == 1) ? ( mem[ui_locked_tab] = -1; gmem[GM_BASE+1] = -1; );
     (final_source_type == 1) ? ( cue_clear_addr = gmem_source_addr; ) : ( cue_clear_addr = -1; );
