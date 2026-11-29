@@ -1,5 +1,5 @@
 -- @description numbers2notes_gmem
--- @version 1.9.44
+-- @version 1.9.45
 -- @author Rock Kennedy
 -- @noindex
 -- @about
@@ -1576,7 +1576,8 @@ function DB.remove(path)
     local ok,err=os.remove(path)
     if not ok then error("Cannot clean drum backup: "..tostring(err),0) end
 end
-function DB.cleanup(dir)
+function DB.cleanup(dir,keep)
+    keep=keep or DB.keep
     local names=DB.list(dir,"manifest")
     local pins=DB.list(dir,"protected")
     local refs={}
@@ -1585,10 +1586,21 @@ function DB.cleanup(dir)
         local a=DB.index(dir,name,false)
         for _,file in ipairs(a.names) do refs[file]=true end
     end
-    for i=1,math.min(DB.keep,#names) do preserve(names[i]) end
-    if pins[1] then preserve(pins[1]) end
-    for i=DB.keep+1,#names do DB.remove(dir.."/"..names[i]) end
-    for i=2,#pins do DB.remove(dir.."/"..pins[i]) end
+    local retained={}
+    for i=1,math.min(keep,#names) do
+        local a=DB.index(dir,names[i],false)
+        retained[a.index]=true
+        for _,file in ipairs(a.names) do refs[file]=true end
+    end
+    -- A protected index is only an alias to one of the two retained snapshots.
+    -- Never keep a third distinct snapshot indefinitely.
+    local pin_kept=false
+    for _,pin in ipairs(pins) do
+        local a=DB.index(dir,pin,false)
+        if not pin_kept and retained[a.index] then pin_kept=true
+        else DB.remove(dir.."/"..pin) end
+    end
+    for i=keep+1,#names do DB.remove(dir.."/"..names[i]) end
     for _,name in ipairs(DB.files(dir,false)) do
         if (name:match("^record_%d+_%d+%.bin$") and not refs[name])
             or name:match("^record_%d+_%d+%.bin%.tmp$")
@@ -1620,6 +1632,38 @@ function DB.usage()
         for _,family in ipairs(DB.files(p,true)) do count(p.."/"..family) end
     end
     return total
+end
+-- Reclaim only automatic recovery data from closed projects, oldest first.
+function DB.make_room(session,cost)
+    if DB.usage()+cost<=DB.budget then return true end
+    local open={}
+    for i=0,math.huge do
+        local p=reaper.EnumProjects(i,"")
+        if not p then break end
+        local ok,id=reaper.GetProjExtState(p,"N2N_DrumSet","id")
+        if ok>0 and id~="" then open[DB.safe_id(id)]=true end
+    end
+    local candidates={}
+    local root=DB.root()
+    for _,project in ipairs(DB.files(root,true)) do
+        if not open[project] and project:match("^[%w%-]+$") then
+            for _,family in ipairs(DB.files(root.."/"..project,true)) do
+                local dir=root.."/"..project.."/"..family
+                if dir~=session.dir and family:match("^[%w%-]+_[%w%-]+$") then
+                    local names=DB.list(dir,"manifest")
+                    candidates[#candidates+1]={dir=dir,stamp=names[1] or ""}
+                end
+            end
+        end
+    end
+    table.sort(candidates,function(a,b)return a.stamp<b.stamp end)
+    for _,candidate in ipairs(candidates) do
+        DB.cleanup(candidate.dir,0)
+        if DB.usage()+cost<=DB.budget then return true end
+    end
+    -- Retain the newest snapshot of the current instance while writing.
+    DB.cleanup(session.dir,1)
+    return DB.usage()+cost<=DB.budget
 end
 function DB.same_meta(a,b)
     if #a~=#b then return false end
@@ -1669,8 +1713,12 @@ function DB.commit_backup(session)
     pending[#pending+1]={file="manifest_"..revision..".n2idx",data=index}
     local cost=0
     for _,entry in ipairs(pending) do cost=cost+DB.cost(#entry.data) end
-    if DB.usage()+cost>DB.budget then
-        error("Drum recovery storage limit (250 MiB) reached. Existing backups preserved; clear old backup families to resume.",0)
+    if not DB.make_room(session,cost) then
+        if session.target then
+            error("Not enough recovery space to safely back up the current arrangement before loading.",0)
+        end
+        session.backup_limited=true
+        return
     end
     local created={}
     local ok,err=pcall(function()
@@ -1726,7 +1774,7 @@ function DB.abort(message)
     end
 end
 function DB.finish(session)
-    DB.status(session.id,1)
+    DB.status(session.id,session.backup_limited and -2 or 1)
     if DB.errors then DB.errors[session.duekey]=nil end
     DB.due[session.duekey]=reaper.time_precise()+DB.interval
     DB.active=nil
@@ -2083,7 +2131,9 @@ for _,f in ipairs({
  {"MT-PowerDrumKit","mtpowerdrumkit","mtpowerdrumkit2","mtpowerdrumkit3"},
  {"EZDrummer","ezdrummer","ezdrummer2","ezdrummer3"},{"Pro Punk Drums","propunkdrums"},
  {"SSD5","ssd5","stevenslatedrums5"},{"Roland SRX","rolandsrx"},{"Spitfire LABS","spitfirelabs","labs"},
- {"AVL Drumkits","avldrumkits","avldrumkit"},{"Kick Back","kickback"},{"Dr. Nine","drnine","dr9"},
+ {"AVL Drumkits","avldrumkits","avldrumkit"},{"Busk Stop","buskstop","buskstopbychmaha"},
+ {"Captain's Kit","captainskit","captainskitbychmaha"},{"Goldibops","goldibops","goldibopsbychmaha"},{"Led Head","ledhead","ledheadbychmaha"},
+ {"Kick Back","kickback"},{"Dr. Nine","drnine","dr9"},
  {"Scoring Synth","scoringsynth"},{"Tukan PADS","tukanpads","pads","padstukan","padstukanstudios"},{"General","general"}
 }) do
  drum.families[#drum.families+1]=f[1]
@@ -2093,7 +2143,7 @@ function drum.clean(s)
  s=(s or ""):lower():gsub("^%s+",""):gsub("%s+$","")
  s=s:gsub("^vst3i?%s*:%s*",""):gsub("^vst2i?%s*:%s*",""):gsub("^vsti?%s*:%s*","")
     :gsub("^clapi?%s*:%s*",""):gsub("^aui?%s*:%s*",""):gsub("^js%s*:%s*","")
- s=s:gsub("%b()",""):gsub("%.jsfx%s*$",""):gsub("%s+$","")
+ s=s:gsub("%b()",""):gsub("%s+by%s+chmaha%s*$",""):gsub("%.jsfx%s*$",""):gsub("%s+$","")
  -- JS effects sometimes expose a repository-relative path as their display name.
  s=s:gsub("\\","/"):match("([^/]+)$") or s
  s=s:gsub("[%s_%-]+version[%.%s]*%d+[%d%.]*%s*$",""):gsub("[%s_%-]+v[%.%s]*%d+[%d%.]*%s*$",""):gsub("%s+%d+[%d%.]*%s*$","")
@@ -2226,7 +2276,7 @@ function drum.remember_association(map,plugin)
 end
 function drum.files(dir,ext)
  local out={}
- for i=0,math.huge do local n=reaper.EnumerateFiles(dir,i);if not n then break end
+ for i=0,math.huge do local n=reaper.EnumerateFiles(dir,i);if not n or n=="" then break end
   if n:lower():sub(-#ext)==ext then out[#out+1]=n end
  end
  return out
@@ -2320,8 +2370,8 @@ local function installed_family(f)
  -- Exact normalized matching for a newly introduced instrument family.
  local best
  local wanted=drum.clean(f)
- for i=0,math.huge do local ok,name=r.EnumInstalledFX(i);if not ok then break end
-  if wanted~="" and (drum.clean(name)==wanted or drum.family(name,true)==f) and (not best or drum.rank(name)<drum.rank(best)) then best=name end
+ for i=0,math.huge do local ok,name,ident=r.EnumInstalledFX(i);if not ok then break end
+  if wanted~="" and (drum.clean(name)==wanted or drum.family(name,true)==f or drum.clean(ident)==wanted or drum.family(ident,true)==f) and (not best or drum.rank(name)<drum.rank(best)) then best=name end
  end
  return best
 end
@@ -2535,13 +2585,31 @@ local function ensure_drum_audio(track,fx)
   end
  end
 end
+local function avl_param(track,fx,name,value)
+ local r=reaper
+ for i=0,r.TrackFX_GetNumParams(track,fx)-1 do
+  local ok,label=r.TrackFX_GetParamName(track,fx,i,"")
+  if ok and label:lower()==name:lower() then
+   return r.TrackFX_SetParam(track,fx,i,value)
+  end
+ end
+ return false
+end
 local function switch_drum(project,track,arranger,f,preset,replacement)
  local r=reaper
  local dest,fx,why,added=kit_sync.instrument(project,track,f,arranger,replacement)
  if not dest then return false,why end
  local guid=r.TrackFX_GetFXGUID(dest,fx)
  -- Configure the replacement before deleting any old instrument.
- if not replacement and preset and preset:lower()~="default" then
+ local avl=f=="Busk Stop" or f=="Captain's Kit" or f=="Goldibops" or f=="Led Head"
+ if avl and not replacement then
+  if not avl_param(dest,fx,"MIDI Channel",0) or (f=="Goldibops" and preset and
+    (preset:lower()=="sticks" or preset:lower()=="hot rods") and
+    not avl_param(dest,fx,"Kit",preset:lower()=="hot rods" and 1 or 0)) then
+   if added then r.TrackFX_Delete(dest,fx) end
+   return false,"Could not initialize "..f..". Previous instrument retained."
+  end
+ elseif not replacement and preset and preset:lower()~="default" then
   local _,current=r.TrackFX_GetPreset(dest,fx,"")
   if current~=preset and not r.TrackFX_SetPreset(dest,fx,preset) then
    if added then r.TrackFX_Delete(dest,fx) end
