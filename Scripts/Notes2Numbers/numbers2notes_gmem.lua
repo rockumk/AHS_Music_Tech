@@ -1,5 +1,5 @@
 -- @description numbers2notes_gmem
--- @version 1.9.50
+-- @version 1.9.51
 -- @author Rock Kennedy
 -- @noindex
 -- @about
@@ -1324,10 +1324,9 @@ function DB.root()
 end
 function DB.folder(project,t)
     local r=reaper
-    local dir=DB.root().."/"
+    -- Do not create a project/FX directory until a backup can be written.
+    return DB.root().."/"
         ..DB.project_id(project).."/"..DB.safe_id(r.GetTrackGUID(t.track)).."_"..DB.safe_id(t.guid)
-    r.RecursiveCreateDirectory(dir,0)
-    return dir
 end
 function DB.kit(t)
     local fx=locate(t)
@@ -1614,7 +1613,7 @@ end
 -- Refuse new backups if the global budget cannot fit the complete write.
 function DB.cost(n) return math.max(4096,math.ceil(n/4096)*4096)+1024 end
 function DB.usage()
-    local total=0
+    local total,bytes,files,largest,largest_path=0,0,0,0,""
     local function count(dir)
         for _,name in ipairs(DB.files(dir,false)) do
             local f,err=io.open(dir.."/"..name,"rb")
@@ -1622,6 +1621,8 @@ function DB.usage()
             local n=f:seek("end");f:close()
             if not n then error("Cannot measure drum backup file",0) end
             total=total+DB.cost(n)
+            bytes=bytes+n;files=files+1
+            if n>largest then largest=n;largest_path=dir.."/"..name end
         end
     end
     local root=DB.root()
@@ -1631,7 +1632,7 @@ function DB.usage()
         count(p)
         for _,family in ipairs(DB.files(p,true)) do count(p.."/"..family) end
     end
-    return total
+    return total,bytes,files,largest,largest_path
 end
 -- Reclaim only automatic recovery data from closed projects, oldest first.
 function DB.make_room(session,cost)
@@ -1718,8 +1719,17 @@ function DB.commit_backup(session)
             error("Not enough recovery space to safely back up the current arrangement before loading.",0)
         end
         session.backup_limited=true
+        local used,bytes,files,largest,largest_path=DB.usage()
+        local msg=string.format("N2N Drum backup limit: estimated %.2f MiB existing (%.2f MiB file data, %d files), %.2f MiB requested, %.2f MiB budget.\nBackup folder: %s\nLargest file: %s (%.2f MiB)\n",used/1048576,bytes/1048576,files,cost/1048576,DB.budget/1048576,DB.root(),largest_path,largest/1048576)
+        DB.limit_reports=DB.limit_reports or {}
+        if DB.limit_reports[session.duekey]~=msg then
+            DB.limit_reports[session.duekey]=msg
+            reaper.ShowConsoleMsg(msg)
+        end
         return
     end
+    -- No empty directories are created on failed or skipped backup attempts.
+    reaper.RecursiveCreateDirectory(dir,0)
     local created={}
     local ok,err=pcall(function()
         for _,entry in ipairs(pending) do
@@ -1774,9 +1784,14 @@ function DB.abort(message)
     end
 end
 function DB.finish(session)
-    DB.status(session.id,session.backup_limited and -2 or 1)
+    if not session.savepath then
+        DB.status(session.id,session.backup_limited and -2 or 1)
+        if not session.backup_limited and DB.limit_reports then DB.limit_reports[session.duekey]=nil end
+    else
+        DB.status(session.id,session.prior_status or 0)
+    end
     if DB.errors then DB.errors[session.duekey]=nil end
-    DB.due[session.duekey]=reaper.time_precise()+DB.interval
+    DB.due[session.duekey]=reaper.time_precise()+(session.backup_limited and 15 or DB.interval)
     DB.active=nil
 end
 function DB.manual_choice(session,cmd)
@@ -1829,6 +1844,7 @@ function DB.begin(project,t,cmd,key)
     DB.active=session
     session.dir=DB.folder(project,t);session.kit=DB.kit(t)
     if cmd>0 and not DB.manual_choice(session,cmd) then DB.active=nil;return end
+    session.prior_status=r.gmem_read(DB.base+2080+t.id)
     DB.status(t.id,2)
     DB.send(session,1,-1)
 end
