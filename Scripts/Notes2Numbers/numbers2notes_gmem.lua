@@ -1,5 +1,5 @@
 -- @description numbers2notes_gmem
--- @version 1.9.59
+-- @version 1.9.60
 -- @author Rock Kennedy
 -- @noindex
 -- @about
@@ -936,7 +936,7 @@ local function topline_grid(ctx,t,regions,width,scale,gap)
     end
     for i,sec in ipairs(regions) do
         local normalized=sec.name:lower():gsub("[%s%-_]","")
-        local countin=normalized=="countin" or normalized=="#"
+        local countin=normalized=="countin" or normalized=="countoff" or normalized=="#"
         local bw=countin and countw or w
         if used>0 and used+gap+bw<=width then
             r.ImGui_SameLine(ctx); used=used+gap+bw
@@ -944,14 +944,18 @@ local function topline_grid(ctx,t,regions,width,scale,gap)
             r.ImGui_SetCursorPosX(ctx,x); used=bw
         end
         local label=countin and "#" or sec.name
-        while #label>0 and r.ImGui_CalcTextSize(ctx,label)>bw-4 do
+        while not countin and #label>0 and r.ImGui_CalcTextSize(ctx,label)>bw-4 do
             local p=utf8.offset(label,-1); label=label:sub(1,(p or #label)-1)
         end
         r.ImGui_PushStyleColor(ctx,r.ImGui_Col_Button(),color(sec.r,sec.g,sec.b))
         r.ImGui_PushStyleColor(ctx,r.ImGui_Col_ButtonHovered(),color(math.min(1,sec.r+.12),math.min(1,sec.g+.12),math.min(1,sec.b+.12)))
         r.ImGui_PushStyleColor(ctx,r.ImGui_Col_ButtonActive(),color(sec.r*.85,sec.g*.85,sec.b*.85))
         r.ImGui_PushStyleColor(ctx,r.ImGui_Col_Text(),(sec.r*.299+sec.g*.587+sec.b*.114)>.55 and 0x101010FF or 0xFFFFFFFF)
-        if r.ImGui_Button(ctx,label.."##topline_region_"..sec.id,bw,h) then launch_topline(t,sec.id) end
+        -- A visible # followed by ## becomes ### in ImGui, hiding the label.
+        -- Scope the ID separately and pass the visible label unchanged.
+        r.ImGui_PushID(ctx,sec.id)
+        if r.ImGui_Button(ctx,label,bw,h) then launch_topline(t,sec.id) end
+        r.ImGui_PopID(ctx)
         r.ImGui_PopStyleColor(ctx,4)
         if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx,sec.name.."\nOpen this region in N2N Topline") end
     end
