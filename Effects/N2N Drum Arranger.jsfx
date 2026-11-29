@@ -1,8 +1,8 @@
 desc: N2N Drum Arranger
-version: 7.8.0-dev.36
+version: 7.8.0-dev.37
 author: Rock Kennedy
 about:
-  # N2N Drum Arranger v7.8.0-dev.36 -
+  # N2N Drum Arranger v7.8.0-dev.37 -
   GMEM song-form following, independent power switch, and pattern library.
 provides:[data] ../Data/DrumArranger/[8-BIT] 01 Game Over.txt > AHS_Music_Tech/DrumArranger/[8-BIT] 01 Game Over.txt
 provides:[data] ../Data/DrumArranger/[8-BIT] 02 Krusty Kit.txt > AHS_Music_Tech/DrumArranger/[8-BIT] 02 Krusty Kit.txt
@@ -1355,6 +1355,7 @@ function send_tab_trigger(t_idx) local(out_n) (
         midi_trigger_queued = out_n; 
         cue_armed = 1;
         cue_target_tab = t_idx;
+        cue_pending_priority=3; cue_pending_midi=1;
         
         // REFINED: Only update grid if REC is OFF.
         // This ensures clicking a tab while recording doesn't make it appear on the grid.
@@ -2101,6 +2102,8 @@ cue_discontinuity=cue_transport_playing && cue_prev_playing &&
 (cue_prev_playing && !cue_transport_playing || cue_discontinuity || cue_release_requested) ? (
     midi_form_override=0;
     cue_armed=0; midi_cue_tab=-1; midi_cue_source=-1;
+    cue_pending_priority=0; cue_pending_midi=0; cue_clear_addr=-1; cue_clear_pending=0;
+    gmem[reg_base+my_slot]==my_key ? gmem[GMEM_INST_BASE+slider5-1]=0;
     last_bar_checked=-998; last_play_tab=-99; needs_tab_update=1;
     cue_release_requested=0;
 );
@@ -2130,8 +2133,7 @@ while (midirecv(off, m1, m23)) (
             pc = d1;
             trig_t = get_tab_from_pc(pc);
             (trig_t != -2) ? (
-                midi_cue_tab = trig_t;
-                midi_cue_source = 2; // 2=PC
+                midi_cue_source != 0 ? (midi_cue_tab = trig_t; midi_cue_source = 2;); // PC cannot replace a Note in the same block
             );
         ) 
 : (status == 0x90 && d2 > 0) ? (
@@ -2176,34 +2178,31 @@ form_count>0 ? (
         mem[ui_play_prog_tab]=form_raw; gmem[GM_BASE+2]=form_raw; needs_tab_update=1;
     );
 );
-final_target_tab = -1;
-final_source_type = -1; 
-
-(midi_cue_source == 0 && midi_cue_tab > -1) ? (
-    final_target_tab = midi_cue_tab;
-    final_source_type = 0;
-) :
-((form_count==0 || gmem_source_addr==GMEM_INST_BASE+slider5-1) && gmem_cue_tab > -1 && gmem_source_addr != cue_clear_addr && gmem[reg_base+my_slot]==my_key) ? (
-    final_target_tab = gmem_cue_tab;
-    final_source_type = 1;
-) :
-(midi_cue_source == 2 && midi_cue_tab > -1) ? (
-    final_target_tab = midi_cue_tab;
-    final_source_type = 2;
+// Three layers: live (Note or explicit instance mailbox), PC, automatic form.
+final_target_tab=-1; final_priority=0; final_legacy=0;
+explicit_live=(c_inst>0 && gmem[reg_base+my_slot]==my_key);
+explicit_live ? (
+    live_tab=get_tab_from_pc(c_inst-1);
+    gmem[GMEM_INST_BASE+slider5-1]=0;
+    live_tab>=0 ? (final_target_tab=live_tab; final_priority=3;);
 );
-
-(final_target_tab > -1) ? (
-    cue_armed = 1;
-    cue_target_tab = final_target_tab;
-    cue_pending_midi = final_source_type==0 || final_source_type==2 || (final_source_type==1 && gmem_source_addr==GMEM_INST_BASE+slider5-1);
-    // Consume explicit instance requests once; they override form like MIDI cues.
-    final_source_type==1 && gmem_source_addr==GMEM_INST_BASE+slider5-1 ? (gmem[gmem_source_addr]=0; gmem_source_addr=-1;);
-    (cue_target_tab != mem[ui_play_prog_tab] && final_source_type == 1) ? (
-         mem[ui_locked_tab] = -1; 
-         gmem[GM_BASE+1] = -1; 
-    );
-    (final_source_type == 1) ? ( cue_clear_addr = gmem_source_addr; ) : ( cue_clear_addr = -1; );
+(midi_cue_source==0 && midi_cue_tab>=0) ? (
+    final_target_tab=midi_cue_tab; final_priority=3;
+) : (final_priority==0 && midi_cue_source==2 && midi_cue_tab>=0) ? (
+    final_target_tab=midi_cue_tab; final_priority=2;
 );
+(final_priority==0 && !explicit_live && form_count==0 && !midi_form_override &&
+ gmem_cue_tab>=0 && gmem_source_addr!=cue_clear_addr && gmem[reg_base+my_slot]==my_key) ? (
+    final_target_tab=gmem_cue_tab; final_priority=1; final_legacy=1;
+);
+// A higher-priority pending cue survives lower-priority arrivals until execution.
+(final_target_tab>=0 && (!cue_armed || final_priority>=cue_pending_priority)) ? (
+    cue_armed=1; cue_target_tab=final_target_tab;
+    cue_pending_priority=final_priority; cue_pending_midi=final_priority>=2;
+    mem[ui_locked_tab]=-1; gmem[GM_BASE+1]=-1;
+    cue_clear_addr=final_legacy?gmem_source_addr:-1;
+);
+midi_cue_tab=-1; midi_cue_source=-1;
 
 // --- D. EXECUTION (The Bar Line) ---
 (tempo > 0.001) ? ( samps_per_beat = (srate * 60) / tempo; ) : ( samps_per_beat = srate; );
@@ -2217,7 +2216,7 @@ current_bar_num = floor(check_pos / 4);
     last_bar_checked = current_bar_num;
     (cue_armed) ? (
         cue_pending_midi ? (midi_form_override=1; needs_tab_update=1;);
-        cue_pending_midi=0;
+        cue_pending_midi=0; cue_pending_priority=0;
         mem[ui_play_prog_tab] = cue_target_tab;
         mem[ui_play_offset] = 0;
         playback_shift = 0;
