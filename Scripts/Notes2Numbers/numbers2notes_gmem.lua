@@ -1,5 +1,5 @@
 -- @description numbers2notes_gmem
--- @version 1.9.45
+-- @version 1.9.46
 -- @author Rock Kennedy
 -- @noindex
 -- @about
@@ -2139,8 +2139,13 @@ for _,f in ipairs({
  drum.families[#drum.families+1]=f[1]
  for i=2,#f do drum.alias[f[i]]=f[1] end
 end
+function drum.display_name(s)
+ -- REAPER appends the JSFX source path in square brackets. Strip only a
+ -- trailing JSFX path, not bracketed text that belongs to an instrument name.
+ return (s or ""):gsub("%s*%[[^%]]-%.[Jj][Ss][Ff][Xx]%]%s*$","")
+end
 function drum.clean(s)
- s=(s or ""):lower():gsub("^%s+",""):gsub("%s+$","")
+ s=drum.display_name(s):lower():gsub("^%s+",""):gsub("%s+$","")
  s=s:gsub("^vst3i?%s*:%s*",""):gsub("^vst2i?%s*:%s*",""):gsub("^vsti?%s*:%s*","")
     :gsub("^clapi?%s*:%s*",""):gsub("^aui?%s*:%s*",""):gsub("^js%s*:%s*","")
  s=s:gsub("%b()",""):gsub("%s+by%s+chmaha%s*$",""):gsub("%.jsfx%s*$",""):gsub("%s+$","")
@@ -2215,9 +2220,9 @@ function drum.dir() return reaper.GetResourcePath().."/Data/AHS_Music_Tech/DrumA
 function drum.short_instrument(name)
  local f=drum.family(name,true)
  if f and f~="General" then return f end
- local n=(name or ""):gsub("^%s*[%w]+:%s*","")
+ local n=drum.display_name(name):gsub("^%s*[%w]+:%s*","")
  n=n:gsub("\\","/"):match("([^/]+)$") or n
- n=n:gsub("%b()",""):gsub("%.[Jj][Ss][Ff][Xx]$","")
+ n=n:gsub("%b()",""):gsub("%s+[Bb][Yy]%s+[Cc][Hh][Mm][Aa][Hh][Aa]%s*$",""):gsub("%.[Jj][Ss][Ff][Xx]$","")
  n=n:gsub("[%s_%-]+[Vv][Ee][Rr][Ss][Ii][Oo][Nn][%.%s]*%d+[%d%.]*%s*$","")
  n=n:gsub("[%s_%-]+[Vv][%.%s]*%d+[%d%.]*%s*$","")
  n=n:gsub('[<>:"/\\|%?%*]',' '):gsub("%s+"," "):gsub("^%s+",""):gsub("[%s%.]+$","")
@@ -2380,7 +2385,7 @@ end
 drum.revision=0
 drum.options={}
 drum.cache_ready=false
-function drum.cache_path() return drum.dir().."/../DrumLibraryCache-v1.tsv" end
+function drum.cache_path() return drum.dir().."/../DrumLibraryCache-v2.tsv" end
 function drum.pack(s)
  return (tostring(s or ""):gsub("%%","%%25"):gsub("\t","%%09"):gsub("\r","%%0D"):gsub("\n","%%0A"))
 end
