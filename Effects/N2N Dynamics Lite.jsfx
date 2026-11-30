@@ -1,0 +1,65 @@
+desc:N2N Dynamics Lite
+version: 1.0
+author: Rock Kennedy
+about:
+  # N2N Dynamics Lite
+  Standard volume and stereo balance for Numbers2Notes.
+provides:
+  [main] .
+
+slider1:0<-100,100,0.5>Performance Intensity (%)
+slider2:0<0,17,1>-Reserved 2
+slider3:100<0,200,1>-Reserved 3
+slider4:100<0,200,1>-Reserved 4
+slider5:7<0,18,0.5>-Loud (+) Volume Range (dB)
+slider6:-4<-48,0,0.5>-Soft (-) Volume Range (dB)
+slider7:0<0,2,1>-Reserved 7
+slider8:1<0,2,1>-Reserved 8
+slider9:50<0,100,1>-Reserved 9
+slider10:65<0,100,1>-Reserved 10
+slider11:0<-100,100,1>Position (%)
+slider12:100<0,100,1>-Reserved 12
+slider13:120<0,300,1>-Reserved 13
+slider14:0<0,1,1>-Reserved 14
+slider15:0<0,1,1>-Reserved 15
+slider16:0<0,1,1>-Reserved 16
+slider17:100<0,150,1>-Reserved 17
+slider18:100<0,150,1>-Reserved 18
+slider19:100<0,138,1>-Reserved 19
+slider20:850<200,2000,10>-Reserved 20
+slider21:4200<1000,12000,50>-Reserved 21
+slider22:0<0,400,5>-Reserved 22
+slider23:55<0,100,1>-Reserved 23
+slider24:35<0,100,1>-Reserved 24
+slider25:4<0,6,0.1>-Reserved 25
+slider26:0<-24,24,0.5>Final Output (dB)
+slider27:0<0,1,1>-Reserved 27
+
+in_pin:left input
+in_pin:right input
+out_pin:left output
+out_pin:right output
+
+@init
+function update_targets() local(i,p,db) (
+  i=slider1/100;
+  db=(i>=0 ? i*slider5 : -i*slider6)+slider26;
+  p=slider11/100;
+  targetL=exp(db*0.11512925465)*(1-max(0,p));
+  targetR=exp(db*0.11512925465)*(1+min(0,p));
+);
+smooth=1-exp(-1/(0.020*srate));
+update_targets();
+gainL=targetL; gainR=targetR;
+
+@slider
+update_targets();
+
+@block
+update_targets();
+
+@sample
+gainL+=smooth*(targetL-gainL);
+gainR+=smooth*(targetR-gainR);
+spl0*=gainL;
+spl1*=gainR;
