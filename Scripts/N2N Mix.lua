@@ -1,5 +1,5 @@
 -- @description N2N Mix
--- @version 0.2.26
+-- @version 0.2.27
 -- @noindex
 -- First functional test. Requires the unchanged N2N Mix Meter.jsfx and ReaImGui.
 local r=reaper
@@ -269,9 +269,19 @@ local function project_layout_signature()
   return table.concat(parts,"\n")
 end
 local function refresh()
+  local next_sig=project_layout_signature()
+  local a,err=read_sections()
+  if not a then
+    -- N2N may temporarily remove or overlap regions while rebuilding.
+    -- Keep the previous grid and retry; never apply stale automation.
+    ui.layout_waiting=true
+    pan_scan_pending=false
+    status="Waiting for valid song regions: "..tostring(err)
+    return false
+  end
+  ui.layout_waiting=false
+  layout_sig=next_sig
   pan_scan_pending=true;pan_dirty={};pan_drag=nil;ui.pan_start=nil;ui.pan_stroke=nil
-  layout_sig=project_layout_signature()  local a,err=read_sections()
-  if not a then sections={};rows={};groups={};status=err;return false end
   sections=a; rows={}; groups={}; dirty={}; master_dirty=false; transition_start=nil
   local byptr={}
   for i=0,r.CountTracks(proj)-1 do
@@ -2185,6 +2195,7 @@ local function install_visible_position()
   end
 end
 local function apply_dirty()
+  if ui.layout_waiting then return end
   if (not next(dirty) and not next(pan_dirty) and not master_dirty) or job or r.EnumProjects(-1,"")~=proj or (r.GetPlayStateEx(proj)&4)~=0 then return end
   if r.GetGlobalAutomationOverride()>1 then status="Disable global automation write/bypass before editing.";return end
   r.Undo_BeginBlock2(proj)
@@ -2977,7 +2988,7 @@ local function loop()
   ui.service_panic()
   if not job and not stroke and not transition_start and not ui.pan_start and not ui.pan_stroke and not next(dirty) and not next(pan_dirty) and not master_dirty and r.time_precise()>=refresh_at and stopped() then
     refresh_at=r.time_precise()+0.75
-    if project_layout_signature()~=layout_sig then refresh() end
+    if ui.layout_waiting or project_layout_signature()~=layout_sig then refresh() end
   end
   if pending_start then
     local policy=pending_start;pending_start=nil;alert_text="";alert_until=0
@@ -3009,7 +3020,7 @@ local function loop()
       ui.select_mode("report")
       r.MB(msg,"Auto Mix stopped",0)
     end
-  else
+  elseif not ui.layout_waiting then
     install_visible_position()
     if r.time_precise()>=(ui.gain_scan_at or 0) then
       ui.gain_scan_at=r.time_precise()+0.25
