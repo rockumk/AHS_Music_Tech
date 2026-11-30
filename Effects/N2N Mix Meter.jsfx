@@ -1,5 +1,5 @@
-desc:N2N Mix Meter (diagnostic)
-version: 0.1.3
+desc:N2N Mix Meter
+version: 0.1.4
 author: Rock Kennedy
 about:
   Stereo K-weighted gated energy measurement and gain control.
