@@ -1,5 +1,5 @@
 -- @description N2N Mix
--- @version 0.2.21
+-- @version 0.2.22
 -- @noindex
 -- First functional test. Requires the unchanged N2N Mix Meter.jsfx and ReaImGui.
 local r=reaper
@@ -367,7 +367,11 @@ local function safe_row(t)
     local _,n=r.TrackFX_GetFXName(t.track,pf,"")
     if not is_performance_name(n) then return false,"Owned Performance Dynamics GUID mismatch: "..t.name end
     if i and pf~=i-1 then return false,"Move dynamics processor immediately before N2N Mix Meter: "..t.name end
-    if not has_position(t,pf) then return false,"Unsupported dynamics parameter layout: "..t.name end
+    if not has_position(t,pf) then
+      local count=r.TrackFX_GetNumParams(t.track,pf)
+      local ok,pname=r.TrackFX_GetParamName(t.track,pf,10,"")
+      return false,string.format("%s: incompatible dynamics FX '%s' (%d parameters; parameter 11: %s). Install N2N Dynamics or Dynamics Lite and replace the legacy FX after preserving its automation.",t.name,n,count,ok and pname or "missing")
+    end
     local pe=r.GetFXEnvelope(t.track,pf,0,false)
     if pe and r.CountAutomationItems(pe)>0 then return false,"Performance intensity envelope has automation items: "..t.name end
   end
