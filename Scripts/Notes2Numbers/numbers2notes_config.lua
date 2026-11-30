@@ -1,5 +1,5 @@
 -- @description numbers2notes_config
--- @version 1.7.10
+-- @version 1.7.11
 -- @noindex
 -- @author Rock Kennedy
 -- @about
@@ -10,7 +10,7 @@
 
 local config = {}
 
--- Performance Dynamics: zero-based JSFX instrument source, -1 = installed/bypassed.
+-- N2N Dynamics: zero-based instrument source, -1 = traditional dynamics without instrument-specific timbre.
 -- Unknown synth patches must be classified by the musician in N2N Mix.
 config.performance_dynamics_types = {[41]=-1,[21]=-1,[22]=-1,[16]=-1,[17]=-1,[20]=6,[31]=1}
 
@@ -19,7 +19,7 @@ config.performance_dynamics_types = {[41]=-1,[21]=-1,[22]=-1,[16]=-1,[17]=-1,[20
 config.pluginsources = {
     [1] = "Included with Reaper (Cockos/Stillwell). No additional download needed.",
     [2] = "ReaPack: 'ReaTeam Scripts' repository.",
-    [3] = "Included N2N JSFX (Should be installed with this script).",
+    [3] = "N2N JSFX: install from AHS Music Tech via ReaPack (includes Dynamics Lite and Mix Meter).",
     [4] = "ReaPack: 'Geraint's JSFX' repository. URL: https://github.com/geraintluff/jsfx-pad-synth",
     [5] = "ReaPack: 'Saike Tools' repository. URL: https://raw.githubusercontent.com/JoepVanlier/JSFX/master/index.xml",
     [6] = "Reapack: 'StevieKeys JSFX'. URL: https://raw.githubusercontent.com/Steviekeys/StevieKeys_JSFX2/master/index.xml",
