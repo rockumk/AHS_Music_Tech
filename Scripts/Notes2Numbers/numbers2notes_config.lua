@@ -1,5 +1,5 @@
 -- @description numbers2notes_config
--- @version 1.7.9
+-- @version 1.7.10
 -- @noindex
 -- @author Rock Kennedy
 -- @about
@@ -262,7 +262,7 @@ config.track_recipe = {
   { type = 4, ItemLabel = "Letter Based Chord Chart - User Selection", IndentMIDI = -1, divider_before = false, Tr_divider_before = false, active = false, single = true, vst_choice = config.letter_render_key[11], vst_list = config.letter_render_key, addchain = false },     -- ADD letter_render_key Select here!!!
   
   
-  { type = 15, ItemLabel = "Relative Background Grid (C Major)         Useful for displaying all chord tones in all octaves when visible as a MIDI editor background track.", IndentMIDI = -1, divider_before = true, Tr_divider_before = false, active = true, single = true, addchain = false },
+  { type = 15, ItemLabel = "Relative Background Grid (C Major)         Useful for displaying all chord tones when used as a background track in the MIDI editor.", IndentMIDI = -1, divider_before = true, Tr_divider_before = false, active = true, single = true, addchain = false },
   { type = 7, ItemLabel = "Absolute Background Grid (Actual Key)", IndentMIDI = -1, divider_before = false, Tr_divider_before = false, active = true, single = true, addchain = false },
   
   { type = 41, ItemLabel = "N2N Topline", IndentMIDI = -1, divider_before = true, Tr_divider_before = true, active = true, single = false, vsti_choice = config.vsti_synth_options[8], vsti_list = config.vsti_synth_options, addchain = true },

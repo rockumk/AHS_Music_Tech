@@ -1,5 +1,5 @@
 -- @description numbers2notes_help
--- @version 1.0.9
+-- @version 1.0.10
 -- @author Rock Kennedy
 -- @noindex
 -- @about
@@ -55,7 +55,10 @@ Writer: Kevin Martin
 BPM: 90
 Key: G
 Swing: 0
-Form: I V C V C C O
+Form: # I V C V C C O
+
+{#}
+-   -
 
 {I}
 1add2               4add2               1add2               5
@@ -83,7 +86,10 @@ Writer:
 BPM: 
 Key: 
 Swing: 
-Form: I V C V C C O
+Form: # I V C V C C O
+
+{#}
+-   -
 
 {I}
 
@@ -216,10 +222,10 @@ Custom Section Marks:
     {Sax}           = Sax              Default
     {Interlude}     = Interlude        Default
     {Half Verse}    = Half Verse       Default
-    {Anything at all}                   Default
+    {Anything at all}                  Default
 
 Both arrangers follow the song structure via GMEM.
-Incoming MIDI cues override song following; Numbers2Notes does not create them.
+Incoming MIDI cues override song following; User must create them.
 ]],
 Chord_out = [[
 

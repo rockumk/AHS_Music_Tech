@@ -1,5 +1,5 @@
 -- @description Numbers2Notes
--- @version 2.0.4-dev.69
+-- @version 2.0.4-dev.70
 -- @author Rock Kennedy
 -- @about
 --   # Numbers2Notes 2.0.3
@@ -16,6 +16,7 @@
 --   numbers2notes_spectrum.lua
 
 -- @changelog
+--   + Contextual factory patches in track builder and help/export wording updates.
 --   + Organize track builder by role, instrument and contextual preset; compact selectors and taller dialog.
 --   + Restore visible count-in hash on Topline region buttons.
 --   + Optional other mixer tracks and compact Topline region buttons.
@@ -1103,6 +1104,35 @@ function Draw_Builder_Synth_Choices(tr, instrument_x, preset_x)
     r.ImGui_SameLine(ctx,instrument_x)
     local changed,selected=Draw_Dropdown("##fxpick",current,instruments,tr,"vsti_choice",220,instrument_name)
     if changed then current=selected;tr.vsti_choice=selected end
+    local family=gmem_export.SynthPatchFamily(current.search)
+    local catalog=family and gmem_export.SynthPatchCatalog(family)
+    if catalog then
+        r.ImGui_SameLine(ctx,preset_x)
+        r.ImGui_SetNextItemWidth(ctx,230)
+        local preview=current.patch_label or "Default"
+        if r.ImGui_BeginCombo(ctx,"##factorypatch",preview) then
+            if r.ImGui_Selectable(ctx,"Default",current.patch_raw==nil) then
+                local choice={};for k,v in pairs(current) do choice[k]=v end
+                choice.patch_raw=nil;choice.patch_label=nil;tr.vsti_choice=choice
+            end
+            for _,bank in ipairs(catalog) do
+                if r.ImGui_BeginMenu(ctx,"Bank "..bank.number) then
+                    for _,patch in ipairs(bank.patches) do
+                        if r.ImGui_Selectable(ctx,patch[2].."##"..patch[1],current.patch_raw==patch[1]) then
+                            local choice={};for k,v in pairs(current) do choice[k]=v end
+                            choice.patch_raw=patch[1];choice.patch_label=patch[2];tr.vsti_choice=choice
+                            tr.patch_pending=true
+                            r.ImGui_CloseCurrentPopup(ctx)
+                        end
+                    end
+                    r.ImGui_EndMenu(ctx)
+                end
+            end
+            r.ImGui_EndCombo(ctx)
+        end
+        if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx,preview) end
+        return
+    end
     local presets={}
     for _,opt in ipairs(tr.vsti_list) do
         if opt.search==current.search and opt.selection_label~="Select Other..." then presets[#presets+1]=opt end
@@ -1303,6 +1333,7 @@ function Draw_Track_Builder_Modal()
                                     active = true,
                                     single = false,
                                     vsti_choice = tr.vsti_choice,
+                                    patch_pending = tr.patch_pending,
                                     vsti_list = tr.vsti_list,
                                     vst_choice = tr.vst_choice,
                                     vst_list = tr.vst_list,
@@ -1348,7 +1379,7 @@ function Draw_Track_Builder_Modal()
                 if tr.active and has_arranger then
                     reaper.ImGui_Dummy(ctx, tr.IndentMIDI >= 0 and 95 or 30, 0)
                     reaper.ImGui_SameLine(ctx)
-                    local changed, enabled = reaper.ImGui_Checkbox(ctx, "Advanced - Include a manual cueing track", tr.manual_cue == true)
+                    local changed, enabled = reaper.ImGui_Checkbox(ctx, "Advanced - Include a cueing track", tr.manual_cue == true)
                     if changed then tr.manual_cue = enabled end
                     if reaper.ImGui_IsItemHovered(ctx) then
                         reaper.ImGui_SetTooltip(ctx, "Adds an empty Your Cues child track for manual MIDI overrides. Song following works without it. Existing cue tracks are preserved.")
@@ -3361,7 +3392,7 @@ Form: I V C V C B C O]]
                 reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_Text(), white_color)
                 reaper.ImGui_Text(
                     ctx,
-                    "Beta Testers you can send me your output and I will try to post your \nfiles online for you. Please be patient it is not an automated process.\n"
+                    "Students, you can send me your output and I will try to post your \nfiles online for you. Please be patient it is not an automated process.\n"
                 )
                 reaper.ImGui_PopStyleColor(ctx)
                 reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_Text(), white_color)
@@ -4234,6 +4265,11 @@ function Compile_Dynamic_Track_Table(recipe)
                 local t_data = dynamic_table[target_idx]
                 local active_choice = tr.vsti_choice or tr.vst_choice or tr.audio_choice
 
+                if tr.type~=31 and tr.vsti_choice and tr.vsti_choice.patch_raw~=nil then
+                    t_data.factory_patch=tr.vsti_choice.patch_raw
+                    t_data.factory_family=gmem_export.SynthPatchFamily(tr.vsti_choice.search)
+                    t_data.patch_recipe=tr
+                end
                 local chosen_drum_preset = tr.preset_choice and tr.preset_choice.preset or nil
                 if tr.type == 31 then
                     t_data.drum_preset = chosen_drum_preset
@@ -4251,6 +4287,7 @@ function Compile_Dynamic_Track_Table(recipe)
                     if fx_info[1] == "REPLACEFX" and active_choice then
                         fx_info[1] = active_choice.search or ""
                         fx_info[4] = active_choice.pluginsources or 0
+                        if tr.type~=31 and tr.vsti_choice then fx_info[3]=active_choice.preset end
                     end
 
                     if fx_info[3] == "REPLACEPRESET" and active_choice then
@@ -4486,6 +4523,22 @@ function Build_Single_Track(tr)
             local ok,why=gmem_export.SyncDrumInstrument(0,track_to_use,arranger_idx)
             if not ok then reaper.ShowConsoleMsg("N2N drum kit: "..tostring(why).."\n") end
         end
+    end
+
+    -- Apply a selected factory patch after the instrument exists. Reused tracks
+    -- are touched only for an explicit pending selection and matching synth.
+    if tr.factory_family and tr.factory_patch~=nil and (is_new or tr.patch_recipe.patch_pending) then
+        local applied=false
+        for fx=0,reaper.TrackFX_GetCount(track_to_use)-1 do
+            if gmem_export.SynthFXFamily(track_to_use,fx)==tr.factory_family then
+                local ok,why=gmem_export.ApplySynthPatch(track_to_use,fx,tr.factory_family,tr.factory_patch,1)
+                applied=ok
+                if not ok then reaper.ShowConsoleMsg("N2N factory patch: "..tostring(why).."\n") end
+                break
+            end
+        end
+        if applied then tr.patch_recipe.patch_pending=false
+        else reaper.ShowConsoleMsg("N2N factory patch not applied to "..tr[1].."; verify instrument and stop playback.\n") end
     end
 
     -- Project-persistent Topline identification, independent of track name.

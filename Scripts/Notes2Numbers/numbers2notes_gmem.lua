@@ -1,5 +1,5 @@
 -- @description numbers2notes_gmem
--- @version 1.9.60
+-- @version 1.9.61
 -- @author Rock Kennedy
 -- @noindex
 -- @about
@@ -1053,6 +1053,29 @@ local synth_patches={
     sound={{0,"Grand Piano"},{1,"House Piano"},{2,"Electric Grand"},{3,"Honky Tonk"},{4,"Electric Piano 1"},{5,"Electric Piano 2"},{6,"Harpsichord"},{7,"Clav"},{8,"Celesta"},{9,"Glockenspiel"},{10,"Music Box"},{11,"Vibraphone"},{12,"Marimba"},{13,"Xylophone"},{14,"Tubular Bells"},{15,"Dulcimer"},{16,"Drawbar Organ"},{17,"Percussive Organ"},{18,"Rock Organ"},{19,"Church Organ"},{20,"Reed Organ"},{21,"Accordion"},{22,"Harmonica"},{23,"Tango Accordion"},{24,"Nylon Guitar"},{25,"Steel Guitar"},{26,"Jazz Guitar"},{27,"Clean Guitar"},{28,"Muted Guitar"},{29,"Overdrive Guitar"},{30,"Distortion Guitar"},{31,"Guitar Harmonics"},{32,"Acoustic Bass"},{33,"Finger Bass"},{34,"Picked Bass"},{35,"Fretless Bass"},{36,"Slap Bass 1"},{37,"Slap Bass 2"},{38,"Synth Bass 1"},{39,"Synth Bass 2"},{40,"Violin"},{41,"Viola"},{42,"Cello"},{43,"Contrabass"},{44,"Tremolo Strings"},{45,"Pizzicato Strings"},{46,"Harp"},{47,"Timpani"},{48,"String Ensemble 1"},{49,"String Ensemble 2"},{50,"Synth Strings 1"},{51,"Synth Strings 2"},{52,"Choir Aahs"},{53,"Voice Oohs"},{54,"Synth Voice"},{55,"Orchestral Hit"},{56,"Trumpet"},{57,"Trombone"},{58,"Tuba"},{59,"Muted Trumpet"},{60,"French Horn"},{61,"Brass Section"},{62,"Synth Brass 1"},{63,"Synth Brass 2"},{64,"Soprano Sax"},{65,"Alto Sax"},{66,"Tenor Sax"},{67,"Baritone Sax"},{68,"Oboe"},{69,"English Horn"},{70,"Bassoon"},{71,"Clarinet"},{72,"Piccolo"},{73,"Flute"},{74,"Recorder"},{75,"Pan Flute"},{76,"Blown Bottle"},{77,"Shakuhachi"},{78,"Whistle"},{79,"Ocarina"},{80,"Square Wave"},{81,"Saw Wave"},{82,"Calliope Lead"},{83,"Chiff Lead"},{84,"Charang"},{85,"Solo Vox"},{86,"Fifths Lead"},{87,"Bass + Lead"},{88,"New Age"},{89,"Warm Pad"},{90,"Polysynth"},{91,"Space Voice"},{92,"Bowed Glass"},{93,"Metalic Pad"},{94,"Halo"},{95,"Sweep Pad"},{96,"Ice Rain"},{97,"Soundtrack"},{98,"Crystal"},{99,"Atmosphere"},{100,"Brightness"},{101,"Goblins"},{102,"Echoes"},{103,"Sci-Fi"},{104,"Sitar"},{105,"Banjo"},{106,"Shamisen"},{107,"Koto (Guzheng)"},{108,"Kalimba"},{109,"Bagpipe"},{110,"Fiddle"},{111,"Shehnai"},{112,"Tinkle Bells"},{113,"Agogo"},{114,"Steel Drums"},{115,"Woodblock"},{116,"Taiko Drum"},{117,"Melodic Tom"},{118,"Synth Drum"},{119,"Reverse Cymbal"},{120,"Guitar Fret Noise"},{121,"Breath Noise"},{122,"Seashore"},{123,"Bird Tweet"},{124,"Telephone Ring"},{125,"Helicopter"},{126,"Applause"},{127,"Gunshot"},{16384,"Drums"}},
     major={{0,"Acoustic Grand Piano"},{1,"Bright Acoustic Piano"},{2,"Electric Grand Piano"},{3,"Honky-tonk Piano"},{4,"Electric Piano 1"},{5,"Electric Piano 2"},{6,"Harpsichord"},{7,"Clavi"},{8,"Celesta"},{9,"Glockenspiel"},{10,"Music Box"},{11,"Vibraphone"},{12,"Marimba"},{13,"Xylophone"},{14,"Tubular Bells"},{15,"Dulcimer"},{16,"Drawbar Organ"},{17,"Percussive Organ"},{18,"Rock Organ"},{19,"Church Organ"},{20,"Reed Organ"},{21,"Accordion"},{22,"Harmonica"},{23,"Tango Accordion"},{24,"Acoustic Guitar (nylon)"},{25,"Acoustic Guitar (steel)"},{26,"Electric Guitar (jazz)"},{27,"Electric Guitar (clean)"},{28,"Electric Guitar (muted)"},{29,"Overdriven Guitar"},{30,"Distortion Guitar"},{31,"Guitar Harmonics"},{32,"Acoustic Bass"},{33,"Electric Bass (finger)"},{34,"Electric Bass (pick)"},{35,"Fretless Bass"},{36,"Slap Bass 1"},{37,"Slap Bass 2"},{38,"Synth Bass 1"},{39,"Synth Bass 2"},{40,"Violin"},{41,"Viola"},{42,"Cello"},{43,"Contrabass"},{44,"Tremolo Strings"},{45,"Pizzicato Strings"},{46,"Orchestral Harp"},{47,"Timpani"},{48,"String Ensemble 1"},{49,"String Ensemble 2"},{50,"Synth Strings 1"},{51,"Synth Strings 2"},{52,"Choir Aahs"},{53,"Voice Oohs"},{54,"Synth Voice"},{55,"Orchestra Hit"},{56,"Trumpet"},{57,"Trombone"},{58,"Tuba"},{59,"Muted Trumpet"},{60,"French Horn"},{61,"Brass Section"},{62,"Synth Brass 1"},{63,"Synth Brass 2"},{64,"Soprano Sax"},{65,"Alto Sax"},{66,"Tenor Sax"},{67,"Baritone Sax"},{68,"Oboe"},{69,"English Horn"},{70,"Bassoon"},{71,"Clarinet"},{72,"Piccolo"},{73,"Flute"},{74,"Recorder"},{75,"Pan Flute"},{76,"Blown Bottle"},{77,"Shakuhachi"},{78,"Whistle"},{79,"Ocarina"},{80,"Lead 1 (square)"},{81,"Lead 2 (sawtooth)"},{82,"Lead 3 (calliope)"},{83,"Lead 4 (chiff)"},{84,"Lead 5 (charang)"},{85,"Lead 6 (voice)"},{86,"Lead 7 (fifths)"},{87,"Lead 8 (bass + lead)"},{88,"Pad 1 (new age)"},{89,"Pad 2 (warm)"},{90,"Pad 3 (polysynth)"},{91,"Pad 4 (choir)"},{92,"Pad 5 (bowed)"},{93,"Pad 6 (metallic)"},{94,"Pad 7 (halo)"},{95,"Pad 8 (sweep)"},{96,"FX 1 (rain)"},{97,"FX 2 (soundtrack)"},{98,"FX 3 (crystal)"},{99,"FX 4 (atmosphere)"},{100,"FX 5 (brightness)"},{101,"FX 6 (goblins)"},{102,"FX 7 (echoes)"},{103,"FX 8 (sci-fi)"},{104,"Sitar"},{105,"Banjo"},{106,"Shamisen"},{107,"Koto"},{108,"Kalimba"},{109,"Bag pipe"},{110,"Fiddle"},{111,"Shanai"},{112,"Tinkle Bell"},{113,"Agogo"},{114,"Steel Drums"},{115,"Woodblock"},{116,"Taiko Drum"},{117,"Melodic Tom"},{118,"Synth Drum"},{119,"Reverse Cymbal"},{120,"Guitar Fret Noise"},{121,"Breath Noise"},{122,"Seashore"},{123,"Bird Tweet"},{124,"Telephone Ring"},{125,"Helicopter"},{126,"Applause"},{127,"Gunshot"},{128,"Drum Kit"}},
 }
+function export.SynthPatchFamily(name)
+    name=(name or ""):lower()
+    if name:find("scoring synth",1,true) then return "scoring" end
+    if name:find("sound blasted",1,true) then return "sound" end
+    if name:find("major general midi",1,true) then return "major" end
+end
+-- Build bank indexes once, lazily; no disk scanning or per-frame catalog copies.
+local synth_banks={}
+function export.SynthPatchCatalog(family)
+    if not synth_patches[family] then return end
+    if not synth_banks[family] then
+        local banks,by_number={},{}
+        for _,patch in ipairs(synth_patches[family]) do
+            local n=family=="major" and 0 or math.floor(patch[1]/128)
+            if not by_number[n] then
+                local bank={number=n,patches={}};by_number[n]=bank;banks[#banks+1]=bank
+            end
+            local list=by_number[n].patches;list[#list+1]=patch
+        end
+        synth_banks[family]=banks
+    end
+    return synth_banks[family]
+end
 local function synth_family(track,fx)
     if not fx or fx<0 then return nil end
     local r=reaper
@@ -1071,6 +1094,20 @@ local function synth_channel_param(track,fx,family,ch)
         local ok,n=r.TrackFX_GetParamName(track,fx,i,"")
         if ok and n:lower()==wanted:lower() then return i end
     end
+end
+export.SynthFXFamily=synth_family
+function export.ApplySynthPatch(track,fx,family,raw,ch)
+    local r=reaper
+    if r.GetPlayState()~=0 then return false,"Stop playback first" end
+    if synth_family(track,fx)~=family then return false,"Instrument mismatch" end
+    local p=synth_channel_param(track,fx,family,ch or 1)
+    if p==nil then return false,"Patch selector not found" end
+    local value,lo,hi=r.TrackFX_GetParam(track,fx,p)
+    if not lo or not hi or raw<lo or raw>hi then return false,"Patch outside parameter range" end
+    if math.abs(value-raw)<.5 then return true end
+    if not r.TrackFX_SetParam(track,fx,p,raw) then return false,"Instrument rejected patch" end
+    r.MarkProjectDirty(0)
+    return true
 end
 local function draw_synth_patch_menu(ctx,track,fx,family)
     local r=reaper
