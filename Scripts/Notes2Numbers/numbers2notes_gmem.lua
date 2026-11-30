@@ -1,5 +1,5 @@
 -- @description numbers2notes_gmem
--- @version 1.9.61
+-- @version 1.9.62
 -- @author Rock Kennedy
 -- @noindex
 -- @about
@@ -916,12 +916,19 @@ local function topline_regions()
         if is_region and ending>pos then
             local rr,gg,bb=.45,.52,.62
             if native and native~=0 then local a,b,c=r.ColorFromNative(native); rr,gg,bb=a/255,b/255,c/255 end
-            list[#list+1]={pos=pos,id=id,name=name~="" and name or "Region "..id,r=rr,g=gg,b=bb}
+            list[#list+1]={pos=pos,ending=ending,id=id,name=name~="" and name or "Region "..id,r=rr,g=gg,b=bb}
         end
         i=i+1
     end
     table.sort(list,function(a,b) return a.pos==b.pos and a.id<b.id or a.pos<b.pos end)
     return list
+end
+local function playback_glow(ctx,x,y,w,h)
+    local r=reaper
+    local dl=r.ImGui_GetWindowDrawList(ctx)
+    r.ImGui_DrawList_AddRect(dl,x+1,y+1,x+w-1,y+h-1,0xFFFF4055,2,0,4)
+    r.ImGui_DrawList_AddRect(dl,x+1,y+1,x+w-1,y+h-1,0xFFFF40AA,2,0,2)
+    r.ImGui_DrawList_AddRect(dl,x+1,y+1,x+w-1,y+h-1,0xFFFFA0FF,2,0,1)
 end
 local function topline_grid(ctx,t,regions,width,scale,gap)
     local r=reaper
@@ -934,6 +941,7 @@ local function topline_grid(ctx,t,regions,width,scale,gap)
         r.ImGui_TextDisabled(ctx,"No song regions. Render the song form first.")
         return
     end
+    local play_pos=(r.GetPlayState()&5)~=0 and r.GetPlayPosition() or nil
     for i,sec in ipairs(regions) do
         local normalized=sec.name:lower():gsub("[%s%-_]","")
         local countin=normalized=="countin" or normalized=="countoff" or normalized=="#"
@@ -954,7 +962,9 @@ local function topline_grid(ctx,t,regions,width,scale,gap)
         -- A visible # followed by ## becomes ### in ImGui, hiding the label.
         -- Scope the ID separately and pass the visible label unchanged.
         r.ImGui_PushID(ctx,sec.id)
+        local bx,by=r.ImGui_GetCursorScreenPos(ctx)
         if r.ImGui_Button(ctx,label,bw,h) then launch_topline(t,sec.id) end
+        if play_pos and play_pos>=sec.pos and play_pos<sec.ending then playback_glow(ctx,bx,by,bw,h) end
         r.ImGui_PopID(ctx)
         r.ImGui_PopStyleColor(ctx,4)
         if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx,sec.name.."\nOpen this region in N2N Topline") end
@@ -1001,6 +1011,15 @@ local function pattern_grid(ctx,t,width,scale,gap)
     if known then for i=0,3 do bits[i]=math.floor(r.gmem_read(INV_BASE+(t.id-1)*4+i)) end end
     local mx,my=r.ImGui_GetMousePos(ctx)
     local hovered
+    local active_tab
+    if (r.GetPlayState()&5)~=0 and r.gmem_read(FORM_BASE)==0x4E324631 and r.gmem_read(FORM_BASE+1)%2==0 then
+        local q=r.TimeMap2_timeToQN(0,r.GetPlayPosition())
+        local n=math.min(FORM_MAX,math.max(0,math.floor(r.gmem_read(FORM_BASE+2))))
+        for i=0,n-1 do
+            local p=FORM_BASE+1024+i*3
+            if q>=r.gmem_read(p) and q<r.gmem_read(p+1) then active_tab=r.gmem_read(p+2);break end
+        end
+    end
     for row,gs in ipairs(groups) do
         for gi,g in ipairs(gs) do
             local gx=x+(gi<=5 and (gi-1)*(groupw+gap) or 5*(groupw+gap)+(gi-6)*(lastw+gap))
@@ -1023,6 +1042,7 @@ local function pattern_grid(ctx,t,width,scale,gap)
                         r.ImGui_DrawList_AddText(dl,bx+(bw-tw)/2,by+math.floor((h-th)/2+.5)+1,lum>.57 and 0x101010FF or 0xFFFFFFFF,g[3])
                     end
                 end
+                if active_tab==g[1]+v then playback_glow(ctx,bx,by,bw,h) end
                 if mx>=bx and mx<bx+bw and my>=by and my<by+h then
                     hovered={tab=g[1]+v,label=names[row][gi]..(g[2]==4 and " "..string.char(65+v) or ""),populated=populated}
                 end
