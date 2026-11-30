@@ -1,5 +1,5 @@
 -- @description Numbers2Notes
--- @version 2.0.4-dev.73
+-- @version 2.0.4-dev.74
 -- @author Rock Kennedy
 -- @about
 --   # Numbers2Notes 2.0.3
@@ -5286,7 +5286,6 @@ function orgainize_input_into_bars(oiib_error_log) -- PLACE ALL THE USER INPUT I
                 oiib_measurecount = oiib_measurecount + 1
                 oiib_measure_ticks = 0
                 measuremultiplelist[oiib_measurecount] = oiib_measure_ticks
-                table.insert(chord_table, oiib_measurecount, {0, 1, 0, section_name})
                 table.insert(chord_table, oiib_measurecount, {0, 1, 0, section_name})
                 j = section_close_end + 1
                 goto testchar
