@@ -1,5 +1,5 @@
 -- @description N2N Topline
--- @version 5.4-dev.13
+-- @version 5.4-dev.14
 -- @author Rock Kennedy and Gemini 4 Hydrogen (which did an absolutely fabulous job of transforming the vision into solid Lua code)
 -- @about
 --   Numbers2Notes Topline Melody Editor (1200x640 minimum):
