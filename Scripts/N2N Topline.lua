@@ -1,5 +1,5 @@
 -- @description N2N Topline
--- @version 5.4-dev.14
+-- @version 5.4-dev.15
 -- @author Rock Kennedy and Gemini 4 Hydrogen (which did an absolutely fabulous job of transforming the vision into solid Lua code)
 -- @about
 --   Numbers2Notes Topline Melody Editor (1200x640 minimum):
@@ -142,6 +142,8 @@ local state = {
   view_mode="diatonic", tonic_pc=0, mode_idx=1, sync_key_from_gmem=true,
   gmem_tonic_pc=0, gmem_modal_center=0, gmem_has_key=false,
   in_scale_h=34, harmony_border_style="dotted",
+  harm_h_frac=0.84, harm_pad_l=2, harm_pad_r=2, harm_round=0,
+  note_h_frac=0.68, note_pad_l=0, note_pad_r=0, note_round_frac=0.50,
 
   notes={}, next_note_id=1, clipboard={}, undo_stack={}, redo_stack={},
   harmony_source="gmem", gmem_guides={}, gmem_song_end_qn=0, clip_guides={},
@@ -202,6 +204,10 @@ local function save_global_prefs()
   s("harmony_border_style", state.harmony_border_style); s("grid_idx", state.grid_idx)
   s("triplet", state.triplet and "1" or "0"); s("snap", state.snap and "1" or "0")
   s("mpe_release_tail_ms", state.mpe_release_tail_ms); s("in_scale_h", state.in_scale_h)
+  s("harm_h_frac", state.harm_h_frac); s("harm_pad_l", state.harm_pad_l)
+  s("harm_pad_r", state.harm_pad_r);   s("harm_round", state.harm_round)
+  s("note_h_frac", state.note_h_frac); s("note_pad_l", state.note_pad_l)
+  s("note_pad_r", state.note_pad_r);   s("note_round_frac", state.note_round_frac)
   s("view_mode", state.view_mode); s("mpe_enabled", state.mpe_enabled and "1" or "0"); s("mpe_bend_range", state.mpe_bend_range)
   s("win_x", state.win_x); s("win_y", state.win_y); s("win_w", state.win_w); s("win_h", state.win_h)
   s("win_pos_v3", state.has_saved_win_pos and "1" or "0")
@@ -224,6 +230,15 @@ local function load_global_prefs()
   if g("triplet")=="1" then state.triplet=true end; if g("snap")=="0" then state.snap=false end
   local rt=tonumber(g("mpe_release_tail_ms")); if rt and rt>=50 and rt<=5000 then state.mpe_release_tail_ms=math.floor(rt) end
   local ih=tonumber(g("in_scale_h")); if ih and ih>=16 and ih<=64 then state.in_scale_h=math.floor(ih) end
+  local function rn(k, lo, hi, d) local v=tonumber(g(k)); return v and clamp(v, lo, hi) or d end
+  state.harm_h_frac = rn("harm_h_frac", 0.25, 1.0, 0.84)
+  state.harm_pad_l  = rn("harm_pad_l",  -4,   12,  2)
+  state.harm_pad_r  = rn("harm_pad_r",  -4,   12,  2)
+  state.harm_round  = rn("harm_round",  0,    12,  0)
+  state.note_h_frac = rn("note_h_frac", 0.25, 1.0, 0.68)
+  state.note_pad_l  = rn("note_pad_l",  -4,   12,  0)
+  state.note_pad_r  = rn("note_pad_r",  -4,   12,  0)
+  state.note_round_frac = rn("note_round_frac", 0.0, 0.50, 0.50)
   if g("view_mode")=="diatonic" or g("view_mode")=="chromatic" then state.view_mode=g("view_mode") end
   if g("mpe_enabled")=="0" then state.mpe_enabled=false elseif g("mpe_enabled")=="1" then state.mpe_enabled=true end
   local mbr=tonumber(g("mpe_bend_range")); if mbr and (mbr==2 or mbr==12 or mbr==24 or mbr==48) then state.mpe_bend_range=mbr end
@@ -327,8 +342,8 @@ local function get_grid_right_x(canvas_w) return canvas_w - state.vscroll_w - 2 
 local function get_rel_step(pitch) return (pitch - state.tonic_pc) % 12 end
 local function is_pitch_diatonic(pitch) return CONFIG.step_definitions[get_rel_step(pitch)].diatonic end
 local function get_effective_lane_h() return math.max(12, math.floor(state.in_scale_h * state.v_scale + 0.5)) end
-local function get_harmony_visual_h() return math.max(8, math.floor(get_effective_lane_h() * 0.72 + 0.5)) end
-local function get_note_visual_h() return math.max(6, math.floor(get_effective_lane_h() * 0.52 + 0.5)) end
+local function get_harmony_visual_h() return math.max(6, math.floor(get_effective_lane_h() * clamp(state.harm_h_frac or 0.84, 0.25, 1.0) + 0.5)) end
+local function get_note_visual_h() return math.max(6, math.floor(get_effective_lane_h() * clamp(state.note_h_frac or 0.68, 0.25, 1.0) + 0.5)) end
 
 local function rebuild_row_layout()
   local y = 0
@@ -340,8 +355,20 @@ local function rebuild_row_layout()
 end
 
 local function get_grid_qn() local b = CONFIG.grid_options[state.grid_idx].qn; return state.triplet and (b * 2 / 3) or b end
-local function snap_qn(qn) if not state.snap then return math.max(0, qn) end; local g = get_grid_qn(); return math.max(0, math.floor(qn/g + 0.5)*g) end
-local function snap_floor_qn(qn) local g = get_grid_qn(); return math.max(0, math.floor(qn/g + 1e-6)*g) end
+local function snap_qn(qn, step_override)
+  if not state.snap then return math.max(0, qn) end
+  local g = step_override or get_grid_qn()
+  return math.max(0, math.floor(qn/g + 0.5)*g)
+end
+local function snap_floor_qn(qn, step_override)
+  local g = step_override or get_grid_qn()
+  return math.max(0, math.floor(qn/g + 1e-6)*g)
+end
+
+local function is_z_zoom_held()
+  if (gfx.mouse_cap & 4) == 4 then return false end
+  return gfx.getchar(122) > 0 or gfx.getchar(90) > 0
+end
 
 local function get_key_left_right_labels(pitch)
   local nns = CONFIG.step_definitions[get_rel_step(pitch)].nns
@@ -1079,17 +1106,18 @@ local function read_gmem_harmony(force_report)
   local count = math.floor(raw_cnt); if count < 0 or count > 32768 then return false end
   if is_finite(rel_tonic) and rel_tonic >= 0 and rel_tonic <= 11 then state.gmem_tonic_pc = math.floor(rel_tonic); state.gmem_has_key = true end
   if is_finite(modal_center) and modal_center >= 0 and modal_center <= 11 then state.gmem_modal_center = math.floor(modal_center) end
-  local f_p, f_s = (count > 0) and reaper.gmem_read(GMEM_CHORD_BASE+10) or -1, (count > 0) and reaper.gmem_read(GMEM_CHORD_BASE+11) or -1
+  local f_p, f_s, f_v = (count > 0) and reaper.gmem_read(GMEM_CHORD_BASE+10) or -1, (count > 0) and reaper.gmem_read(GMEM_CHORD_BASE+11) or -1, (count > 0) and reaper.gmem_read(GMEM_CHORD_BASE+13) or -1
   local l_idx = GMEM_CHORD_BASE + 10 + math.max(0, count-1)*4
-  local sig = string.format("%d:%d:%d:%.2f:%.2f:%.2f:%.2f:%.2f:%d", count, state.gmem_tonic_pc, state.gmem_modal_center, rev_word or 0, f_p, f_s, (count>0) and reaper.gmem_read(l_idx) or -1, (count>0) and reaper.gmem_read(l_idx+2) or -1, math.floor(scale_cnt or 0))
+  local sig = string.format("%d:%d:%d:%.2f:%.2f:%.2f:%.2f:%.2f:%.2f:%d", count, state.gmem_tonic_pc, state.gmem_modal_center, rev_word or 0, f_p, f_s, f_v, (count>0) and reaper.gmem_read(l_idx) or -1, (count>0) and reaper.gmem_read(l_idx+2) or -1, math.floor(scale_cnt or 0))
   if not force_report and sig == state.gmem_sig then return false end; state.gmem_sig = sig
 
   local guides, max_end_qn, idx = {}, 0, GMEM_CHORD_BASE + 10
   for i = 0, count - 1 do
-    local pitch, raw_s, raw_e = reaper.gmem_read(idx), reaper.gmem_read(idx+1), reaper.gmem_read(idx+2); idx = idx + 4
+    local pitch, raw_s, raw_e, raw_v = reaper.gmem_read(idx), reaper.gmem_read(idx+1), reaper.gmem_read(idx+2), reaper.gmem_read(idx+3); idx = idx + 4
     if is_finite(pitch) and is_finite(raw_s) and is_finite(raw_e) then
       local p = math.floor(pitch + 0.5)
-      if p >= 0 and p <= 127 and raw_e > raw_s then local sq = round_guide_start_to_32nd(raw_s); local eq = math.max(sq + 0.125, raw_e); if eq > max_end_qn then max_end_qn = eq end; table.insert(guides, {pitch=p,pc=p%12,start_qn=sq,end_qn=eq}) end
+      local vel = (is_finite(raw_v) and raw_v >= 1 and raw_v <= 127) and math.floor(raw_v + 0.5) or nil
+      if p >= 0 and p <= 127 and raw_e > raw_s then local sq = round_guide_start_to_32nd(raw_s); local eq = math.max(sq + 0.125, raw_e); if eq > max_end_qn then max_end_qn = eq end; table.insert(guides, {pitch=p,pc=p%12,vel=vel,start_qn=sq,end_qn=eq}) end
     end
   end
   if is_finite(scale_cnt) and scale_cnt > 0 and scale_cnt <= 8192 then local ls = reaper.gmem_read(GMEM_SCALE_BASE+2+(math.floor(scale_cnt)-1)*2); if is_finite(ls) and ls > max_end_qn then max_end_qn = ls end end
@@ -1104,8 +1132,8 @@ local function pull_clip_as_harmony_guides()
   if not tk or not reaper.TakeIsMIDI(tk) then state.status_msg = "No MIDI clip selected" return false end
   local guides, _, nc = {}, reaper.MIDI_CountEvts(tk)
   for i = 0, nc - 1 do
-    local ok, _, muted, sp, ep, _, pitch = reaper.MIDI_GetNote(tk, i)
-    if ok and not muted then local rs, re = reaper.MIDI_GetProjQNFromPPQPos(tk, sp), reaper.MIDI_GetProjQNFromPPQPos(tk, ep); if re > rs then local sq = round_guide_start_to_32nd(rs); table.insert(guides, {pitch=pitch,pc=pitch%12,start_qn=sq,end_qn=math.max(sq+0.125, re)}) end end
+    local ok, _, muted, sp, ep, _, pitch, vel = reaper.MIDI_GetNote(tk, i)
+    if ok and not muted then local rs, re = reaper.MIDI_GetProjQNFromPPQPos(tk, sp), reaper.MIDI_GetProjQNFromPPQPos(tk, ep); if re > rs then local sq = round_guide_start_to_32nd(rs); table.insert(guides, {pitch=pitch,pc=pitch%12,vel=vel,start_qn=sq,end_qn=math.max(sq+0.125, re)}) end end
   end
   state.clip_guides, state.harmony_source = guides, "clip_pulled"; save_project_state(); state.status_msg = string.format("Pulled %d Mid-Layer harmony guides", #guides); return true
 end
@@ -1296,6 +1324,14 @@ end
 local function draw_dashed_line(x1, y1, x2, y2, dash, gap)
   local dx, dy = x2-x1, y2-y1; local len = math.sqrt(dx*dx+dy*dy); if len < 1 then return end; local ux, uy, pos = dx/len, dy/len, 0
   while pos < len do local pe = math.min(pos+dash, len); gfx.line(x1+ux*pos, y1+uy*pos, x1+ux*pe, y1+uy*pe, 1); pos = pos+dash+gap end
+end
+
+local function draw_dashed_rect(x, y, w, h, dash, gap)
+  dash = dash or 4; gap = gap or 3
+  local x2, y2 = x + w - 1, y + h - 1
+  if x2 <= x or y2 <= y then return end
+  draw_dashed_line(x, y, x2, y, dash, gap); draw_dashed_line(x, y2, x2, y2, dash, gap)
+  draw_dashed_line(x, y, x, y2, dash, gap); draw_dashed_line(x2, y, x2, y2, dash, gap)
 end
 
 local function draw_dashed_roundrect(x, y, w, h, r, dash, gap)
@@ -1623,29 +1659,115 @@ end
 
 local function draw_harmony_span_block(cx, hy, cw, h_vis, cols, top_area, grid_bottom_y)
   local cy1, cy2 = math.max(top_area, hy), math.min(grid_bottom_y - 1, hy + h_vis); if cy2 <= cy1 + 2 then return end
-  set_col(cols.harmony, 0.88); draw_filled_roundrect(cx, cy1, cw, cy2 - cy1, 5); set_col(cols.harmony_dash, 0.95)
-  if state.harmony_border_style == "solid" then gfx.roundrect(math.floor(cx+0.5), math.floor(cy1+0.5), math.floor(cw+0.5), math.floor((cy2-cy1)+0.5), 5, 1) else draw_dashed_roundrect(cx, cy1, cw, cy2 - cy1, 5, 4, 3) end
+  local rx, ry = math.floor(cx + 0.5), math.floor(cy1 + 0.5)
+  local rw, rh = math.max(1, math.floor(cw + 0.5)), math.max(1, math.floor((cy2 - cy1) + 0.5))
+  local hr = math.floor(clamp(state.harm_round or 0, 0, 16) + 0.5)
+  if hr <= 1 then
+    set_col(cols.harmony, 0.88); gfx.rect(rx, ry, rw, rh, 1)
+    set_col(cols.harmony_dash, 0.95)
+    if state.harmony_border_style == "solid" then gfx.rect(rx, ry, rw, rh, 0) else draw_dashed_rect(rx, ry, rw, rh, 4, 3) end
+  else
+    set_col(cols.harmony, 0.88); draw_filled_roundrect(rx, ry, rw, rh, hr)
+    set_col(cols.harmony_dash, 0.95)
+    if state.harmony_border_style == "solid" then gfx.roundrect(rx, ry, rw, rh, hr, 1) else draw_dashed_roundrect(rx, ry, rw, rh, hr, 4, 3) end
+  end
 end
 
-local function draw_3_layer_grid_and_notes(canvas_w, grid_bottom_y)
-  local top_area, left_x, right_x = get_top_area_y(), state.keyboard_w, get_grid_right_x(canvas_w)
-  local grid_qn, view_start_qn, view_end_qn = get_grid_qn(), math.max(0, screen_x_to_qn(left_x)), screen_x_to_qn(right_x)
+local function compute_bass_segments(guide_list, view_start_qn, view_end_qn)
+  local segs = {}
+  if not guide_list or #guide_list == 0 then return segs end
+  local has_vel90 = false
+  for _, g in ipairs(guide_list) do
+    if g.vel == 90 then
+      has_vel90 = true
+      if g.end_qn > view_start_qn and g.start_qn < view_end_qn then
+        table.insert(segs, { start_qn=g.start_qn, end_qn=g.end_qn, pitch=g.pitch })
+      end
+    end
+  end
+  if has_vel90 then return segs end
+
+  -- Fallback when a guide source does not carry velocity 90 bass encoding
+  local vis, pts, seen = {}, {}, {}
+  for _, g in ipairs(guide_list) do
+    if g.end_qn > view_start_qn and g.start_qn < view_end_qn then
+      table.insert(vis, g)
+      local k1, k2 = math.floor(g.start_qn * 10000 + 0.5), math.floor(g.end_qn * 10000 + 0.5)
+      if not seen[k1] then seen[k1] = true; table.insert(pts, g.start_qn) end
+      if not seen[k2] then seen[k2] = true; table.insert(pts, g.end_qn) end
+    end
+  end
+  if #pts < 2 then return segs end
+  table.sort(pts)
+  for i = 1, #pts - 1 do
+    local a, b = pts[i], pts[i + 1]
+    if b - a > 1e-4 then
+      local mid, low_p = (a + b) * 0.5, nil
+      for _, g in ipairs(vis) do
+        if g.start_qn <= mid and g.end_qn >= mid then
+          if not low_p or g.pitch < low_p then low_p = g.pitch end
+        end
+      end
+      if low_p then table.insert(segs, { start_qn=a, end_qn=b, pitch=low_p }) end
+    end
+  end
+  return segs
+end
+
+local function draw_grid_contents(opts)
+  local top_area, bot_y = opts.top_y, opts.bot_y
+  local left_x, right_x = opts.left_x, opts.right_x
+  local qn_to_x, x_to_qn = opts.qn_to_x, opts.x_to_qn
+  local pitch_y, pitch_cy, pitch_fy = opts.pitch_y, opts.pitch_cy, opts.pitch_fy
+
+  local grid_qn = get_grid_qn()
+  local view_start_qn, view_end_qn = math.max(0, x_to_qn(left_x)), x_to_qn(right_x)
   local min_qn, max_qn = math.max(0, snap_floor_qn(view_start_qn)), view_end_qn + grid_qn
 
-  for p = 127, 0, -1 do local rh = state.row_h[p]; if rh > 0 then local sy = pitch_to_screen_y(p); local cy1, cy2 = math.max(top_area, sy + 1), math.min(grid_bottom_y - 1, sy + rh - 1); if cy2 > cy1 then set_col(get_step_colors(get_rel_step(p)).bg); draw_filled_roundrect(left_x + 2, cy1, right_x - left_x - 4, cy2 - cy1, 5) end end end
-  if state.selected_phrase then local psx, pex = math.max(left_x, qn_to_screen_x(state.selected_phrase.start_qn)), math.min(right_x, qn_to_screen_x(state.selected_phrase.end_qn)); if pex > psx then set_col({1.0,0.85,0.25}, 0.06); gfx.rect(psx, top_area, pex - psx, grid_bottom_y - top_area, 1) end end
-  for _, sec in ipairs(state.sections) do if not sec.deleted then local rx = qn_to_screen_x(sec.start_qn); if rx >= left_x and rx <= right_x then set_col(sec.rgb, 0.36); gfx.line(rx, top_area, rx, grid_bottom_y) end end end
+  for p = 127, 0, -1 do
+    local rh = state.row_h[p]
+    if rh > 0 then
+      local sy = pitch_y(p); local cy1, cy2 = math.max(top_area, sy + 1), math.min(bot_y - 1, sy + rh - 1)
+      if cy2 > cy1 then set_col(get_step_colors(get_rel_step(p)).bg); draw_filled_roundrect(left_x + 2, cy1, right_x - left_x - 4, cy2 - cy1, 5) end
+    end
+  end
+  if state.selected_phrase then
+    local psx, pex = math.max(left_x, qn_to_x(state.selected_phrase.start_qn)), math.min(right_x, qn_to_x(state.selected_phrase.end_qn))
+    if pex > psx then set_col({1.0,0.85,0.25}, 0.06); gfx.rect(psx, top_area, pex - psx, bot_y - top_area, 1) end
+  end
+  for _, sec in ipairs(state.sections) do
+    if not sec.deleted then local rx = qn_to_x(sec.start_qn); if rx >= left_x and rx <= right_x then set_col(sec.rgb, 0.36); gfx.line(rx, top_area, rx, bot_y) end end
+  end
+
   local g_start, g_end = math.floor(min_qn / grid_qn), math.ceil(max_qn / grid_qn)
-  for gi = g_start, g_end do local qn = gi * grid_qn; local sx = qn_to_screen_x(qn); if sx >= left_x and sx <= right_x then set_col(CONFIG.dark_mode and {1,1,1} or {0.42,0.44,0.48}, (math.abs(qn%4)<1e-4) and 0.26 or ((math.abs(qn%1)<1e-4) and 0.14 or 0.06)); gfx.line(sx, top_area, sx, grid_bottom_y) end end
+  local grid_line_col = CONFIG.dark_mode and {1,1,1} or {0.42,0.44,0.48}
+  for gi = g_start, g_end do
+    local qn = gi * grid_qn; local sx = qn_to_x(qn)
+    if sx >= left_x and sx <= right_x then
+      set_col(grid_line_col, (math.abs(qn%4)<1e-4) and 0.28 or ((math.abs(qn%1)<1e-4) and 0.16 or 0.08))
+      gfx.line(sx, top_area, sx, bot_y)
+    end
+    if opts.draw_subdiv then
+      for qsub = 1, 3 do
+        local sub_x = qn_to_x(qn + grid_qn * (qsub * 0.25))
+        if sub_x >= left_x and sub_x <= right_x then
+          set_col(grid_line_col, (qsub == 2) and 0.24 or 0.16)
+          draw_dashed_line(sub_x, top_area, sub_x, bot_y, 2, 3)
+        end
+      end
+    end
+  end
+
   if state.view_mode == "diatonic" and state.hover_alt_seam then
-    local sp = state.hover_alt_seam; local sy = pitch_to_screen_y(sp)
-    if sy >= top_area and sy <= grid_bottom_y then
+    local sp = state.hover_alt_seam; local sy = pitch_y(sp)
+    if sy >= top_area and sy <= bot_y then
       local cols = get_step_colors(get_rel_step(sp)); set_col(cols.active, 0.85); draw_dashed_line(left_x+4, sy, right_x-4, sy, 6, 4)
       gfx.setfont(1, "Segoe UI", 13); draw_filled_roundrect(left_x+6, sy-11, 114, 22, 4); set_col(contrast_text_col(cols.active)); local ll, rl = get_key_left_right_labels(sp); draw_text_centered("Alt: " .. rl .. " " .. ll, left_x+6, sy-11, 114, 22)
     end
   end
 
   local h_vis = get_harmony_visual_h()
+  local hpl, hpr = state.harm_pad_l or 2, state.harm_pad_r or 2
   local guide_list = (state.harmony_source == "gmem") and state.gmem_guides or ((state.harmony_source == "clip_pulled") and state.clip_guides or nil)
   local vis_guides, vis_manual = {}, {}
   if guide_list then for _, g in ipairs(guide_list) do if g.end_qn > view_start_qn and g.start_qn < view_end_qn then table.insert(vis_guides, g) end end end
@@ -1654,17 +1776,18 @@ local function draw_3_layer_grid_and_notes(canvas_w, grid_bottom_y)
     for p = 127, 0, -1 do
       local rh = state.row_h[p]
       if (zero_h and rh == 0) or (not zero_h and rh > 0) then
-        local hy = pitch_center_screen_y(p) - h_vis * 0.5
-        if hy + h_vis > top_area and hy < grid_bottom_y then
+        local hy = pitch_cy(p) - h_vis * 0.5
+        if hy + h_vis > top_area and hy < bot_y then
           local pc, cols = p % 12, get_step_colors(get_rel_step(p))
           if guide_list then
-            for _, g in ipairs(vis_guides) do if g.pc == pc then local cx = math.max(left_x+2, qn_to_screen_x(g.start_qn)+2); local cw = math.min(right_x-2, qn_to_screen_x(g.end_qn)-2) - cx; if cw > 3 then draw_harmony_span_block(cx, hy, cw, h_vis, cols, top_area, grid_bottom_y) end end end
+            for _, g in ipairs(vis_guides) do if g.pc == pc then local cx = math.max(left_x+2, qn_to_x(g.start_qn)+hpl); local cw = math.min(right_x-2, qn_to_x(g.end_qn)-hpr) - cx; if cw > 3 then draw_harmony_span_block(cx, hy, cw, h_vis, cols, top_area, bot_y) end end end
           elseif state.harmony_source == "diatonic" or state.harmony_source == "triad_1" then
             local rel = get_rel_step(p); if (state.harmony_source == "diatonic" and is_pitch_diatonic(p)) or (state.harmony_source == "triad_1" and (rel==0 or rel==4 or rel==7)) then
-              for gi = g_start, g_end - 1 do local sx = qn_to_screen_x(gi * grid_qn) + 3; local cx = math.max(left_x+2, sx); local cw = math.min(right_x-2, sx + grid_qn*state.px_per_qn - 6) - cx; if cw > 4 then draw_harmony_span_block(cx, hy, cw, h_vis, cols, top_area, grid_bottom_y) end end
+              local pxqn = opts.px_per_qn or state.px_per_qn
+              for gi = g_start, g_end - 1 do local sx = qn_to_x(gi * grid_qn) + hpl; local cx = math.max(left_x+2, sx); local cw = math.min(right_x-2, sx + grid_qn*pxqn - (hpl + hpr)) - cx; if cw > 4 then draw_harmony_span_block(cx, hy, cw, h_vis, cols, top_area, bot_y) end end
             end
           end
-          for _, mh in ipairs(vis_manual) do if mh.pc == pc then local cx = math.max(left_x+2, qn_to_screen_x(mh.start_qn)+2); local cw = math.min(right_x-2, qn_to_screen_x(mh.end_qn)-2) - cx; if cw > 3 then draw_harmony_span_block(cx, hy, cw, h_vis, cols, top_area, grid_bottom_y) end end end
+          for _, mh in ipairs(vis_manual) do if mh.pc == pc then local cx = math.max(left_x+2, qn_to_x(mh.start_qn)+hpl); local cw = math.min(right_x-2, qn_to_x(mh.end_qn)-hpr) - cx; if cw > 3 then draw_harmony_span_block(cx, hy, cw, h_vis, cols, top_area, bot_y) end end end
         end
       end
     end
@@ -1672,68 +1795,109 @@ local function draw_3_layer_grid_and_notes(canvas_w, grid_bottom_y)
   draw_h_pass(false); draw_h_pass(true)
 
   local n_vis, now_t = get_note_visual_h(), reaper.time_precise()
+  local npl, npr = state.note_pad_l or 0, state.note_pad_r or 0
+  local n_round_frac = clamp(state.note_round_frac or 0.5, 0.0, 0.5)
   local glow_active_uid = (state.section_glow_held or now_t < state.section_glow_until) and state.section_glow_uid or nil
   local outline_default, outline_sel = CONFIG.dark_mode and {0.96,0.96,0.98} or {0.99,0.98,0.97}, {1.0, 0.82, 0.22}
 
   for _, n in ipairs(state.notes) do
-    local cy = pitch_center_screen_y(n.pitch); local ny1, ny2 = math.max(top_area, cy - n_vis * 0.5), math.min(grid_bottom_y - 1, cy + n_vis * 0.5)
-    if ny2 > ny1 + 2 then
-      local sx, ex = qn_to_screen_x(n.start_qn), qn_to_screen_x(n.end_qn); local nw = math.max(6, ex - sx)
+    local cy = pitch_cy(n.pitch); local ny1, ny2 = math.max(top_area, cy - n_vis * 0.5), math.min(bot_y - 1, cy + n_vis * 0.5)
+    local nh = ny2 - ny1
+    if nh > 2 then
+      local sx, ex = qn_to_x(n.start_qn) + npl, qn_to_x(n.end_qn) - npr
+      local nw = math.max(4, ex - sx)
       if sx + nw >= left_x and sx <= right_x then
         local cx, cw = math.max(left_x, sx), math.min(right_x, sx + nw) - math.max(left_x, sx)
         if cw >= 2 then
           local cols, is_st = get_step_colors(get_rel_step(n.pitch)), (get_incoming_note(n.id) ~= nil)
+          local note_r = math.floor(nh * n_round_frac + 0.5)
           if glow_active_uid and n.section_uid == glow_active_uid then
             local sec = get_section_by_uid(glow_active_uid); local ga = state.section_glow_held and 0.65 or clamp((state.section_glow_until - now_t) / 0.65, 0, 1) * 0.65
-            set_col(mix_rgb((sec and sec.rgb) or {1,0.92,0.45}, {1,1,1}, 0.5), ga * 0.45); draw_filled_roundrect(cx - 4, ny1 - 4, cw + 8, (ny2 - ny1) + 8, 8)
-            set_col({1,1,1}, ga); gfx.roundrect(math.floor(cx-2), math.floor(ny1-2), math.floor(cw+4), math.floor((ny2-ny1)+4), 6, 1)
+            set_col(mix_rgb((sec and sec.rgb) or {1,0.92,0.45}, {1,1,1}, 0.5), ga * 0.45); draw_filled_roundrect(cx - 4, ny1 - 4, cw + 8, nh + 8, note_r + 3)
+            set_col({1,1,1}, ga); gfx.roundrect(math.floor(cx-2), math.floor(ny1-2), math.floor(cw+4), math.floor(nh+4), note_r + 1, 1)
           end
-          draw_bordered_roundrect(cx, ny1, cw, ny2-ny1, 5, (n.selected or is_st) and 2 or 1.5, n.selected and outline_sel or (is_st and {0.40,0.85,1.0} or outline_default), cols.active, n.muted and 0.34 or (is_st and 0.78 or 1.0))
-          if is_st and cw > 14 then set_col(contrast_text_col(cols.active), 0.9); gfx.setfont(1, "Segoe UI", 11); draw_text_left("→", cx+3, ny1, cw-6, ny2-ny1) end
-          if not is_st and cw >= 10 and (ny2 - ny1) >= 8 then
-            local bw, by = math.max(4, cw - 8), math.floor((ny1 + ny2) * 0.5 - 1.5)
-            set_col({0,0,0}, 0.45); draw_filled_roundrect(cx + 4, by, bw, 3, 1); set_col({1,1,1}, n.muted and 0.45 or 0.92); draw_filled_roundrect(cx + 4, by, math.max(2, bw * clamp(n.vel/127.0, 0.06, 1.0)), 3, 1)
+          draw_bordered_roundrect(cx, ny1, cw, nh, note_r, (n.selected or is_st) and 2 or 1.5, n.selected and outline_sel or (is_st and {0.40,0.85,1.0} or outline_default), cols.active, n.muted and 0.34 or (is_st and 0.78 or 1.0))
+          local vpad = math.max(4, math.floor(note_r * 0.45))
+          if is_st and cw > 14 then set_col(contrast_text_col(cols.active), 0.9); gfx.setfont(1, "Segoe UI", 11); draw_text_left("→", cx + math.max(3, math.floor(note_r * 0.35)), ny1, cw-6, nh) end
+          if not is_st and cw >= vpad * 2 + 4 and nh >= 8 then
+            local bw, by = math.max(4, cw - vpad * 2), math.floor((ny1 + ny2) * 0.5 - 1.5)
+            set_col({0,0,0}, 0.45); draw_filled_roundrect(cx + vpad, by, bw, 3, 1); set_col({1,1,1}, n.muted and 0.45 or 0.92); draw_filled_roundrect(cx + vpad, by, math.max(2, bw * clamp(n.vel/127.0, 0.06, 1.0)), 3, 1)
           end
         end
       end
     end
   end
 
-  state.curve_handles = {}
+  if opts.collect_handles then state.curve_handles = {} end
   local show_nodes = (state.tool == "mpe")
   local col_green, col_black, col_white, col_red = {0.12,0.78,0.30}, {0.08,0.09,0.11}, {0.96,0.97,0.99}, {0.90,0.18,0.20}
   local function draw_node_dot(nx, ny, fill, border_col, kind, note, dst, is_conn)
-    if not show_nodes or nx < left_x or nx > right_x or ny < top_area or ny > grid_bottom_y then return end
-    table.insert(state.curve_handles, { kind=kind, note=note, dst=dst, is_connection=is_conn, x=nx, y=ny })
+    if not show_nodes or nx < left_x or nx > right_x or ny < top_area or ny > bot_y then return end
+    if opts.collect_handles then table.insert(state.curve_handles, { kind=kind, note=note, dst=dst, is_connection=is_conn, x=nx, y=ny }) end
     set_col(fill); gfx.circle(nx, ny, 5.2, 1, 1); set_col(border_col); gfx.circle(nx, ny, 5.2, 0, 1)
   end
 
   for _, n in ipairs(state.notes) do
     local dst, inc = get_note_by_id(n.connect_to_id), get_incoming_note(n.id); local q1, q2, q3, q4 = get_note_node_qns(n, inc ~= nil, dst)
-    local base_y = pitch_center_screen_y(n.pitch); local pre_y, out_y = pitch_float_to_screen_y(n.pitch + (n.pre_st or 0.0)), dst and pitch_center_screen_y(dst.pitch) or pitch_float_to_screen_y(n.pitch + (n.out_st or 0.0))
+    local base_y = pitch_cy(n.pitch); local pre_y, out_y = pitch_fy(n.pitch + (n.pre_st or 0.0)), dst and pitch_cy(dst.pitch) or pitch_fy(n.pitch + (n.out_st or 0.0))
     if not inc and math.abs(n.pre_st or 0.0) > 0.02 then
-      local pts = {}; for s = 0, 20 do local u = s/20; local x, y = qn_to_screen_x(lerp(q1,q2,u)), lerp(pre_y,base_y,eval_curve_shape(u,n.pre_shape,n.pre_tension)); if x>=left_x and x<=right_x and y>=top_area and y<=grid_bottom_y then table.insert(pts,{x,y}) end end
-      draw_thick_aa_curve(pts, {0.25,0.92,0.50}, 0.95); draw_node_dot(qn_to_screen_x(lerp(q1,q2,0.5)), lerp(pre_y,base_y,eval_curve_shape(0.5,n.pre_shape,n.pre_tension)), {0.85,0.95,0.88}, col_black, "pre_mid", n, nil, false)
+      local pts = {}; for s = 0, 20 do local u = s/20; local x, y = qn_to_x(lerp(q1,q2,u)), lerp(pre_y,base_y,eval_curve_shape(u,n.pre_shape,n.pre_tension)); if x>=left_x and x<=right_x and y>=top_area and y<=bot_y then table.insert(pts,{x,y}) end end
+      draw_thick_aa_curve(pts, {0.25,0.92,0.50}, 0.95); draw_node_dot(qn_to_x(lerp(q1,q2,0.5)), lerp(pre_y,base_y,eval_curve_shape(0.5,n.pre_shape,n.pre_tension)), {0.85,0.95,0.88}, col_black, "pre_mid", n, nil, false)
     end
     if dst or math.abs(n.out_st or 0.0) > 0.02 then
-      local pts = {}; for s = 0, 28 do local u = s/28; local x, y = qn_to_screen_x(lerp(q3,q4,u)), lerp(base_y,out_y,eval_curve_shape(u,n.out_shape,n.out_tension)); if x>=left_x and x<=right_x and y>=top_area and y<=grid_bottom_y then table.insert(pts,{x,y}) end end
+      local pts = {}; for s = 0, 28 do local u = s/28; local x, y = qn_to_x(lerp(q3,q4,u)), lerp(base_y,out_y,eval_curve_shape(u,n.out_shape,n.out_tension)); if x>=left_x and x<=right_x and y>=top_area and y<=bot_y then table.insert(pts,{x,y}) end end
       local ccol = dst and {1.0,0.86,0.25} or {0.95,0.45,0.45}; draw_thick_aa_curve(pts, ccol, 0.96)
-      draw_node_dot(qn_to_screen_x(lerp(q3,q4,0.5)), lerp(base_y,out_y,eval_curve_shape(0.5,n.out_shape,n.out_tension)), ccol, col_black, "out_mid", n, dst, dst ~= nil)
+      draw_node_dot(qn_to_x(lerp(q3,q4,0.5)), lerp(base_y,out_y,eval_curve_shape(0.5,n.out_shape,n.out_tension)), ccol, col_black, "out_mid", n, dst, dst ~= nil)
     end
     if n.vibrato and n.vibrato.enabled then
-      local sx, ex = qn_to_screen_x(n.start_qn), qn_to_screen_x(n.end_qn); local nw, pts, pat = math.max(6, ex - sx), {}, n.vibrato.pattern or "consistent"
-      for s = 0, 36 do local t = s/36; local px, amp = sx + 4 + (nw - 8)*t, 0; if t >= n.vibrato.delay then amp = eval_vibrato_pattern_env(pat, clamp((t - n.vibrato.delay)/math.max(1e-4, 1.0 - n.vibrato.delay), 0, 1)) * (n_vis * 0.38) end
-        local py = base_y - amp * math.sin(t * n.vibrato.rate * 6.0); if px >= left_x and px <= right_x and py >= top_area and py <= grid_bottom_y then table.insert(pts, {px, py}) end end
+      local sx, ex = qn_to_x(n.start_qn), qn_to_x(n.end_qn); local nw, pts, pat = math.max(6, ex - sx), {}, n.vibrato.pattern or "consistent"
+      for s = 0, 36 do local t = s/36; local px, amp = sx + 4 + (nw - 8)*t, 0; if t >= n.vibrato.delay then amp = eval_vibrato_pattern_env(pat, clamp((t - n.vibrato.delay)/math.max(1e-4, 1.0 - n.vibrato.delay), 0, 1)) * (n_vis * 0.34) end
+        local py = base_y - amp * math.sin(t * n.vibrato.rate * 6.0); if px >= left_x and px <= right_x and py >= top_area and py <= bot_y then table.insert(pts, {px, py}) end end
       draw_thick_aa_curve(pts, {1, 1, 1}, 0.88)
     end
     if show_nodes then
       local dt = state.drag and state.drag.type == "node4_drag" and state.drag.note == n
-      if not inc then draw_node_dot(qn_to_screen_x(q1), pre_y, col_green, col_black, "n1", n, nil, false) end
-      if (inc ~= nil) or is_green_positioned(n) or (dt and (state.drag.kind == "n1" or state.drag.kind == "n2")) then draw_node_dot(qn_to_screen_x(q2), base_y, col_black, col_white, "n2", n, nil, false) end
-      if (dst ~= nil) or is_red_positioned(n)   or (dt and (state.drag.kind == "n3" or state.drag.kind == "n4")) then draw_node_dot(qn_to_screen_x(q3), base_y, col_white, col_black, "n3", n, dst, dst ~= nil) end
-      if not dst then draw_node_dot(qn_to_screen_x(q4), out_y, col_red, col_black, "n4", n, nil, false) end
+      if not inc then draw_node_dot(qn_to_x(q1), pre_y, col_green, col_black, "n1", n, nil, false) end
+      if (inc ~= nil) or is_green_positioned(n) or (dt and (state.drag.kind == "n1" or state.drag.kind == "n2")) then draw_node_dot(qn_to_x(q2), base_y, col_black, col_white, "n2", n, nil, false) end
+      if (dst ~= nil) or is_red_positioned(n)   or (dt and (state.drag.kind == "n3" or state.drag.kind == "n4")) then draw_node_dot(qn_to_x(q3), base_y, col_white, col_black, "n3", n, dst, dst ~= nil) end
+      if not dst then draw_node_dot(qn_to_x(q4), out_y, col_red, col_black, "n4", n, nil, false) end
     end
   end
+
+  if opts.draw_bass then
+    local bass_src = guide_list or ((state.harmony_source == "manual") and state.manual_harmony_notes or nil)
+    local bass_segs = compute_bass_segments(bass_src, view_start_qn, view_end_qn)
+    if #bass_segs > 0 then
+      local bass_h = 5
+      local bass_y = bot_y - bass_h
+      set_col(CONFIG.dark_mode and {0.06,0.07,0.09} or {0.86,0.88,0.91}, 0.9)
+      gfx.rect(left_x + 2, bass_y, math.max(1, right_x - left_x - 4), bass_h, 1)
+      for _, seg in ipairs(bass_segs) do
+        local bx1 = math.max(left_x + 2, math.floor(qn_to_x(seg.start_qn) + 0.5) + 1)
+        local bx2 = math.min(right_x - 2, math.floor(qn_to_x(seg.end_qn) + 0.5) - 1)
+        if bx2 <= bx1 then bx2 = math.min(right_x - 2, bx1 + 1) end
+        if bx2 > bx1 then
+          set_col(get_step_colors(get_rel_step(seg.pitch)).active, 0.98)
+          gfx.rect(bx1, bass_y, bx2 - bx1, bass_h, 1)
+        end
+      end
+    end
+  end
+
+  local play_sec = ((reaper.GetPlayState() & 1) == 1) and reaper.GetPlayPosition() or reaper.GetCursorPosition()
+  local px = qn_to_x(reaper.TimeMap2_timeToQN(0, play_sec))
+  if px >= left_x and px <= right_x then set_col(((reaper.GetPlayState()&1)==1) and {0.92,0.22,0.22} or {0.35,0.55,0.90}, 0.9); gfx.line(px, opts.playhead_top or top_area, px, bot_y) end
+end
+
+local function draw_3_layer_grid_and_notes(canvas_w, grid_bottom_y)
+  local top_area, left_x, right_x = get_top_area_y(), state.keyboard_w, get_grid_right_x(canvas_w)
+  draw_grid_contents({
+    left_x=left_x, right_x=right_x, top_y=top_area, bot_y=grid_bottom_y,
+    qn_to_x=qn_to_screen_x, x_to_qn=screen_x_to_qn,
+    pitch_y=pitch_to_screen_y, pitch_cy=pitch_center_screen_y, pitch_fy=pitch_float_to_screen_y,
+    px_per_qn=state.px_per_qn, draw_subdiv=false, draw_bass=true, collect_handles=true,
+    playhead_top=state.titlebar_h + state.toolbar_h,
+  })
 
   if state.drag and state.drag.type == "node4_drag" and state.drag.hover_dst then
     local ok, msg = can_connect_notes(state.drag.note, state.drag.hover_dst)
@@ -1745,9 +1909,52 @@ local function draw_3_layer_grid_and_notes(canvas_w, grid_bottom_y)
     local mw, mh = math.abs(state.marquee.x2 - state.marquee.x1), math.abs(state.marquee.y2 - state.marquee.y1)
     set_col({0.25,0.52,0.88}, 0.16); gfx.rect(mx1, my1, mw, mh, 1); set_col({0.25,0.52,0.88}, 0.85); gfx.rect(mx1, my1, mw, mh, 0)
   end
-  local play_sec = ((reaper.GetPlayState() & 1) == 1) and reaper.GetPlayPosition() or reaper.GetCursorPosition()
-  local px = qn_to_screen_x(reaper.TimeMap2_timeToQN(0, play_sec))
-  if px >= left_x and px <= right_x then set_col(((reaper.GetPlayState()&1)==1) and {0.92,0.22,0.22} or {0.35,0.55,0.90}, 0.9); gfx.line(px, state.titlebar_h + state.toolbar_h, px, grid_bottom_y) end
+end
+
+local function draw_zoom_loupe(canvas_w, grid_bottom_y)
+  if not is_z_zoom_held() then return end
+  local mx, my = gfx.mouse_x, gfx.mouse_y
+  local left_x, right_x, top_area = state.keyboard_w, get_grid_right_x(canvas_w), get_top_area_y()
+  local d = state.drag
+  local is_grid_drag = d and (d.type == "create_batch" or d.type == "resize" or d.type == "move" or d.type == "node4_drag" or d.type == "h_create" or d.type == "h_resize" or d.type == "h_move")
+  if not is_grid_drag and (mx < left_x or mx >= right_x or my < top_area or my >= grid_bottom_y) then return end
+  if (right_x - left_x) < 120 or (grid_bottom_y - top_area) < 80 then return end
+
+  local lw = math.floor(math.min(380, right_x - left_x - 8))
+  local lh = math.floor(math.min(200, grid_bottom_y - top_area - 8))
+  local lx = math.floor(clamp(mx - lw * 0.5, left_x + 4, right_x - lw - 4))
+  local ly = math.floor(clamp(my - lh * 0.5, top_area + 4, grid_bottom_y - lh - 4))
+
+  local zoom_x = 3.0
+  local z_px_per_qn = state.px_per_qn * zoom_x
+  local q_cursor = screen_x_to_qn(mx)
+  local cx_buf = mx - lx
+
+  local cur_w, cur_h = gfx.getimgdim(1)
+  if cur_w ~= lw or cur_h ~= lh then gfx.setimgdim(1, lw, lh) end
+
+  gfx.dest = 1
+  set_col(CONFIG.dark_mode and {0.10,0.11,0.14} or {0.98,0.98,0.99}); gfx.rect(0, 0, lw, lh, 1)
+  draw_grid_contents({
+    left_x=0, right_x=lw, top_y=0, bot_y=lh,
+    qn_to_x=function(qn) return cx_buf + (qn - q_cursor) * z_px_per_qn end,
+    x_to_qn=function(x) return q_cursor + (x - cx_buf) / z_px_per_qn end,
+    pitch_y=function(p) return pitch_to_screen_y(p) - ly end,
+    pitch_cy=function(p) return pitch_center_screen_y(p) - ly end,
+    pitch_fy=function(pf) return pitch_float_to_screen_y(pf) - ly end,
+    px_per_qn=z_px_per_qn, draw_subdiv=true, draw_bass=false, collect_handles=false,
+  })
+  set_col(CONFIG.dark_mode and {0.08,0.09,0.12} or {0.92,0.93,0.96}, 0.82)
+  draw_filled_roundrect(6, 5, 118, 18, 4)
+  set_col(CONFIG.dark_mode and {0.92,0.94,0.98} or {0.16,0.18,0.22})
+  gfx.setfont(1, "Segoe UI", 11); draw_text_centered("Zoom 3x  |  1/4 Subdiv", 6, 5, 118, 18)
+
+  gfx.dest = -1
+  set_col({0, 0, 0}, 0.38); draw_filled_roundrect(lx + 3, ly + 4, lw, lh, 6)
+  gfx.mode = 0; gfx.set(1, 1, 1, 1)
+  gfx.blit(1, 1, 0, 0, 0, lw, lh, lx, ly, lw, lh)
+  set_col(CONFIG.dark_mode and {0.42,0.72,1.0} or {0.22,0.45,0.78}, 0.95)
+  gfx.rect(lx, ly, lw, lh, 0); gfx.rect(lx + 1, ly + 1, lw - 2, lh - 2, 0)
 end
 
 local function draw_horizontal_scrollbar(canvas_w, scroll_y)
@@ -1817,7 +2024,7 @@ local function draw_bottom_controls(canvas_w)
   gfx.setfont(1, "Segoe UI", 13); set_col(CONFIG.dark_mode and {0.88,0.90,0.94} or {0.20,0.22,0.26})
 
   if not target then
-    draw_text_left("Select note(s) for Section & MPE | Right-click empty=Clear, Right-drag=Box Select, M=Mute, Ctrl+Z/Y=Undo/Redo", cx + 4, param_y + 5, math.max(100, canvas_w - cx - 180), 28)
+    draw_text_left("Select note(s) for Section & MPE | Hold Z=Zoom 1/4 Subdiv | Right-click empty=Clear, Right-drag=Box Select, M=Mute", cx + 4, param_y + 5, math.max(100, canvas_w - cx - 180), 28)
   else
     local first_uid, mixed_s, any_ov = target.section_uid, false, target.section_override
     for _, n in ipairs(sel) do if n.section_uid ~= first_uid then mixed_s = true end; if n.section_override ~= any_ov then any_ov = true end end
@@ -1960,7 +2167,7 @@ end
 function state.draw_section_popup(canvas_w)
   local h=state.section_hover;if not h then return end
   local w,ph=96,30
-  local x=clamp(h.x-6,0,math.max(0,canvas_w-w))
+  local x=clamp(math.floor(h.x+h.w*0.5-w*0.5+0.5),0,math.max(0,canvas_w-w))
   local y=h.y-ph-2
   if y<state.titlebar_h then y=h.y+h.h+2 end
   local hover=gfx.mouse_x>=x and gfx.mouse_x<=x+w and gfx.mouse_y>=y and gfx.mouse_y<=y+ph
@@ -1969,7 +2176,7 @@ function state.draw_section_popup(canvas_w)
   h.popup={x=x,y=y,w=w,h=ph}
   draw_bordered_roundrect(x,y,w,ph,4,1,{.32,.32,.32},{.10,.10,.10})
   for i=1,3 do
-    state.transport_button("section_play_"..i,x+3+(i-1)*30,y+3,28,24,i==1 and "-2" or i==2 and "-1" or "",false,nil,function() state.cue_section(h.sec,3-i,true) end,i==3 and function(cx,cy) state.transport_icon(3,cx,cy) end or nil)
+    state.transport_button("section_play_"..i,x+4+(i-1)*30,y+3,28,24,i==1 and "-2" or i==2 and "-1" or "",false,nil,function() state.cue_section(h.sec,3-i,true) end,i==3 and function(cx,cy) state.transport_icon(3,cx,cy) end or nil)
   end
 end
 -- Same native MIDI panic as the tested N2N Mix; also cancel local previews.
@@ -2074,7 +2281,24 @@ local function draw_lanes_drawer()
 
   gfx.setfont(1, "Segoe UI", 12); set_col(CONFIG.dark_mode and {0.85,0.88,0.94} or {0.20,0.22,0.26}); draw_text_left("Scroll & Zoom Wheel Modifiers (Grid)", dx + 14, y, state.drawer_w - 28, 16); y = y + 18
   for idx, mi in ipairs({{key="v_scroll",label="V-Scroll"},{key="h_scroll",label="H-Scroll"},{key="h_zoom",label="H-Zoom"},{key="v_zoom",label="V-Zoom"}}) do
-    local bx, by = dx + 14 + ((idx-1)%2)*(hw+6), y + math.floor((idx-1)/2)*25
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+local bx, by = dx + 14 + ((idx-1)%2)*(hw+6), y + math.floor((idx-1)/2)*25
     register_btn("mod_"..mi.key, bx, by, hw, 22, mi.label..": "..state.wheel_mods[mi.key], false, function(cbx, cby, cbw, cbh)
       gfx.x, gfx.y = cbx, cby + cbh; local menu = ""; for _, mc in ipairs(MOD_CHOICES) do menu = menu .. (state.wheel_mods[mi.key] == mc and "!" or "") .. mc .. "|" end
       local c = gfx.showmenu(menu); if c >= 1 and c <= #MOD_CHOICES then state.wheel_mods[mi.key] = MOD_CHOICES[c]; save_global_prefs() end
@@ -2082,14 +2306,34 @@ local function draw_lanes_drawer()
   end
   y = y + 54
 
+  gfx.setfont(1, "Segoe UI", 12); set_col(CONFIG.dark_mode and {0.85,0.88,0.94} or {0.20,0.22,0.26})
+  draw_text_left("Harmony & Note Geometry", dx + 14, y, state.drawer_w - 86, 16)
+  register_btn("geom_reset", dx + state.drawer_w - 66, y - 1, 52, 17, "Reset", false, function()
+    state.harm_h_frac, state.harm_pad_l, state.harm_pad_r, state.harm_round = 0.84, 2, 2, 0
+    state.note_h_frac, state.note_pad_l, state.note_pad_r, state.note_round_frac = 0.68, 0, 0, 0.50
+    save_global_prefs()
+  end); y = y + 18
+
+  draw_slider("geom_harm_h", dx + 14, y, hw, 19, state.harm_h_frac, 0.25, 1.00, "Harm H", "%s: %.2f", function(v) state.harm_h_frac = math.floor(v * 100 + 0.5) / 100 end)
+  draw_slider("geom_note_h", dx + 20 + hw, y, hw, 19, state.note_h_frac, 0.25, 1.00, "Note H", "%s: %.2f", function(v) state.note_h_frac = math.floor(v * 100 + 0.5) / 100 end); y = y + 22
+
+  draw_slider("geom_harm_l", dx + 14, y, hw, 19, state.harm_pad_l, -4, 12, "Harm L", "%s: %dpx", function(v) state.harm_pad_l = math.floor(v + 0.5) end)
+  draw_slider("geom_note_l", dx + 20 + hw, y, hw, 19, state.note_pad_l, -4, 12, "Note L", "%s: %dpx", function(v) state.note_pad_l = math.floor(v + 0.5) end); y = y + 22
+
+  draw_slider("geom_harm_r", dx + 14, y, hw, 19, state.harm_pad_r, -4, 12, "Harm R", "%s: %dpx", function(v) state.harm_pad_r = math.floor(v + 0.5) end)
+  draw_slider("geom_note_r", dx + 20 + hw, y, hw, 19, state.note_pad_r, -4, 12, "Note R", "%s: %dpx", function(v) state.note_pad_r = math.floor(v + 0.5) end); y = y + 22
+
+  draw_slider("geom_harm_rnd", dx + 14, y, hw, 19, state.harm_round, 0, 12, "Harm Rnd", "%s: %dpx", function(v) state.harm_round = math.floor(v + 0.5) end)
+  draw_slider("geom_note_rnd", dx + 20 + hw, y, hw, 19, state.note_round_frac, 0.0, 0.50, "Note Oval", "%s: %.2f", function(v) state.note_round_frac = math.floor(v * 100 + 0.5) / 100 end); y = y + 25
+
   -- One relative octave: 1 occupies C's position, independent of the song key.
   -- Paint the seven natural-position keys first, then the five accidental keys.
   gfx.setfont(1,"Segoe UI",12)
   set_col(CONFIG.dark_mode and {0.78,0.82,0.88} or {0.30,0.33,0.38})
   draw_text_left("NNS Colors (1 = "..CONFIG.note_names[state.tonic_pc+1]..")",dx+14,y,state.drawer_w-28,16)
-  y=y+21
+  y=y+20
   local kx,kw=dx+14,math.floor((state.drawer_w-28)/7)
-  local kh,bh=92,54
+  local kh,bh=80,46
   local bw=math.floor(kw*.62)
   local hovered
   for idx,s in ipairs({0,2,4,5,7,9,11}) do
@@ -2167,6 +2411,8 @@ local function handle_mouse()
   local r_pressed, r_released = r_down and not r_prev, not r_down and r_prev
   local m_pressed = m_down and not ((state.last_mouse_cap&64)==64)
   local ctrl, shift, alt = (cap&4)==4, (cap&8)==8, (cap&16)==16
+  local z_held = is_z_zoom_held()
+  local snap_step = z_held and (get_grid_qn() * 0.25) or get_grid_qn()
 
   if state.section_glow_held and not l_down then state.section_glow_held = false; state.section_glow_until = reaper.time_precise() + 0.35 end
   local canvas_w = state.show_drawer and (gfx.w - state.drawer_w) or gfx.w
@@ -2195,7 +2441,8 @@ local function handle_mouse()
       local sid = state.active_slider.id
       if sid == "mpe_tail_ms" then save_global_prefs(); sync_section_clips()
       elseif sid:match("^sel_") or sid:match("^vib_") or sid == "swing_pct" then sync_section_clips()
-      elseif sid == "in_scale_h" then save_global_prefs(); save_project_state() end
+      elseif sid == "in_scale_h" then save_global_prefs(); save_project_state()
+      elseif sid:match("^geom_") then save_global_prefs() end
       state.active_slider = nil
     end
     state.last_mouse_cap = cap; return
@@ -2291,9 +2538,9 @@ local function handle_mouse()
         local hit_h, _, edge = find_manual_harmony_at(mx, my)
         if hit_h then state.drag = (edge=="right") and {type="h_resize",note=hit_h,orig_end=hit_h.end_qn,start_mx=mx} or {type="h_move",note=hit_h,orig_s=hit_h.start_qn,orig_e=hit_h.end_qn,start_mx=mx}
         else
-          local p, qn = screen_y_to_pitch(my, alt), snap_floor_qn(screen_x_to_qn(mx))
+          local p, qn = screen_y_to_pitch(my, alt), snap_floor_qn(screen_x_to_qn(mx), snap_step)
           if p and qn >= 0 then
-            local mh = {id=state.next_harm_id,pitch=p,pc=p%12,start_qn=qn,end_qn=qn+get_grid_qn()}; state.next_harm_id=state.next_harm_id+1
+            local mh = {id=state.next_harm_id,pitch=p,pc=p%12,start_qn=qn,end_qn=qn+snap_step}; state.next_harm_id=state.next_harm_id+1
             table.insert(state.manual_harmony_notes, mh); save_project_state(); state.drag={type="h_create",note=mh,anchor_qn=qn}
           end
         end
@@ -2309,10 +2556,10 @@ local function handle_mouse()
             state.drag = { type="move", anchor=hit_note, start_mx=mx, orig=orig, last_preview_p=hit_note.pitch }
           end
         elseif state.tool == "draw" then
-          local p, qn = screen_y_to_pitch(my, alt), snap_floor_qn(screen_x_to_qn(mx))
+          local p, qn = screen_y_to_pitch(my, alt), snap_floor_qn(screen_x_to_qn(mx), snap_step)
           if p and qn >= 0 then
             push_undo(); deselect_all()
-            local g, owner_sec = get_grid_qn(), find_section_at_qn(qn)
+            local g, owner_sec = snap_step, find_section_at_qn(qn)
             local sec_uid = owner_sec and owner_sec.uid or state.selected_section_uid; local is_ov = (owner_sec==nil and sec_uid~=nil)
             local batch, primary = {}, nil
             for _, t_qn in ipairs(get_repetition_start_qns(qn, owner_sec, shift, ctrl)) do
@@ -2321,7 +2568,7 @@ local function handle_mouse()
               if math.abs(t_qn-qn)<1e-4 then primary = nn end
             end
             primary = primary or batch[1]; trigger_preview_note(p, primary.vel, primary.chan, 0.22)
-            state.drag = { type="create_batch", primary=primary, batch=batch, anchor_qn=qn }
+            state.drag = { type="create_batch", primary=primary, batch=batch, anchor_qn=qn, step_qn=g }
           end
         else
           if not shift then deselect_all() end
@@ -2414,9 +2661,9 @@ local function handle_mouse()
       local p = screen_y_to_pitch(my, alt)
       if p then state.preview_key(p) end
     elseif (d.type == "h_create" or d.type == "h_resize") and l_down then
-      d.note.end_qn = math.max(((d.type=="h_create") and d.anchor_qn or d.note.start_qn) + get_grid_qn()*0.25, snap_qn(screen_x_to_qn(mx)))
+      d.note.end_qn = math.max(((d.type=="h_create") and d.anchor_qn or d.note.start_qn) + get_grid_qn()*0.25, snap_qn(screen_x_to_qn(mx), snap_step))
     elseif d.type == "h_move" and l_down then
-      d.note.start_qn = math.max(0, snap_qn(d.orig_s + (mx-d.start_mx)/state.px_per_qn)); d.note.end_qn = d.note.start_qn + (d.orig_e-d.orig_s)
+      d.note.start_qn = math.max(0, snap_qn(d.orig_s + (mx-d.start_mx)/state.px_per_qn, snap_step)); d.note.end_qn = d.note.start_qn + (d.orig_e-d.orig_s)
       local np = screen_y_to_pitch(my, alt); if np then d.note.pitch=np; d.note.pc=np%12 end
     elseif d.type == "vel_lane" and l_down then
       local qn = screen_x_to_qn(mx); local nv = clamp(math.floor(((d.lane_bottom-my)/math.max(10,d.lane_bottom-d.lane_top))*127+0.5),1,127)
@@ -2450,10 +2697,8 @@ local function handle_mouse()
       elseif d.kind == "pre_mid" then n.pre_tension = clamp(d.orig_pre_t + (d.start_my - my) / 50.0, -1.0, 1.0)
       elseif d.kind == "out_mid" then n.out_tension = clamp(d.orig_out_t + (d.start_my - my) / 50.0, -1.0, 1.0) end
     elseif d.type == "create_batch" and l_down then
-      -- One full cell on click; extend by whole cells as the cursor enters them.
-      -- Snapping the endpoint to the nearest grid line used to collapse new notes
-      -- to a quarter-cell length on the first mouse-held frame.
-      local g = get_grid_qn()
+      -- One full cell on click; extend by whole cells (or quarter-cells while Z is held) as the cursor enters them.
+      local g = z_held and (get_grid_qn() * 0.25) or (d.step_qn or get_grid_qn())
       local cells = math.floor((screen_x_to_qn(mx) - d.anchor_qn) / g + 1e-6) + 1
       local nd = math.max(g, cells * g)
       for _, bn in ipairs(d.batch) do bn.end_qn = bn.start_qn + nd end
@@ -2483,7 +2728,7 @@ local function handle_mouse()
       if cnt > 1 then state.status_msg = string.format("Resize (%d notes): %.2fx", cnt, ratio) end
     elseif d.type == "move" and l_down then
       local dqn, tp, ao = (mx-d.start_mx)/state.px_per_qn, screen_y_to_pitch(my, alt) or d.anchor.pitch, d.orig[d.anchor.id]
-      local adqn, dp = snap_qn(ao.s+dqn) - ao.s, tp - ao.p
+      local adqn, dp = snap_qn(ao.s+dqn, snap_step) - ao.s, tp - ao.p
       for _, n in ipairs(state.notes) do
         local o = d.orig[n.id]
         if o then
@@ -2682,6 +2927,7 @@ local function main()
   draw_transport_bar(canvas_w)
   draw_lanes_drawer()
   draw_toolbar()
+  draw_zoom_loupe(canvas_w, grid_bottom_y)
   draw_custom_titlebar_and_resize_grip()
   state.draw_section_popup(canvas_w)
 
@@ -2766,3 +3012,8 @@ local function init()
 end
 
 init()
+
+
+
+
+
