@@ -1,5 +1,5 @@
 -- @description N2N Mix
--- @version 0.2.20
+-- @version 0.2.21
 -- @noindex
 -- First functional test. Requires the unchanged N2N Mix Meter.jsfx and ReaImGui.
 local r=reaper
@@ -1829,6 +1829,11 @@ local function play_section(s,bars_early,go_only)
   r.SetEditCurPos2(proj,pos,true,false)
   if not go_only then r.Main_OnCommand(1007,0) end
 end
+function ui.playback_glow(dl,x,y,w,h)
+  r.ImGui_DrawList_AddRect(dl,x+1,y+1,x+w-1,y+h-1,0xFFFF4055,3,0,5)
+  r.ImGui_DrawList_AddRect(dl,x+1,y+1,x+w-1,y+h-1,0xFFFF40AA,3,0,2.5)
+  r.ImGui_DrawList_AddRect(dl,x+1,y+1,x+w-1,y+h-1,0xFFFFA0FF,3,0,1)
+end
 local function color_header(c)
   local s=sections[c.j]
   local id="##sec"..c.j..":"..(c.b or 0)
@@ -1842,6 +1847,8 @@ local function color_header(c)
   local clicked=r.ImGui_InvisibleButton(ctx,id,main_w,CELL_H)
   local hover=r.ImGui_IsItemHovered(ctx)
   r.ImGui_DrawList_AddRectFilled(dl,x,y,x+c.w,y+CELL_H,rgba(rr,gg,bb,255),3)
+  local span=c.b and s.bars[c.b] or s
+  if ui.play_pos and ui.play_pos>=span.a and ui.play_pos<span.b then ui.playback_glow(dl,x,y,c.w,CELL_H) end
   local label=c.b and (c.b==1 and s.name or tostring(c.b)) or s.name
   r.ImGui_DrawList_PushClipRect(dl,x+2,y,x+main_w-2,y+CELL_H,true)
   centered(dl,x,y,main_w,CELL_H,label,col)
@@ -2558,6 +2565,8 @@ local function alert_window()
   end
 end
 local function draw()
+  local state=r.GetPlayStateEx(proj)
+  ui.play_pos=not job and (state&5)~=0 and r.GetPlayPositionEx(proj) or nil
   r.ImGui_PushStyleVar(ctx,r.ImGui_StyleVar_Alpha(),1)
   r.ImGui_PushStyleVar(ctx,r.ImGui_StyleVar_FramePadding(),4,3)
   r.ImGui_PushStyleVar(ctx,r.ImGui_StyleVar_ItemSpacing(),4,3)
@@ -2671,6 +2680,8 @@ local function draw()
       end
     end
     r.ImGui_Separator(ctx)
+    -- Dedicated clearance for the floating -2 / -1 / Play strip.
+    if not job and edit_mode~="report" then r.ImGui_Dummy(ctx,0,38) end
     if edit_mode=="report" and not job then
       local flags=r.ImGui_TableFlags_ScrollY() | r.ImGui_TableFlags_SizingStretchProp()
       if r.ImGui_BeginTable(ctx,"##mixreport",1,flags,0,-(CELL_H+29)) then
