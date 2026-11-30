@@ -1,5 +1,5 @@
 -- @description Numbers2Notes
--- @version 2.0.4-dev.72
+-- @version 2.0.4-dev.73
 -- @author Rock Kennedy
 -- @about
 --   # Numbers2Notes 2.0.3
@@ -3962,6 +3962,20 @@ Form: I V C V C B C O]]
                 end
             
                 local sections = cached_transport_sections
+                local active_region_index
+                if (reaper.GetPlayState() & 5) ~= 0 then
+                    local play_pos = reaper.GetPlayPosition()
+                    local region_index, mi = 0, 0
+                    while true do
+                        local ok, is_region, a, b = reaper.EnumProjectMarkers3(0, mi)
+                        if ok == 0 then break end
+                        if is_region then
+                            region_index = region_index + 1
+                            if play_pos >= a and play_pos < b then active_region_index = region_index; break end
+                        end
+                        mi = mi + 1
+                    end
+                end
                 
                 for i, sec in ipairs(sections) do
                     if i > 1 then reaper.ImGui_SameLine(ctx) end
@@ -4006,6 +4020,11 @@ Form: I V C V C B C O]]
                     
                     reaper.ImGui_PopStyleColor(ctx, 2)
                     
+                    if not sec.is_missing and active_region_index == sec.region_idx then
+                        reaper.ImGui_DrawList_AddRect(draw_list,cx+1,cy+1,cx+btn_w-1,cy+btn_height-1,0xFFFF4055,3,0,5)
+                        reaper.ImGui_DrawList_AddRect(draw_list,cx+1,cy+1,cx+btn_w-1,cy+btn_height-1,0xFFFF40AA,3,0,2.5)
+                        reaper.ImGui_DrawList_AddRect(draw_list,cx+1,cy+1,cx+btn_w-1,cy+btn_height-1,0xFFFFA0FF,3,0,1)
+                    end
                     if sec.is_missing then
                         reaper.ImGui_EndDisabled(ctx)
                         reaper.ImGui_PopStyleVar(ctx, 1)
