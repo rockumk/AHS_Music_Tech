@@ -1,5 +1,5 @@
 -- @description N2N Mix
--- @version 0.2.25
+-- @version 0.2.26
 -- @noindex
 -- First functional test. Requires the unchanged N2N Mix Meter.jsfx and ReaImGui.
 local r=reaper
@@ -151,9 +151,60 @@ local function read_sections()
   end
   table.sort(a,function(x,y) return x.a<y.a end)
   if #a==0 or #a>MAX then return nil,"Need 1–256 non-overlapping N2N section regions." end
+  -- Region IDs and absolute times can change when N2N rebuilds the form.
+  -- Use section name plus occurrence, retaining existing legacy grid data.
+  local occurrences,legacy,old_by_name={},{},{}
+  local idx=0
+  while true do
+    local ok,k,v=r.EnumProjExtState(proj,STORE,idx)
+    if not ok or ok==0 then break end
+    legacy[#legacy+1]={k=k,v=v}
+    idx=idx+1
+  end
+  for _,old in ipairs(sections) do
+    local list=old_by_name[old.name] or {};old_by_name[old.name]=list
+    list[#list+1]=old.key
+  end
   for j,s in ipairs(a) do
     if s.a<0 or (j>1 and s.a<a[j-1].b-0.00001) then return nil,"Overlapping or negative-time regions are not supported." end
-    s.key=string.format("%d:%s:%.6f:%.6f",s.id,s.name,s.a,s.b)
+    local legacy_key=string.format("%d:%s:%.6f:%.6f",s.id,s.name,s.a,s.b)
+    occurrences[s.name]=(occurrences[s.name] or 0)+1
+    local occurrence=occurrences[s.name]
+    s.key="section2:"..#s.name..":"..s.name..":"..occurrence
+    if get("identity:"..s.key,nil)==nil then
+      local source=old_by_name[s.name] and old_by_name[s.name][occurrence] or legacy_key
+      -- On first upgrade, prefer exact legacy identity; if the form has
+      -- already shifted, recover a uniquely identifiable legacy section.
+      local candidates={}
+      local exact=false
+      for _,entry in ipairs(legacy) do
+        local k=entry.k
+        local p,q,name,aa,bb=k:find(":%d+:(.-):(%-?%d+%.%d+):(%-?%d+%.%d+)")
+        if p and name==s.name then
+          local key=k:sub(p+1,q)
+          candidates[key]=true
+          if key==legacy_key then exact=true end
+        end
+      end
+      if source==legacy_key and not exact then
+        local only,count=nil,0
+        for key in pairs(candidates) do only=key;count=count+1 end
+        if count==1 and occurrence==1 then source=only end
+      end
+      for _,entry in ipairs(legacy) do
+        local p,q=entry.k:find(":"..source,1,true)
+        if p and (q==#entry.k or entry.k:sub(q+1,q+1)==":") then
+          local prefix=entry.k:sub(1,p-1)
+          -- Preserve user choices; measured loudness is only reusable
+          -- when the exact old region still matches.
+          if prefix~="identity" and (source==legacy_key or (not prefix:match("^base:") and not prefix:match("^measurement:"))) then
+            local dest=entry.k:sub(1,p)..s.key..entry.k:sub(q+1)
+            if get(dest,nil)==nil then put(dest,entry.v) end
+          end
+        end
+      end
+      put("identity:"..s.key,1)
+    end
     expanded[s.key]=num("expanded:"..s.key,0)==1
     s.countin=s.name:lower():gsub("[^a-z]","")=="countin"
     s.int=clamp(num("int:"..s.key,2),1,6)
@@ -1893,7 +1944,7 @@ local function color_header(c)
     if expanded[s.key] then
       r.ImGui_DrawList_AddTriangleFilled(dl,tx-10,ty-1,tx,ty-1,tx-5,ty-8,col)
     else
-      r.ImGui_DrawList_AddTriangleFilled(dl,tx-9,ty-9,tx-9,ty,tx,ty,col)
+      r.ImGui_DrawList_AddTriangleFilled(dl,tx,ty-9,tx,ty,tx-9,ty,col)
     end
     if fold_clicked and not job and not pending_start then expanded[s.key]=not expanded[s.key];put("expanded:"..s.key,expanded[s.key] and 1 or 0) end
   end
