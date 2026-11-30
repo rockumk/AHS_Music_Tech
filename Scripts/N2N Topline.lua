@@ -1,5 +1,5 @@
 -- @description N2N Topline
--- @version 5.4-dev.17
+-- @version 5.4-dev.18
 -- @author Rock Kennedy and Gemini 4 Hydrogen (which did an absolutely fabulous job of transforming the vision into solid Lua code)
 -- @about
 --   Numbers2Notes Topline Melody Editor (1200x640 minimum):
@@ -367,9 +367,7 @@ local function snap_floor_qn(qn, step_override)
 end
 
 local function is_z_zoom_held()
-  if state.zoom_latched then return true end
-  if (gfx.mouse_cap & (4|16)) ~= 0 then return false end
-  return gfx.getchar(122) > 0 or gfx.getchar(90) > 0
+  return state.zoom_latched==true
 end
 
 local function get_key_left_right_labels(pitch)
@@ -2867,6 +2865,8 @@ end
 local function handle_keyboard()
   local char = gfx.getchar()
   if char < 0 or state.should_close then return false end
+  local z_down=gfx.getchar(122)>0 or gfx.getchar(90)>0
+  if not z_down then state.zoom_key_latched=false end
   if char == 0 then return true end
   local cap = gfx.mouse_cap; local ctrl, shift, alt = (cap&4)==4, (cap&8)==8, (cap&16)==16
   if char == 27 then deselect_all(); state.status_msg = "Selection cleared"
@@ -2886,6 +2886,8 @@ local function handle_keyboard()
   elseif char == 0x70677570 then state.transport_action(9)
   elseif char == 0x656e64 then state.transport_action(10)
   elseif not ctrl and not alt and (char == 109 or char == 77) then toggle_mute_selected()
+  elseif not ctrl and not alt and not shift and (char==122 or char==90) then
+    if not state.zoom_key_latched then state.zoom_latched=not state.zoom_latched; state.zoom_key_latched=true end
   elseif not ctrl and not alt and not shift and (char==115 or char==83) then state.tool="select"
   elseif not ctrl and not alt and not shift and (char==100 or char==68) then state.tool="draw"
   elseif not ctrl and not alt and not shift and (char==104 or char==72) then state.tool="harmony"
