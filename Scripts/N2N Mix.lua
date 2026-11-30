@@ -1,5 +1,5 @@
 -- @description N2N Mix
--- @version 0.2.23
+-- @version 0.2.24
 -- @noindex
 -- First functional test. Requires the unchanged N2N Mix Meter.jsfx and ReaImGui.
 local r=reaper
@@ -473,7 +473,7 @@ local function intensity_contour()
   for j,s in ipairs(sections) do
     map[j]={}
     for b,bar in ipairs(s.bars) do
-      local x={a=bar.a,b=bar.b,v=bar.int,ramp=bar.ramp or 0,ignore=s.countin}
+      local x={a=bar.a,b=bar.b,v=bar.int,ramp=bar.ramp or 0,ignore=false}
       all[#all+1]=x;map[j][b]=x
     end
   end
@@ -514,7 +514,7 @@ local function perf_volume(t,p)
   return p>=0 and p*(t.perfboost or 5.5)/100 or p*(t.perfcut or 3)/100
 end
 local function calc_base(t,j,v)
-  if sections[j].countin or not v or v.state~=1 or math.abs(v.coverage-1)>0.02 then return nil end
+  if not v or v.state~=1 or math.abs(v.coverage-1)>0.02 then return nil end
   local adjustment=t.depth>0 and section_intensity(sections[j],j) or 0
   -- Measure the changed timbre and room directly; estimate the nominal volume
   -- component across the section to retain rather than erase the grid contour.
@@ -585,7 +585,7 @@ local function make_perf_plan(t)
     map[j]={}
     for b,bar in ipairs(s.bars) do
       local v=t.cells[j][b]
-      local x={a=bar.a,b=bar.b,v=v,ramp=t.ramps[j][b] or 0,ignore=s.countin,sec=section[j][b]}
+      local x={a=bar.a,b=bar.b,v=v,ramp=t.ramps[j][b] or 0,ignore=false,sec=section[j][b]}
       all[#all+1]=x;map[j][b]=x
     end
   end
@@ -773,7 +773,7 @@ function ui.mirror_prominence(t)
   local ending=0
   for j,s in ipairs(sections) do
     if s.a>ending+1e-6 then add(ending,0) end
-    for b,bar in ipairs(s.bars) do add(bar.a,s.countin and 0 or t.cells[j][b]) end
+    for b,bar in ipairs(s.bars) do add(bar.a,t.cells[j][b]) end
     ending=s.b
   end
   if #sections>0 then add(ending,0) end
@@ -877,7 +877,7 @@ local function apply_row(t)
     for b,span in ipairs(s.bars) do
       local v=t.cells[j][b]
       local d=contour[j][b]
-      bars[#bars+1]={a=span.a,b=span.b,j=j,bar=b,v=v,ramp=t.ramps[j][b] or 0,f0=d.f0,f1=d.f1,ignore=s.countin}
+      bars[#bars+1]={a=span.a,b=span.b,j=j,bar=b,v=v,ramp=t.ramps[j][b] or 0,f0=d.f0,f1=d.f1,ignore=false}
     end
   end
   local function db_at(x,off)
@@ -1315,7 +1315,6 @@ function ui.span_bounds(j,b,k,n)
   return aj,ab or 1,zj,zb or #sections[zj].bars
 end
 local function edit_cell(t,j,b,chosen)
-  if sections[j].countin then return end
   local chosen=chosen or tool
   if chosen==9 then
     if not transition_start or transition_start.t~=t then transition_start={t=t,j=j,b=b};status="Select transition end on the same track.";return end
@@ -1323,7 +1322,7 @@ local function edit_cell(t,j,b,chosen)
     local start_j,start_b,end_j,end_b=ui.span_bounds(s0.j,s0.b,j,b)
     local ramp=new_ramp()
     for k=start_j,end_j do
-      if not sections[k].countin then
+      do
         local x=k==start_j and start_b or 1
         local y=k==end_j and end_b or #sections[k].bars
         for n=x or 1,y or #sections[k].bars do t.cells[k][n]=9;t.ramps[k][n]=ramp end
@@ -1409,7 +1408,7 @@ local function transition_fills(t)
     map[j]={}
     for b,bar in ipairs(s.bars) do
       local v=t.cells[j][b]
-      local x={a=bar.a,b=bar.b,v=v,ramp=t.ramps[j][b] or 0,ignore=s.countin}
+      local x={a=bar.a,b=bar.b,v=v,ramp=t.ramps[j][b] or 0,ignore=false}
       all[#all+1]=x;map[j][b]=x
     end
   end
@@ -1595,7 +1594,7 @@ end
 local function row_level(t)
   local v
   for j,s in ipairs(sections) do
-    if not s.countin then
+    do
       for _,level in ipairs(t.cells[j]) do
         if level==9 or (v~=nil and level~=v) then return 0 end
         v=level
@@ -1608,7 +1607,7 @@ local function set_row_level(t,v)
   if job or not v or v==9 or v==0 then return end
   transition_start=nil
   for j,s in ipairs(sections) do
-    if not s.countin then edit_cell(t,j,nil,v) end
+    do edit_cell(t,j,nil,v) end
   end
 end
 local function row_level_cell(t)
@@ -1664,7 +1663,7 @@ local function cell(t,j,b,w,fills,ri,ci)
   local light=rgba(math.floor(rr*.55+110),math.floor(gg*.55+110),math.floor(bb*.55+110),255)
   local dark=rgba(math.floor(rr*.70),math.floor(gg*.70),math.floor(bb*.70),255)
   r.ImGui_DrawList_AddRectFilled(dl,x,y,x+w,y+h,light,0)
-  if not s.countin then
+  do
     if v==9 then
       local first,last=b or 1,b or #s.bars
       local ta,tz=s.bars[first].a,s.bars[last].b
@@ -1687,9 +1686,8 @@ local function cell(t,j,b,w,fills,ri,ci)
   local report=t.reports[j]
   if job then
     centered(dl,x,y,w,h,report and (report.state==1 and string.format("%.1f",report.lufs) or "OK") or "·",0x101010FF)
-  elseif s.countin then centered(dl,x,y,w,h,"—",0x101010FF)
   elseif v~=9 then symbol(dl,x,y,w,h,v) end
-  if not job and not s.countin then
+  if not job then
     if hovered and r.ImGui_IsMouseClicked(ctx,0) then
       stroke={kind="level",t=t,j=j,b=b,tool=tool,ri=ri,ci=ci}
       if tool~=9 then edit_cell(t,j,b,tool);last_paint=id end
@@ -1713,7 +1711,6 @@ end
 local function set_intensity(j,b,v,ramp)
   ramp=v==5 and (ramp or new_ramp()) or 0
   local s=sections[j]
-  if s.countin then return end
   if b then
     s.bars[b].int=v;s.bars[b].ramp=ramp;put("int:"..s.key..":"..b,v);put("iramp:"..s.key..":"..b,ramp)
   else
@@ -1759,7 +1756,7 @@ end
 local function all_intensity_cell()
   local v
   for _,s in ipairs(sections) do
-    if not s.countin then
+    do
       for _,b in ipairs(s.bars) do
         if v==nil then v=b.int elseif v~=b.int then v=0 end
         if v==5 then v=0 end
@@ -1776,7 +1773,7 @@ local function all_intensity_cell()
   draw_section_tile(dl,x,y,ALL_W,CELL_H,f,f,label,false,hover)
   local function set_all(k)
     if k==5 then status="Select a fixed section level to paint the whole row.";return end
-    for j,s in ipairs(sections) do if not s.countin then set_intensity(j,nil,k) end end
+    for j,s in ipairs(sections) do do set_intensity(j,nil,k) end end
   end
   if not job and v~=nil then
     if clicked then set_all(intensity_tool) end
@@ -1795,7 +1792,7 @@ local function intensity_cell(c,contour,ci)
   local s=sections[c.j]
   local v=c.b and s.bars[c.b].int or s.bars[1].int
   if not c.b then for _,bar in ipairs(s.bars) do if bar.int~=v then v=0;break end end end
-  local label=s.countin and "—" or v==0 and "Mixed" or v==5 and "" or (c.b and v==4 and "V.Strong" or intens_names[v])
+  local label=v==0 and "Mixed" or v==5 and "" or (c.b and v==4 and "V.Strong" or intens_names[v])
   local id="##int"..c.j..":"..(c.b or 0)
   local dl=r.ImGui_GetWindowDrawList(ctx)
   local x,y=r.ImGui_GetCursorScreenPos(ctx)
@@ -1807,7 +1804,7 @@ local function intensity_cell(c,contour,ci)
     local b=contour[c.j][c.b or #s.bars]
     f0,f1=a.f0,b.f1
   elseif v==0 then f0,f1=0.5,0.5
-  elseif not s.countin then f0,f1=section_fill[v],section_fill[v]
+  elsedo f0,f1=section_fill[v],section_fill[v]
   else f0,f1=0,0 end
   local segments
   if v==5 and not c.b then
@@ -1818,7 +1815,7 @@ local function intensity_cell(c,contour,ci)
     end
   end
   draw_section_tile(dl,x,y,c.w,CELL_H,f0,f1,label,false,hover,segments)
-  if not job and not s.countin then
+  if not job then
     if hover and r.ImGui_IsMouseClicked(ctx,0) then
       local chosen=intensity_tool
       stroke={kind="intensity",ci=ci,value=chosen,ramp=chosen==5 and new_ramp() or 0};set_intensity(c.j,c.b,chosen,stroke.ramp)
@@ -1830,7 +1827,7 @@ local function intensity_cell(c,contour,ci)
     end
   end
   local n=mono_push(true)
-  if not job and not s.countin and r.ImGui_BeginPopupContextItem(ctx,"##opts"..id) then
+  if not job and r.ImGui_BeginPopupContextItem(ctx,"##opts"..id) then
     for i=#intensity_ids-1,1,-1 do local k=intensity_ids[i];if r.ImGui_Selectable(ctx,intens_names[k],v==k) then intensity_tool=k;set_intensity(c.j,c.b,k) end end
     if r.ImGui_Selectable(ctx,"Transition",v==5) then intensity_tool=5;set_intensity(c.j,c.b,5) end
     r.ImGui_EndPopup(ctx)
@@ -2521,7 +2518,6 @@ local function target_cell(t,j,b,w,plan,bus_offset)
   local color=rgba(math.floor(rr*.55+110),math.floor(gg*.55+110),math.floor(bb*.55+110),255)
   r.ImGui_DrawList_AddRectFilled(dl,x,y,x+w,y+TARGET_H,color,0)
   r.ImGui_DrawList_AddRect(dl,x,y,x+w,y+TARGET_H,0x00000050)
-  if s.countin then centered(dl,x,y,w,TARGET_H,"—",0x101010FF);return end
   local energy,duration=0,0
   for k=b or 1,b or #s.bars do
     local p=plan[j][k]
@@ -2559,7 +2555,7 @@ local function target_section_cell(c,contour)
       duration=duration+dt
     end
   end
-  local label=s.countin and "—" or energy>0 and duration>0 and string.format("%+.1f dB",10*math.log(energy/duration,10)) or "Silent"
+  local label=energy>0 and duration>0 and string.format("%+.1f dB",10*math.log(energy/duration,10)) or "Silent"
   draw_section_tile(dl,x,y,c.w,CELL_H,0,0,label,false,false)
 end
 local function alert_window()
