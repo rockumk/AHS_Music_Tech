@@ -1,5 +1,5 @@
 -- @description Numbers2Notes
--- @version 2.0.4-dev.70
+-- @version 2.0.4-dev.71
 -- @author Rock Kennedy
 -- @about
 --   # Numbers2Notes 2.0.3
@@ -16,6 +16,7 @@
 --   numbers2notes_spectrum.lua
 
 -- @changelog
+--   + Confirm explicit instrument replacements on reused tracks; preserve chain order and apply requested patch safely.
 --   + Contextual factory patches in track builder and help/export wording updates.
 --   + Organize track builder by role, instrument and contextual preset; compact selectors and taller dialog.
 --   + Restore visible count-in hash on Topline region buttons.
@@ -961,6 +962,7 @@ local function FXChooser_CommitSelection()
             search = pick,
             preset = ""
         }
+        if FXC.field=="vsti_choice" then FXC.tr.patch_pending=true end
     end
     FXC.open = false
     reaper.ImGui_CloseCurrentPopup(ctx)
@@ -1103,7 +1105,9 @@ function Draw_Builder_Synth_Choices(tr, instrument_x, preset_x)
     end
     r.ImGui_SameLine(ctx,instrument_x)
     local changed,selected=Draw_Dropdown("##fxpick",current,instruments,tr,"vsti_choice",220,instrument_name)
-    if changed then current=selected;tr.vsti_choice=selected end
+    if changed and instrument_name(selected)~=instrument_name(current) then
+        current=selected;tr.vsti_choice=selected;tr.patch_pending=true
+    end
     local family=gmem_export.SynthPatchFamily(current.search)
     local catalog=family and gmem_export.SynthPatchCatalog(family)
     if catalog then
@@ -1113,7 +1117,7 @@ function Draw_Builder_Synth_Choices(tr, instrument_x, preset_x)
         if r.ImGui_BeginCombo(ctx,"##factorypatch",preview) then
             if r.ImGui_Selectable(ctx,"Default",current.patch_raw==nil) then
                 local choice={};for k,v in pairs(current) do choice[k]=v end
-                choice.patch_raw=nil;choice.patch_label=nil;tr.vsti_choice=choice
+                choice.patch_raw=nil;choice.patch_label=nil;tr.vsti_choice=choice;tr.patch_pending=true
             end
             for _,bank in ipairs(catalog) do
                 if r.ImGui_BeginMenu(ctx,"Bank "..bank.number) then
@@ -1141,7 +1145,7 @@ function Draw_Builder_Synth_Choices(tr, instrument_x, preset_x)
     r.ImGui_SameLine(ctx,preset_x)
     if #presets==1 then r.ImGui_BeginDisabled(ctx) end
     local picked,choice=Draw_Dropdown("##synthpreset",current,presets,nil,nil,230,preset_name)
-    if picked then tr.vsti_choice=choice end
+    if picked and choice~=current then tr.vsti_choice=choice;tr.patch_pending=true end
     if #presets==1 then r.ImGui_EndDisabled(ctx) end
 end
 
@@ -4265,6 +4269,10 @@ function Compile_Dynamic_Track_Table(recipe)
                 local t_data = dynamic_table[target_idx]
                 local active_choice = tr.vsti_choice or tr.vst_choice or tr.audio_choice
 
+                if tr.type~=31 and tr.vsti_choice then
+                    t_data.synth_choice=tr.vsti_choice
+                    t_data.patch_recipe=tr
+                end
                 if tr.type~=31 and tr.vsti_choice and tr.vsti_choice.patch_raw~=nil then
                     t_data.factory_patch=tr.vsti_choice.patch_raw
                     t_data.factory_family=gmem_export.SynthPatchFamily(tr.vsti_choice.search)
@@ -4525,20 +4533,103 @@ function Build_Single_Track(tr)
         end
     end
 
-    -- Apply a selected factory patch after the instrument exists. Reused tracks
-    -- are touched only for an explicit pending selection and matching synth.
-    if tr.factory_family and tr.factory_patch~=nil and (is_new or tr.patch_recipe.patch_pending) then
-        local applied=false
-        for fx=0,reaper.TrackFX_GetCount(track_to_use)-1 do
-            if gmem_export.SynthFXFamily(track_to_use,fx)==tr.factory_family then
-                local ok,why=gmem_export.ApplySynthPatch(track_to_use,fx,tr.factory_family,tr.factory_patch,1)
-                applied=ok
-                if not ok then reaper.ShowConsoleMsg("N2N factory patch: "..tostring(why).."\n") end
-                break
+    -- Only explicit selections may change an existing instrument. Never replace
+    -- the rest of the FX chain, and retain the old instrument until the new one
+    -- has been inserted, verified and configured successfully.
+    if tr.synth_choice and (is_new or tr.patch_recipe.patch_pending) then
+        local r=reaper
+        local choice=tr.synth_choice
+        local function matches(fx)
+            if fx<0 then return false end
+            if tr.factory_family then return gmem_export.SynthFXFamily(track_to_use,fx)==tr.factory_family end
+            local ok,name=r.TrackFX_GetFXName(track_to_use,fx,"")
+            if not ok then return false end
+            local function clean(v)
+                return (v or ""):lower():gsub("^%s*[%w]+:%s*",""):gsub("^%s+",""):gsub("%s+$","")
+            end
+            local wanted=clean(choice.search)
+            local actual=clean(name)
+            if wanted=="" then return false end
+            return actual==wanted or actual:sub(1,#wanted+2)==wanted.." ("
+        end
+        local function apply(fx)
+            if tr.factory_family and tr.factory_patch~=nil then
+                return gmem_export.ApplySynthPatch(track_to_use,fx,tr.factory_family,tr.factory_patch,1)
+            elseif choice.preset and choice.preset~="" then
+                if r.TrackFX_SetPreset(track_to_use,fx,choice.preset) then return true end
+                return false,"Preset not found or rejected"
+            end
+            return true
+        end
+        local old=r.TrackFX_GetInstrument(track_to_use)
+        -- Some JSFX instruments are not reported as VSTi by REAPER. Use a
+        -- unique matching FX only; never guess which effect to delete.
+        local matching=-1
+        if matches(old) then matching=old
+        else
+            for fx=0,r.TrackFX_GetCount(track_to_use)-1 do
+                if matches(fx) then
+                    if matching>=0 then matching=-2;break end
+                    matching=fx
+                end
             end
         end
-        if applied then tr.patch_recipe.patch_pending=false
-        else reaper.ShowConsoleMsg("N2N factory patch not applied to "..tr[1].."; verify instrument and stop playback.\n") end
+        local done=false
+        local why
+        if matching>=0 and (is_new or matching==old or old<0) then
+            if is_new and tr.factory_patch==nil then done=true
+            elseif r.GetPlayState()==0 then done,why=apply(matching)
+            else why="Stop playback first" end
+        elseif is_new then
+            why="Requested instrument not found"
+        elseif r.GetPlayState()~=0 then
+            why="Stop playback before replacing the instrument"
+        elseif old<0 then
+            why="Could not identify the existing instrument safely; use the FX chain to replace it"
+        else
+            local _,old_name=r.TrackFX_GetFXName(track_to_use,old,"")
+            local _,track_name=r.GetTrackName(track_to_use)
+            local result=r.MB("Track: "..track_name.."\n\nExisting: "..old_name.."\nRequested: "..(choice.selection_label or choice.search).."\n\nYes: Replace instrument and apply selected preset.\nNo: Keep existing instrument.\n\nAutomation belonging to the replaced instrument itself cannot be transferred automatically.","N2N Instrument Replacement",4)
+            if result~=6 then
+                done=true
+            else
+                local old_guid=r.TrackFX_GetFXGUID(track_to_use,old)
+                local enabled=r.TrackFX_GetEnabled(track_to_use,old)
+                local new=r.TrackFX_AddByName(track_to_use,choice.search,false,-1000-old)
+                if new<0 then
+                    why="Requested instrument could not be inserted; existing instrument retained"
+                else
+                    local new_guid=r.TrackFX_GetFXGUID(track_to_use,new)
+                    local function locate_guid(guid)
+                        for fx=0,r.TrackFX_GetCount(track_to_use)-1 do
+                            if r.TrackFX_GetFXGUID(track_to_use,fx)==guid then return fx end
+                        end
+                        return -1
+                    end
+                    local old_now=locate_guid(old_guid)
+                    if new_guid==old_guid or old_now<0 or not matches(new) then
+                        why="Could not verify replacement safely"
+                        if new_guid~=old_guid and old_now>=0 then r.TrackFX_Delete(track_to_use,new) end
+                    else
+                        local ok,reason=apply(new)
+                        if ok then
+                            r.TrackFX_SetEnabled(track_to_use,new,enabled)
+                            if r.TrackFX_Delete(track_to_use,old_now) then done=true
+                            else
+                                why="Could not remove existing instrument; replacement rolled back"
+                                local idx=locate_guid(new_guid)
+                                if idx>=0 then r.TrackFX_Delete(track_to_use,idx) end
+                            end
+                        else
+                            why=reason or "Preset rejected"
+                            r.TrackFX_Delete(track_to_use,new)
+                        end
+                    end
+                end
+            end
+        end
+        if done then tr.patch_recipe.patch_pending=false
+        elseif why then r.ShowConsoleMsg("N2N instrument selection for "..tr[1]..": "..why.."\n") end
     end
 
     -- Project-persistent Topline identification, independent of track name.
