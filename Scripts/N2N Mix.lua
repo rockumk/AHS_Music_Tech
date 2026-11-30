@@ -1,5 +1,5 @@
 -- @description N2N Mix
--- @version 0.2.28
+-- @version 0.2.29
 -- @noindex
 -- First functional test. Requires the unchanged N2N Mix Meter.jsfx and ReaImGui.
 local r=reaper
@@ -283,9 +283,18 @@ local function refresh()
     ui.layout_waiting=true
     pan_scan_pending=false
     status="Waiting for valid song regions: "..tostring(err)
+    if ui.last_region_error~=status then
+      ui.last_region_error=status
+      if r.CF_SetClipboard then
+        r.CF_SetClipboard(status)
+      elseif r.ImGui_SetClipboardText and ctx then
+        pcall(r.ImGui_SetClipboardText,ctx,status)
+      end
+    end
     return false
   end
   ui.layout_waiting=false
+  ui.last_region_error=nil
   layout_sig=next_sig
   pan_scan_pending=true;pan_dirty={};pan_drag=nil;ui.pan_start=nil;ui.pan_stroke=nil
   sections=a; rows={}; groups={}; dirty={}; master_dirty=false; transition_start=nil
