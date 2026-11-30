@@ -1,5 +1,5 @@
 desc:N2N Mix Meter
-version: 0.1.4
+version: 0.1.5
 author: Rock Kennedy
 about:
   Stereo K-weighted gated energy measurement and gain control.
@@ -175,9 +175,12 @@ active ? (
   );
   t+=dt;
 );
-gain+=(gain_target-gain)*smooth;
-// The bottom of the gain range is a true mute, after de-click smoothing.
-gain_target==0 && gain<0.0000001 ? gain=0;
+// Only the currently armed layer passes unity during offline measurement.
+// Earlier calibrated layers retain their gain when feeding downstream layers.
+armed ? (gain=1;) : (
+  gain+=(gain_target-gain)*smooth;
+  gain_target==0 && gain<0.0000001 ? gain=0;
+);
 spl0*=gain;
 spl1*=gain;
 
