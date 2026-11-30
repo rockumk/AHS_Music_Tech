@@ -1,5 +1,5 @@
 -- @description numbers2notes_gmem
--- @version 1.9.62
+-- @version 1.9.63
 -- @author Rock Kennedy
 -- @noindex
 -- @about
@@ -1011,13 +1011,21 @@ local function pattern_grid(ctx,t,width,scale,gap)
     if known then for i=0,3 do bits[i]=math.floor(r.gmem_read(INV_BASE+(t.id-1)*4+i)) end end
     local mx,my=r.ImGui_GetMousePos(ctx)
     local hovered
+    -- Read the shared requested song-form location for every track, even
+    -- when its pattern is empty or inherited. Attach explicitly because other
+    -- UI services may have changed the Lua script's current GMEM namespace.
     local active_tab
-    if (r.GetPlayState()&5)~=0 and r.gmem_read(FORM_BASE)==0x4E324631 and r.gmem_read(FORM_BASE+1)%2==0 then
-        local q=r.TimeMap2_timeToQN(0,r.GetPlayPosition())
-        local n=math.min(FORM_MAX,math.max(0,math.floor(r.gmem_read(FORM_BASE+2))))
-        for i=0,n-1 do
-            local p=FORM_BASE+1024+i*3
-            if q>=r.gmem_read(p) and q<r.gmem_read(p+1) then active_tab=r.gmem_read(p+2);break end
+    if (r.GetPlayState()&5)~=0 then
+        r.gmem_attach("N2N_Ecosystem_RSKennedy")
+        local rev=r.gmem_read(FORM_BASE+1)
+        if r.gmem_read(FORM_BASE)==0x4E324631 and rev%2==0 then
+            local q=r.TimeMap2_timeToQN(0,r.GetPlayPosition())
+            local n=math.min(FORM_MAX,math.max(0,math.floor(r.gmem_read(FORM_BASE+2))))
+            for i=0,n-1 do
+                local p=FORM_BASE+1024+i*3
+                if q>=r.gmem_read(p) and q<r.gmem_read(p+1) then active_tab=r.gmem_read(p+2);break end
+            end
+            if r.gmem_read(FORM_BASE+1)~=rev then active_tab=nil end
         end
     end
     for row,gs in ipairs(groups) do
