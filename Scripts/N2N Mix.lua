@@ -1,5 +1,5 @@
 -- @description N2N Mix
--- @version 0.2.19
+-- @version 0.2.20
 -- @noindex
 -- First functional test. Requires the unchanged N2N Mix Meter.jsfx and ReaImGui.
 local r=reaper
@@ -507,7 +507,7 @@ local function section_intensity(s,j)
   return duration>0 and 10*math.log(energy/duration,10) or 0
 end
 local function perf_volume(t,p)
-  return p>=0 and p*(t.perfboost or 7)/100 or p*(t.perfcut or 4)/100
+  return p>=0 and p*(t.perfboost or 5.5)/100 or p*(t.perfcut or 3)/100
 end
 local function calc_base(t,j,v)
   if sections[j].countin or not v or v.state~=1 or math.abs(v.coverage-1)>0.02 then return nil end
@@ -610,7 +610,8 @@ local function make_perf_plan(t)
   for _,p in ipairs(all) do
     p.mute=p.v==1 or p.ignore
     p.value=function(u)
-      if p.mute then return 0 end
+      if p.ignore then return 0 end
+      if p.mute then return -100 end
       local f=p.sec.f0+(p.sec.f1-p.sec.f0)*u
       return clamp(p.p0+(p.p1-p.p0)*u+(t.depth==0 and section_perf(f) or 0),-100,100)
     end
@@ -809,10 +810,21 @@ local function apply_pan(t,f)
   write_points(t,pts,f,-100,100,10)
   ui.mirror_mix_points(t,pts,"position")
 end
+function ui.read_gain_ranges(t,f)
+  if not has_position(t,f) then return false end
+  local ok1,n1=r.TrackFX_GetParamName(t.track,f,4,"")
+  local ok2,n2=r.TrackFX_GetParamName(t.track,f,5,"")
+  if not ok1 or not ok2 or not n1:lower():find("loud",1,true) or not n2:lower():find("soft",1,true) then return false end
+  local boost=r.TrackFX_GetParam(t.track,f,4)
+  local cut=math.abs(r.TrackFX_GetParam(t.track,f,5))
+  local changed=t.perfboost~=boost or t.perfcut~=cut
+  t.perfboost,t.perfcut=boost,cut
+  return true,changed
+end
 local function configure_perf(t)
   ui.mirror_prominence(t)
   local f=perf_index(t)
-  if not t.timbre_allowed or t.model<0 then
+  if not t.timbre_allowed then
     if has_position(t,f) then position_only(t,f)
     elseif f then r.TrackFX_SetEnabled(t.track,f,false) end
     t.perfplan=nil
@@ -826,12 +838,17 @@ local function configure_perf(t)
   r.TrackFX_SetEnabled(t.track,f,true)
   local _,name=r.TrackFX_GetFXName(t.track,f,"")
   if not name:lower():find("n2n dynamics lite",1,true) then
-    restore_performance_room(t,f)
-    r.TrackFX_SetParam(t.track,f,1,t.model)
+    if t.model>=0 then
+      restore_performance_room(t,f)
+      r.TrackFX_SetParam(t.track,f,1,t.model)
+      r.TrackFX_SetParam(t.track,f,13,1)
+    else
+      position_only(t,f)
+      r.TrackFX_SetParam(t.track,f,13,0)
+    end
     r.TrackFX_SetParam(t.track,f,6,0)
   end
-  t.perfboost=r.TrackFX_GetParam(t.track,f,4)
-  t.perfcut=math.abs(r.TrackFX_GetParam(t.track,f,5))
+  if not ui.read_gain_ranges(t,f) then error("Cannot read dynamics gain ranges: "..t.name,0) end
   t.perfplan=make_perf_plan(t)
   local bars={}
   for j,s in ipairs(sections) do
@@ -2078,11 +2095,9 @@ local function install_visible_position()
       if r.GetMediaTrackInfo_Value(t.track,"I_FXEN")==0 or r.GetMediaTrackInfo_Value(t.track,"I_AUTOMODE")>1 or r.GetGlobalAutomationOverride()>1 then error("Enable FX and use Read or Trim/Read first.",0) end
       local f,msg=ensure_position_fx(t)
       if not f then error(msg,0) end
-      if t.model<0 or not t.timbre_allowed then position_only(t,f)
-      else r.TrackFX_SetEnabled(t.track,f,true) end
+      configure_perf(t)
       apply_pan(t,f)
-      ui.mirror_prominence(t)
-      ui.mirror_existing_intensity(t)
+      apply_row(t)
     end)
     t.position_ready=ok
     if ok then ready=ready+1 else missing=missing+1;ui.report("N2N Mix Pan: "..t.name..": "..tostring(err).."\n") end
@@ -2111,13 +2126,12 @@ local function apply_dirty()
       if valid(t.track) and r.GetMediaTrackInfo_Value(t.track,"B_SHOWINMIXER")>0 then
         local f,msg=ensure_position_fx(t)
         if not f then error(msg,0) end
-        if t.model<0 or not t.timbre_allowed then position_only(t,f) end
         apply_pan(t,f)
       end
     end
     for t in pairs(dirty) do
       if valid(t.track) and r.GetMediaTrackInfo_Value(t.track,"B_SHOWINMIXER")>0 then
-        if fx_index(t) or perf_index(t) or t.model>=0 then
+        if fx_index(t) or perf_index(t) or t.timbre_allowed then
           local safe,msg=safe_row(t);if not safe then error(msg) end
           configure_perf(t)
           apply_row(t)
@@ -2922,7 +2936,20 @@ local function loop()
       ui.select_mode("report")
       r.MB(msg,"Auto Mix stopped",0)
     end
-  else install_visible_position() end
+  else
+    install_visible_position()
+    if r.time_precise()>=(ui.gain_scan_at or 0) then
+      ui.gain_scan_at=r.time_precise()+0.25
+      for _,t in ipairs(rows) do
+        local f=perf_index(t)
+        if f and t.timbre_allowed then
+          local ok,changed=ui.read_gain_ranges(t,f)
+          if ok and changed then dirty[t]=true end
+        end
+      end
+      if not stroke and not ui.pan_stroke then apply_dirty() end
+    end
+  end
   local ok,open=pcall(draw)
   if not ok then if job then fail(open) end;ui.report("N2N Mix GUI error: "..tostring(open).."\n");r.MB(tostring(open),"N2N Mix GUI error",0);return end
   if open then r.defer(loop) elseif job then finish("Closed. Undo to revert partial changes.") end
