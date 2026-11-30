@@ -513,6 +513,11 @@
     </reapack>
   </category>
   <category name="Effects">
+    <reapack name="N2N Dynamics Lite.jsfx" type="effect" desc="N2N Dynamics Lite">
+      <version name="1.0" author="Rock Kennedy">
+        <source>https://github.com/rockumk/AHS_Music_Tech/raw/58d79ca108a2acc418c68117268d29181607ec3d/Effects/N2N%20Dynamics%20Lite.jsfx</source>
+      </version>
+    </reapack>
     <reapack name="32_to_2_Downmix_N2N.jsfx" type="effect" desc="32_to_2_Downmix_N2N">
       <metadata>
         <description><![CDATA[{\rtf1\ansi\deff0{\fonttbl{\f0 \fswiss Helvetica;}{\f1 \fmodern Courier;}}
