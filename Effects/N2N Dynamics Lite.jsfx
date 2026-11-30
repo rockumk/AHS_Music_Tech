@@ -1,5 +1,5 @@
 desc:N2N Dynamics Lite
-version: 1.0
+version: 1.1
 author: Rock Kennedy
 about:
   # N2N Dynamics Lite
@@ -11,8 +11,8 @@ slider1:0<-100,100,0.5>Performance Intensity (%)
 slider2:0<0,17,1>-Reserved 2
 slider3:100<0,200,1>-Reserved 3
 slider4:100<0,200,1>-Reserved 4
-slider5:7<0,18,0.5>-Loud (+) Volume Range (dB)
-slider6:-4<-48,0,0.5>-Soft (-) Volume Range (dB)
+slider5:5.5<0,18,0.5>-Loud (+) Volume Range (dB)
+slider6:-3<-48,0,0.5>-Soft (-) Volume Range (dB)
 slider7:0<0,2,1>-Reserved 7
 slider8:1<0,2,1>-Reserved 8
 slider9:50<0,100,1>-Reserved 9
