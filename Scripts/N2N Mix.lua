@@ -1,5 +1,5 @@
 -- @description N2N Mix
--- @version 0.2.24
+-- @version 0.2.25
 -- @noindex
 -- First functional test. Requires the unchanged N2N Mix Meter.jsfx and ReaImGui.
 local r=reaper
@@ -1804,8 +1804,7 @@ local function intensity_cell(c,contour,ci)
     local b=contour[c.j][c.b or #s.bars]
     f0,f1=a.f0,b.f1
   elseif v==0 then f0,f1=0.5,0.5
-  elsedo f0,f1=section_fill[v],section_fill[v]
-  else f0,f1=0,0 end
+  else f0,f1=section_fill[v],section_fill[v] end
   local segments
   if v==5 and not c.b then
     segments={}
