@@ -1,5 +1,5 @@
 -- @description N2N Mix
--- @version 0.2.27
+-- @version 0.2.28
 -- @noindex
 -- First functional test. Requires the unchanged N2N Mix Meter.jsfx and ReaImGui.
 local r=reaper
@@ -166,7 +166,13 @@ local function read_sections()
     list[#list+1]=old.key
   end
   for j,s in ipairs(a) do
-    if s.a<0 or (j>1 and s.a<a[j-1].b-0.00001) then return nil,"Overlapping or negative-time regions are not supported." end
+    if s.a<0 then
+      return nil,string.format("Negative-time region: %s (ID %d), %.6f to %.6f s.",s.name,s.id,s.a,s.b)
+    end
+    if j>1 and s.a<a[j-1].b-0.00001 then
+      local prev=a[j-1]
+      return nil,string.format("Overlapping regions: %s (ID %d, %.6f–%.6f s) and %s (ID %d, %.6f–%.6f s). Overlap %.6f s.",prev.name,prev.id,prev.a,prev.b,s.name,s.id,s.a,s.b,math.min(prev.b,s.b)-s.a)
+    end
     local legacy_key=string.format("%d:%s:%.6f:%.6f",s.id,s.name,s.a,s.b)
     occurrences[s.name]=(occurrences[s.name] or 0)+1
     local occurrence=occurrences[s.name]
