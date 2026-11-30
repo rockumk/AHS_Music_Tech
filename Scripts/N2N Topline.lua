@@ -1,5 +1,5 @@
 -- @description N2N Topline
--- @version 5.4-dev.18
+-- @version 5.4-dev.19
 -- @author Rock Kennedy and Gemini 4 Hydrogen (which did an absolutely fabulous job of transforming the vision into solid Lua code)
 -- @about
 --   Numbers2Notes Topline Melody Editor (1200x640 minimum):
@@ -159,7 +159,7 @@ local state = {
 
   toolbar_h=50, regions_h=56, reserved_h=14, ruler_h=24, keyboard_w=152, hscroll_h=18, vscroll_w=18,
   vel_lane_h=68, param_bar_h=38, transport_h=52,
-  show_vel_lane=true, show_drawer=false, drawer_w=340,
+  show_vel_lane=true, show_drawer=false, drawer_w=340, loupe_size_pct=125,
 
   scroll_x_qn=0, scroll_y_px=0, px_per_qn=110, v_scale=1.0, has_saved_view=false,
   row_y={}, row_h={}, total_h=0,
@@ -200,7 +200,7 @@ local function save_global_prefs()
   local s = function(k, v) reaper.SetExtState(EXT_GLOBAL_SEC, k, tostring(v), true) end
   s("dark_mode", CONFIG.dark_mode and "1" or "0"); s("auto_scroll", state.auto_scroll and "1" or "0")
   s("use_frameless", state.use_frameless and "1" or "0"); s("phrase_paste_mode", state.phrase_paste_mode)
-  s("show_vel_lane", state.show_vel_lane and "1" or "0"); s("show_drawer", state.show_drawer and "1" or "0")
+  s("loupe_size_pct", state.loupe_size_pct); s("show_vel_lane", state.show_vel_lane and "1" or "0"); s("show_drawer", state.show_drawer and "1" or "0")
   s("harmony_border_style", state.harmony_border_style); s("grid_idx", state.grid_idx)
   s("triplet", state.triplet and "1" or "0"); s("snap", state.snap and "1" or "0")
   s("mpe_release_tail_ms", state.mpe_release_tail_ms); s("in_scale_h", state.in_scale_h)
@@ -231,6 +231,7 @@ local function load_global_prefs()
   local rt=tonumber(g("mpe_release_tail_ms")); if rt and rt>=50 and rt<=5000 then state.mpe_release_tail_ms=math.floor(rt) end
   local ih=tonumber(g("in_scale_h")); if ih and ih>=16 and ih<=64 then state.in_scale_h=math.floor(ih) end
   local function rn(k, lo, hi, d) local v=tonumber(g(k)); return v and clamp(v, lo, hi) or d end
+  state.loupe_size_pct = rn("loupe_size_pct", 75, 200, 125)
   state.harm_h_frac = rn("harm_h_frac", 0.25, 1.0, 0.98)
   state.harm_pad_l  = rn("harm_pad_l",  -4,   12,  2)
   state.harm_pad_r  = rn("harm_pad_r",  -4,   12,  0)
@@ -1979,10 +1980,12 @@ local function draw_zoom_loupe(canvas_w, grid_bottom_y)
   if not is_grid_drag and (mx < left_x or mx >= right_x or my < top_area or my >= grid_bottom_y) then return end
   if (right_x - left_x) < 120 or (grid_bottom_y - top_area) < 80 then return end
 
-  local lw = math.floor(math.min(380, right_x - left_x - 8))
-  local lh = math.floor(math.min(200, grid_bottom_y - top_area - 8))
+  local size = state.loupe_size_pct / 100
+  local lw = math.floor(math.min(380 * size, right_x - left_x - 8))
+  local lh = math.floor(math.min(200 * size, grid_bottom_y - top_area))
   local lx = math.floor(clamp(mx - lw * 0.5, left_x + 4, right_x - lw - 4))
-  local ly = math.floor(clamp(my - lh * 0.5, top_area + 4, grid_bottom_y - lh - 4))
+  -- The loupe must cover the very first and last editable pixel rows.
+  local ly = math.floor(clamp(my - lh * 0.5, top_area, grid_bottom_y - lh))
 
   local zoom_x = 3.0
   local z_px_per_qn = state.px_per_qn * zoom_x
@@ -2003,17 +2006,22 @@ local function draw_zoom_loupe(canvas_w, grid_bottom_y)
     pitch_fy=function(pf) return pitch_float_to_screen_y(pf) - ly end,
     px_per_qn=z_px_per_qn, draw_subdiv=true, draw_bass=false, collect_handles=false,
   })
+  -- Keep the legend away from the pitch currently under the pointer.
+  local label_y = (my - ly < lh * 0.5) and (lh - 23) or 5
   set_col(CONFIG.dark_mode and {0.08,0.09,0.12} or {0.92,0.93,0.96}, 0.82)
-  draw_filled_roundrect(6, 5, 118, 18, 4)
+  draw_filled_roundrect(6, label_y, 118, 18, 4)
   set_col(CONFIG.dark_mode and {0.92,0.94,0.98} or {0.16,0.18,0.22})
-  gfx.setfont(1, "Segoe UI", 11); draw_text_centered("Zoom 3x  |  1/4 Subdiv", 6, 5, 118, 18)
+  gfx.setfont(1, "Segoe UI", 11); draw_text_centered("Zoom 3x  |  1/4 Subdiv", 6, label_y, 118, 18)
 
   gfx.dest = -1
   set_col({0, 0, 0}, 0.38); draw_filled_roundrect(lx + 3, ly + 4, lw, lh, 6)
   gfx.mode = 0; gfx.set(1, 1, 1, 1)
   gfx.blit(1, 1, 0, 0, 0, lw, lh, lx, ly, lw, lh)
   set_col(CONFIG.dark_mode and {0.42,0.72,1.0} or {0.22,0.45,0.78}, 0.95)
-  gfx.rect(lx, ly, lw, lh, 0); gfx.rect(lx + 1, ly + 1, lw - 2, lh - 2, 0)
+  -- Avoid masking the top/bottom editable pitch when the loupe meets the grid edge.
+  gfx.line(lx,ly,lx,ly+lh-1); gfx.line(lx+lw-1,ly,lx+lw-1,ly+lh-1)
+  if ly>top_area then gfx.line(lx,ly,lx+lw-1,ly) end
+  if ly+lh<grid_bottom_y then gfx.line(lx,ly+lh-1,lx+lw-1,ly+lh-1) end
 end
 
 local function draw_horizontal_scrollbar(canvas_w, scroll_y)
@@ -2318,6 +2326,7 @@ local function draw_lanes_drawer()
   gfx.setfont(1, "Segoe UI", 15); set_col(CONFIG.dark_mode and {0.92,0.94,0.97} or {0.16,0.18,0.22}); draw_text_left("Preferences", dx + 14, dy + 6, state.drawer_w - 28, 22)
 
   local y, hw = dy + 32, (state.drawer_w - 34) * 0.5
+  draw_slider("loupe_size_pct", dx+14, y, state.drawer_w-28, 22, state.loupe_size_pct, 75, 200, "Zoom Loupe Size", "%s: %d%%", function(v) state.loupe_size_pct=math.floor(v/5+0.5)*5 end); y=y+25
   draw_slider("in_scale_h", dx + 14, y, state.drawer_w - 28, 22, state.in_scale_h, 16, 64, "Lane Height (Locked)", "%s: %d px", function(v) state.in_scale_h = math.floor(v + 0.5); rebuild_row_layout() end); y = y + 25
   draw_slider("mpe_tail_ms", dx + 14, y, state.drawer_w - 28, 22, state.mpe_release_tail_ms, 50, 2500, "MPE Release Tail", "%s: %d ms", function(v) state.mpe_release_tail_ms = math.floor(v/10+0.5)*10 end); y = y + 25
 
@@ -2506,7 +2515,7 @@ local function handle_mouse()
       if sid == "mpe_tail_ms" then save_global_prefs(); sync_section_clips()
       elseif sid:match("^sel_") or sid:match("^vib_") or sid == "swing_pct" or sid == "performance_nudge" then sync_section_clips()
       elseif sid == "in_scale_h" then save_global_prefs(); save_project_state()
-      elseif sid:match("^geom_") then save_global_prefs() end
+      elseif sid:match("^geom_") or sid=="loupe_size_pct" then save_global_prefs() end
       state.active_slider = nil
     end
     state.last_mouse_cap = cap; return
