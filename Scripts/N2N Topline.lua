@@ -1,5 +1,5 @@
 -- @description N2N Topline
--- @version 5.4-dev.20
+-- @version 5.4-dev.21
 -- @author Rock Kennedy and Gemini 4 Hydrogen (which did an absolutely fabulous job of transforming the vision into solid Lua code)
 -- @about
 --   Numbers2Notes Topline Melody Editor (1200x640 minimum):
@@ -2305,11 +2305,17 @@ local function draw_transport_bar(canvas_w)
   tx=tx+9
   state.transport_button("open_n2n",tx,ty,156,th,"Open Numbers2Notes",false,nil,state.open_numbers2notes)
   tx=tx+168
+  local play_qn=(ps&5)~=0 and reaper.TimeMap2_timeToQN(0,reaper.GetPlayPosition()) or nil
   for i,sec in ipairs(state.sections) do
     if not sec.deleted and tx+32<=canvas_w-160 then
       register_btn("jmp_"..i,tx,ty,30,th,sec.name:sub(1,1):upper(),true,function()
         local shifted=(gfx.mouse_cap&8)~=0;state.cue_section(sec,shifted and 1 or 0,shifted)
       end,sec.rgb)
+      if play_qn and play_qn>=sec.start_qn and play_qn<sec.end_qn then
+        set_col({1,1,.25},.35);gfx.rect(tx+1,ty+1,28,th-2,0)
+        set_col({1,1,.25},.70);gfx.rect(tx+2,ty+2,26,th-4,0)
+        set_col({1,1,.65},1);gfx.rect(tx+3,ty+3,24,th-6,0)
+      end
       if gfx.mouse_x>=tx and gfx.mouse_x<=tx+30 and gfx.mouse_y>=ty and gfx.mouse_y<=ty+th then state.hover_section(sec,tx,ty,30,th) end
       tx=tx+34
     end
