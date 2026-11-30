@@ -1,5 +1,5 @@
 -- @description Numbers2Notes
--- @version 2.0.4-dev.74
+-- @version 2.0.4-dev.75
 -- @author Rock Kennedy
 -- @about
 --   # Numbers2Notes 2.0.3
@@ -5282,6 +5282,22 @@ function orgainize_input_into_bars(oiib_error_log) -- PLACE ALL THE USER INPUT I
             section_close_start, section_close_end = string.find(progression, end_char, i + 1, true)
 
             if section_close_end then
+                -- Flush a pending complete bar before a section marker even
+                -- if the form support file did not append a separator.
+                if not oiib_last_char_is_space and not oiib_inmeasure and measure and measure~="" then
+                    oiib_measurecount = oiib_measurecount + 1
+                    oiib_measure_ticks = oiib_measuremultiple * G_time_signature_top * G_ticks_per_measure
+                    measuremultiplelist[oiib_measurecount] = oiib_measure_ticks
+                    if measure:sub(1,1)=="=" then
+                        table.insert(chord_table, oiib_measurecount, {0,0,0,measure})
+                    else
+                        table.insert(chord_table, oiib_measurecount, {splitbar and 1 or 0,oiib_measuremultiple,oiib_measure_ticks,measure})
+                    end
+                    measure=""
+                    splitbar=false
+                    oiib_measuremultiple=1
+                    oiib_last_char_is_space=true
+                end
                 section_name = string.sub(progression, i, section_close_end)
                 oiib_measurecount = oiib_measurecount + 1
                 oiib_measure_ticks = 0
