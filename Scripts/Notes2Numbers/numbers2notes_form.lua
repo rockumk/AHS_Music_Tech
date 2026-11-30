@@ -1,5 +1,5 @@
 -- @description numbers2notes_form
--- @version 1.1.1
+-- @version 1.1.2
 -- @author Rock Kennedy
 -- @noindex
 -- @about
@@ -196,7 +196,7 @@ local form = {
             if section_content then
                 local replace_name = G_section_replacement_table[v] or v
                 updated_text_to_process = updated_text_to_process .. "{$" .. replace_name .. "$}\n"
-                updated_text_to_process = updated_text_to_process .. section_content
+                updated_text_to_process = updated_text_to_process .. section_content .. "\n"
             else
                 errormessage = errormessage .. "Section {" .. v .. "} was found in the Form but missing in the Chart!\n"
             end
