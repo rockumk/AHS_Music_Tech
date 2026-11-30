@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<index version="1" name="AHS_Music_Tech" commit="58d79ca108a2acc418c68117268d29181607ec3d">
+<index version="1" name="AHS_Music_Tech" commit="cf64d983a4648788447fc48c6f429211ea979645">
   <category name="Data/DrumArranger">
     <reapack name="[8-BIT] 01 Game Over.txt" type="midinotenames">
       <version name="1.2" author="Rock Kennedy" time="2026-03-31T03:52:35Z">
@@ -1116,6 +1116,9 @@
       </metadata>
       <version name="1.0" author="Rock Kennedy">
         <source>https://github.com/rockumk/AHS_Music_Tech/raw/58d79ca108a2acc418c68117268d29181607ec3d/Effects/N2N%20Dynamics%20Lite.jsfx</source>
+      </version>
+      <version name="1.1" author="Rock Kennedy" time="2026-11-30T04:23:27Z">
+        <source>https://github.com/rockumk/AHS_Music_Tech/raw/cf64d983a4648788447fc48c6f429211ea979645/Effects/N2N%20Dynamics%20Lite.jsfx</source>
       </version>
     </reapack>
     <reapack name="N2N Scale Drone.jsfx" type="effect" desc="N2N Scale Drone">
