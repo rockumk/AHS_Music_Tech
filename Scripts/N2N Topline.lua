@@ -1,5 +1,5 @@
 -- @description N2N Topline
--- @version 5.4-dev.19
+-- @version 5.4-dev.20
 -- @author Rock Kennedy and Gemini 4 Hydrogen (which did an absolutely fabulous job of transforming the vision into solid Lua code)
 -- @about
 --   Numbers2Notes Topline Melody Editor (1200x640 minimum):
@@ -159,7 +159,7 @@ local state = {
 
   toolbar_h=50, regions_h=56, reserved_h=14, ruler_h=24, keyboard_w=152, hscroll_h=18, vscroll_w=18,
   vel_lane_h=68, param_bar_h=38, transport_h=52,
-  show_vel_lane=true, show_drawer=false, drawer_w=340, loupe_size_pct=125,
+  show_vel_lane=true, show_drawer=false, drawer_w=340, loupe_size_pct=100,
 
   scroll_x_qn=0, scroll_y_px=0, px_per_qn=110, v_scale=1.0, has_saved_view=false,
   row_y={}, row_h={}, total_h=0,
@@ -200,7 +200,7 @@ local function save_global_prefs()
   local s = function(k, v) reaper.SetExtState(EXT_GLOBAL_SEC, k, tostring(v), true) end
   s("dark_mode", CONFIG.dark_mode and "1" or "0"); s("auto_scroll", state.auto_scroll and "1" or "0")
   s("use_frameless", state.use_frameless and "1" or "0"); s("phrase_paste_mode", state.phrase_paste_mode)
-  s("loupe_size_pct", state.loupe_size_pct); s("show_vel_lane", state.show_vel_lane and "1" or "0"); s("show_drawer", state.show_drawer and "1" or "0")
+  s("loupe_size_pct_v2", state.loupe_size_pct); s("show_vel_lane", state.show_vel_lane and "1" or "0"); s("show_drawer", state.show_drawer and "1" or "0")
   s("harmony_border_style", state.harmony_border_style); s("grid_idx", state.grid_idx)
   s("triplet", state.triplet and "1" or "0"); s("snap", state.snap and "1" or "0")
   s("mpe_release_tail_ms", state.mpe_release_tail_ms); s("in_scale_h", state.in_scale_h)
@@ -231,7 +231,7 @@ local function load_global_prefs()
   local rt=tonumber(g("mpe_release_tail_ms")); if rt and rt>=50 and rt<=5000 then state.mpe_release_tail_ms=math.floor(rt) end
   local ih=tonumber(g("in_scale_h")); if ih and ih>=16 and ih<=64 then state.in_scale_h=math.floor(ih) end
   local function rn(k, lo, hi, d) local v=tonumber(g(k)); return v and clamp(v, lo, hi) or d end
-  state.loupe_size_pct = rn("loupe_size_pct", 75, 200, 125)
+  state.loupe_size_pct = rn("loupe_size_pct_v2", 55, 145, 100)
   state.harm_h_frac = rn("harm_h_frac", 0.25, 1.0, 0.98)
   state.harm_pad_l  = rn("harm_pad_l",  -4,   12,  2)
   state.harm_pad_r  = rn("harm_pad_r",  -4,   12,  0)
@@ -1981,8 +1981,8 @@ local function draw_zoom_loupe(canvas_w, grid_bottom_y)
   if (right_x - left_x) < 120 or (grid_bottom_y - top_area) < 80 then return end
 
   local size = state.loupe_size_pct / 100
-  local lw = math.floor(math.min(380 * size, right_x - left_x - 8))
-  local lh = math.floor(math.min(200 * size, grid_bottom_y - top_area))
+  local lw = math.floor(math.min(532 * size, right_x - left_x - 8))
+  local lh = math.floor(math.min(280 * size, grid_bottom_y - top_area))
   local lx = math.floor(clamp(mx - lw * 0.5, left_x + 4, right_x - lw - 4))
   -- The loupe must cover the very first and last editable pixel rows.
   local ly = math.floor(clamp(my - lh * 0.5, top_area, grid_bottom_y - lh))
@@ -2326,7 +2326,7 @@ local function draw_lanes_drawer()
   gfx.setfont(1, "Segoe UI", 15); set_col(CONFIG.dark_mode and {0.92,0.94,0.97} or {0.16,0.18,0.22}); draw_text_left("Preferences", dx + 14, dy + 6, state.drawer_w - 28, 22)
 
   local y, hw = dy + 32, (state.drawer_w - 34) * 0.5
-  draw_slider("loupe_size_pct", dx+14, y, state.drawer_w-28, 22, state.loupe_size_pct, 75, 200, "Zoom Loupe Size", "%s: %d%%", function(v) state.loupe_size_pct=math.floor(v/5+0.5)*5 end); y=y+25
+  draw_slider("loupe_size_pct", dx+14, y, state.drawer_w-28, 22, state.loupe_size_pct, 55, 145, "Zoom Loupe Size", "%s: %d%%", function(v) state.loupe_size_pct=math.floor(v/5+0.5)*5 end); y=y+25
   draw_slider("in_scale_h", dx + 14, y, state.drawer_w - 28, 22, state.in_scale_h, 16, 64, "Lane Height (Locked)", "%s: %d px", function(v) state.in_scale_h = math.floor(v + 0.5); rebuild_row_layout() end); y = y + 25
   draw_slider("mpe_tail_ms", dx + 14, y, state.drawer_w - 28, 22, state.mpe_release_tail_ms, 50, 2500, "MPE Release Tail", "%s: %d ms", function(v) state.mpe_release_tail_ms = math.floor(v/10+0.5)*10 end); y = y + 25
 
