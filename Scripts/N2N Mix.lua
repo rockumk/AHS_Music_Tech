@@ -1,5 +1,5 @@
 -- @description N2N Mix
--- @version 0.2.22
+-- @version 0.2.23
 -- @noindex
 -- First functional test. Requires the unchanged N2N Mix Meter.jsfx and ReaImGui.
 local r=reaper
@@ -969,6 +969,21 @@ local function apply_master(gain)
     end
   end
   write_points(master,contour_points(bars,gain))
+end
+function ui.apply_estimated_master()
+  if not master or #sections==0 then return end
+  local needed=fx_index(master)~=nil
+  local contour=intensity_contour()
+  for _,bars in ipairs(contour) do
+    for _,b in ipairs(bars) do
+      if math.min(b.f0,b.f1)<0.25 then needed=true end
+    end
+  end
+  if needed then
+    local safe,msg=safe_row(master);if not safe then error(msg,0) end
+    ensure_fx(master)
+    apply_master(num("mastergain",0))
+  end
 end
 local function save_cells(t,j)
   local s=sections[j]
@@ -2113,6 +2128,8 @@ local function install_visible_position()
     t.position_ready=ok
     if ok then ready=ready+1 else missing=missing+1;ui.report("N2N Mix Pan: "..t.name..": "..tostring(err).."\n") end
   end
+  local master_ok,master_err=pcall(ui.apply_estimated_master)
+  if not master_ok then ui.report("N2N Mix master fade: "..tostring(master_err).."\n");status=tostring(master_err) end
   r.Undo_EndBlock2(proj,"N2N Mix: initialize track position",-1)
   if missing>0 then
     local msg=string.format("Position ready on %d/%d tracks. Update Performance Dynamics with slider 11; see Report.",ready,#rows)
@@ -2126,12 +2143,7 @@ local function apply_dirty()
   r.Undo_BeginBlock2(proj)
   local ok,e=pcall(function()
     if master_dirty and master then
-      local needed=fx_index(master)~=nil
-      for _,s in ipairs(sections) do for _,b in ipairs(s.bars) do if b.int==6 then needed=true end end end
-      if needed then
-        local safe,msg=safe_row(master);if not safe then error(msg) end
-        ensure_fx(master);apply_master(num("mastergain",0))
-      end
+      ui.apply_estimated_master()
     end
     for t in pairs(pan_dirty) do
       if valid(t.track) and r.GetMediaTrackInfo_Value(t.track,"B_SHOWINMIXER")>0 then
