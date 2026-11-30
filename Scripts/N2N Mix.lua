@@ -1,5 +1,5 @@
 -- @description N2N Mix
--- @version 0.2.18
+-- @version 0.2.19
 -- @noindex
 -- First functional test. Requires the unchanged N2N Mix Meter.jsfx and ReaImGui.
 local r=reaper
@@ -8,7 +8,7 @@ local NS="N2N_Mix_Analysis_v1"
 local STORE="N2N Mix v1"
 local MAX=256
 local FXNAME="N2N Mix Meter"
-local PERFNAME="Performance Dynamics"
+local PERFNAME="N2N Dynamics"
 local timbres={"None","Brass / Sax","Drums","Acoustic Guitar","Voice","Piano","Bowed Strings","Electric Bass","Upright Bass","Electric Guitar","Small Plucked","Clarinet","Flute","Double Reeds","Low Brass / Bari Sax"}
 local roles={"Lead Vocal","Lead Instrument","Drums","Bass","Primary Accomp.","BG Vocals","Secondary Accomp.","Traditional Arp","Pad / Texture","Effects","Unclassified","Buss"}
 local defaults={-22,-24,-25,-25,-27,-28,-30,-32,-35,-40,-30,-27}
@@ -326,10 +326,13 @@ local function active_env(env)
 end
 local function is_performance_name(n)
   n=(n or ""):lower()
-  return n:find("performance dynamics",1,true) or n:find("tickle whale",1,true)
+  return n:find("performance dynamics",1,true) or n:find("n2n dynamics",1,true) or n:gsub("[%s%-_]",""):find("ticklewhale",1,true)
 end
 local function has_position(t,f)
   if not f or f<0 or r.TrackFX_GetNumParams(t.track,f)<=10 then return false end
+  local _,fxname=r.TrackFX_GetFXName(t.track,f,"")
+  -- VST3 mapping is intentionally deferred; never write JSFX indices to it.
+  if fxname:lower():gsub("[%s%-_]",""):find("ticklewhale",1,true) then return false end
   local ok,name=r.TrackFX_GetParamName(t.track,f,10,"")
   local _,lo,hi=r.TrackFX_GetParam(t.track,f,10)
   return ok and (name:lower():find("position",1,true) or name:lower():find("pan",1,true)) and lo and hi and lo<=-100 and hi>=100
@@ -363,7 +366,8 @@ local function safe_row(t)
   if pf then
     local _,n=r.TrackFX_GetFXName(t.track,pf,"")
     if not is_performance_name(n) then return false,"Owned Performance Dynamics GUID mismatch: "..t.name end
-    if i and pf~=i-1 then return false,"Move Performance Dynamics immediately before N2N Mix Meter: "..t.name end
+    if i and pf~=i-1 then return false,"Move dynamics processor immediately before N2N Mix Meter: "..t.name end
+    if not has_position(t,pf) then return false,"Unsupported dynamics parameter layout: "..t.name end
     local pe=r.GetFXEnvelope(t.track,pf,0,false)
     if pe and r.CountAutomationItems(pe)>0 then return false,"Performance intensity envelope has automation items: "..t.name end
   end
@@ -374,6 +378,7 @@ local function ensure_fx(t)
   if f then return f end
   local at=-1000-r.TrackFX_GetCount(t.track)
   f=r.TrackFX_AddByName(t.track,"JS: N2N Mix Meter.jsfx",false,at)
+  if f<0 then f=r.TrackFX_AddByName(t.track,"JS: N2N Mix Meter",false,at) end
   if f<0 then f=r.TrackFX_AddByName(t.track,"JS: N2N Mix Meter (diagnostic)",false,at) end
   if f<0 then error("Install N2N Mix Meter.jsfx first.") end
   t.fxguid=r.TrackFX_GetFXGUID(t.track,f)
@@ -633,7 +638,7 @@ local function ensure_position_fx(t)
       end
     end
     if found then
-      if not has_position(t,found) then return nil,"Update Performance Dynamics: "..t.name.." (no Position slider 11)" end
+      if not has_position(t,found) then return nil,"Update N2N Dynamics: "..t.name.." (no Position slider 11)" end
       for _,p in ipairs({0,10}) do
         local e=r.GetFXEnvelope(t.track,found,p,false)
         if e and active_env(e) then return nil,"Existing unowned performance automation: "..t.name end
@@ -643,25 +648,39 @@ local function ensure_position_fx(t)
       if not stopped() then return nil,"Stop transport to install Performance Dynamics." end
       local meter=fx_index(t)
       local at=meter or r.TrackFX_GetCount(t.track)
-      f=r.TrackFX_AddByName(t.track,"JS: Performance Dynamics.jsfx",false,-1000-at)
-      if f<0 then f=r.TrackFX_AddByName(t.track,"JS: Performance Dynamics",false,-1000-at) end
-      if f<0 then return nil,"Install the updated Performance Dynamics JSFX." end
-      if not has_position(t,f) then
-        r.TrackFX_Delete(t.track,f)
-        return nil,"Installed Performance Dynamics has no Position slider 11. Update the JSFX."
+      local candidates={{"JS: N2N Dynamics.jsfx",false},{"JS: N2N Dynamics",false},{"JS: N2N Dynamics Lite.jsfx",true},{"JS: N2N Dynamics Lite",true}}
+      for _,candidate in ipairs(candidates) do
+        local added=r.TrackFX_AddByName(t.track,candidate[1],false,-1000-at)
+        if added>=0 then
+          local _,name=r.TrackFX_GetFXName(t.track,added,"")
+          local key=name:lower()
+          local lite=key:find("n2n dynamics lite",1,true)~=nil
+          if key:find("n2n dynamics",1,true) and lite==candidate[2] and has_position(t,added) then
+            f=added;break
+          end
+          r.TrackFX_Delete(t.track,added)
+        end
       end
+      if not f or f<0 then return nil,"Install N2N Dynamics or N2N Dynamics Lite." end
     end
     t.perfguid=r.TrackFX_GetFXGUID(t.track,f)
     r.GetSetMediaTrackInfo_String(t.track,"P_EXT:N2N_PERF_FX",t.perfguid,true)
   end
-  if not has_position(t,f) then return nil,"Update Performance Dynamics: "..t.name.." (no Position slider 11)" end
+  if not has_position(t,f) then return nil,"Update N2N Dynamics: "..t.name.." (no Position slider 11)" end
   local meter=fx_index(t)
-  if meter and f~=meter-1 then return nil,"Move Performance Dynamics immediately before N2N Mix Meter: "..t.name end
-  if r.TrackFX_GetOffline(t.track,f) then return nil,"Bring Performance Dynamics online: "..t.name end
+  if meter and f~=meter-1 then return nil,"Move dynamics processor immediately before N2N Mix Meter: "..t.name end
+  if r.TrackFX_GetOffline(t.track,f) then return nil,"Bring dynamics processor online: "..t.name end
   return f
 end
 -- None means no expressive intensity, not bypass of the entire pan processor.
 local function position_only(t,f)
+  local _,name=r.TrackFX_GetFXName(t.track,f,"")
+  if name:lower():find("n2n dynamics lite",1,true) then
+    r.TrackFX_SetEnabled(t.track,f,true)
+    write_points(t,{{0,0,0}},f,-100,100,0)
+    t.perfplan=nil
+    return
+  end
   local _,room=r.GetSetMediaTrackInfo_String(t.track,"P_EXT:N2N_PERF_SAVED_ROOM","",false)
   if room=="" then
     r.GetSetMediaTrackInfo_String(t.track,"P_EXT:N2N_PERF_SAVED_ROOM",tostring(r.TrackFX_GetParam(t.track,f,8)),true)
@@ -800,27 +819,17 @@ local function configure_perf(t)
     ui.mirror_mix_points(t,{{0,0,1}},"intensity")
     return
   end
-  local meter=ensure_fx(t)
-  if not f then
-    for i=0,r.TrackFX_GetCount(t.track)-1 do
-      local _,n=r.TrackFX_GetFXName(t.track,i,"")
-      if is_performance_name(n) then error("Unowned Performance Dynamics on "..t.name.."; remove it or use None.",0) end
-    end
-    if not stopped() then error("Stop playback to install Performance Dynamics: "..t.name,0) end
-    f=r.TrackFX_AddByName(t.track,"JS: Performance Dynamics.jsfx",false,-1000-meter)
-    if f<0 then f=r.TrackFX_AddByName(t.track,"JS: Performance Dynamics (14-Instrument Clean Headroom Prototype)",false,-1000-meter) end
-    if f<0 then error("Install Performance Dynamics.jsfx first.",0) end
-    t.perfguid=r.TrackFX_GetFXGUID(t.track,f)
-    r.GetSetMediaTrackInfo_String(t.track,"P_EXT:N2N_PERF_FX",t.perfguid,true)
-  end
-  if f~=fx_index(t)-1 then error("Performance Dynamics must immediately precede the meter: "..t.name,0) end
-  if r.TrackFX_GetOffline(t.track,f) then error("Bring Performance Dynamics online: "..t.name,0) end
+  ensure_fx(t)
+  local msg
+  f,msg=ensure_position_fx(t)
+  if not f then error(msg,0) end
   r.TrackFX_SetEnabled(t.track,f,true)
-  restore_performance_room(t,f)
-  r.TrackFX_SetParam(t.track,f,1,t.model)
-  -- Preserve user-adjustable timbre, room and timing settings. This initial
-  -- integration requires the supplied boost/cut volume mode.
-  r.TrackFX_SetParam(t.track,f,6,0)
+  local _,name=r.TrackFX_GetFXName(t.track,f,"")
+  if not name:lower():find("n2n dynamics lite",1,true) then
+    restore_performance_room(t,f)
+    r.TrackFX_SetParam(t.track,f,1,t.model)
+    r.TrackFX_SetParam(t.track,f,6,0)
+  end
   t.perfboost=r.TrackFX_GetParam(t.track,f,4)
   t.perfcut=math.abs(r.TrackFX_GetParam(t.track,f,5))
   t.perfplan=make_perf_plan(t)
