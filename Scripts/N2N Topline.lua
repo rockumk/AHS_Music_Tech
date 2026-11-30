@@ -1,5 +1,5 @@
 -- @description N2N Topline
--- @version 5.4-dev.16
+-- @version 5.4-dev.17
 -- @author Rock Kennedy and Gemini 4 Hydrogen (which did an absolutely fabulous job of transforming the vision into solid Lua code)
 -- @about
 --   Numbers2Notes Topline Melody Editor (1200x640 minimum):
@@ -367,7 +367,8 @@ local function snap_floor_qn(qn, step_override)
 end
 
 local function is_z_zoom_held()
-  if (gfx.mouse_cap & 4) == 4 then return false end
+  if state.zoom_latched then return true end
+  if (gfx.mouse_cap & (4|16)) ~= 0 then return false end
   return gfx.getchar(122) > 0 or gfx.getchar(90) > 0
 end
 
@@ -1071,7 +1072,7 @@ local function update_previews()
   local now = reaper.time_precise()
   for i = #state.previews, 1, -1 do if now >= state.previews[i].expire then send_midi_note_off(state.previews[i].pitch, state.previews[i].chan); table.remove(state.previews, i) end end
   state.dispatch_preview_events(now)
-  if state.preview_route and #state.previews==0 and #state.preview_events==0 and not next(state.preview_sounding) and not state.kbd_held_pitch and now>=(state.preview_release_at or 0) then state.restore_preview_route() end
+  if (reaper.GetPlayState()&4)==0 and state.preview_route and #state.previews==0 and #state.preview_events==0 and not next(state.preview_sounding) and not state.kbd_held_pitch and now>=(state.preview_release_at or 0) then state.restore_preview_route() end
 end
 
 local function on_script_exit()
@@ -1256,7 +1257,9 @@ function state.capture_piano(pitch)
     push_undo()
     state.notes[#state.notes+1]=make_default_note({id=state.next_note_id,start_qn=old.qn,end_qn=math.max(old.qn+0.015625,q),pitch=old.pitch,vel=old.vel,section_uid=sec and sec.uid or state.selected_section_uid})
     state.next_note_id=state.next_note_id+1; state.piano_capture=nil
-    compute_section_overflows(); sync_section_clips()
+    compute_section_overflows()
+    if rec then state.piano_capture_dirty=true; save_project_state()
+    else state.piano_capture_dirty=nil; sync_section_clips() end
   end
   if rec and pitch then
     local t=reaper.GetPlayPosition()
@@ -1406,6 +1409,16 @@ local function register_btn(id, x, y, w, h, label, active, on_click, custom_acti
   set_col(bg); draw_filled_roundrect(bx, by, bw, bh, 6)
   set_col((active or custom_rest_bg) and contrast_text_col(bg) or (CONFIG.dark_mode and {0.88,0.90,0.94} or {0.18,0.21,0.26}))
   gfx.setfont(1, "Segoe UI", 14); draw_text_centered(label, bx, by, bw, bh)
+  local marks=({tool_draw={1},tool_select={1},tool_harmony={1},tool_mpe={3},autoscroll_btn={1},clear_sel_btn={1},open_instrument={6},drawer_btn={1},zoom_toggle={1}})[id]
+  if marks then
+    local tw,th=gfx.measurestr(label)
+    local tx,ty=math.floor(bx+(bw-tw)*0.5),math.floor(by+(bh-th)*0.5)
+    for _,i in ipairs(marks) do
+      local a=gfx.measurestr(label:sub(1,i-1))
+      local b=gfx.measurestr(label:sub(1,i))
+      gfx.line(tx+a,ty+th-1,tx+b-1,ty+th-1,1)
+    end
+  end
 end
 
 local function draw_slider(id, x, y, w, h, val, min_v, max_v, label, fmt, on_change)
@@ -1448,6 +1461,15 @@ local function draw_custom_titlebar_and_resize_grip()
   gfx.line(gfx.w - 13, gfx.h - 3, gfx.w - 3, gfx.h - 13); gfx.line(gfx.w - 9, gfx.h - 3, gfx.w - 3, gfx.h - 9); gfx.line(gfx.w - 5, gfx.h - 3, gfx.w - 3, gfx.h - 5)
 end
 
+function state.open_instrument()
+    local tr=state.output_track
+    if tr and reaper.ValidatePtr2(owner_project,tr,"MediaTrack*") then
+      local fx=reaper.TrackFX_GetInstrument(tr)
+      if fx>=0 then reaper.TrackFX_Show(tr,fx,3);return end
+    end
+    state.status_msg="Select an output track with an instrument first."
+end
+
 local function draw_toolbar()
   local ty = state.titlebar_h
   set_col(CONFIG.dark_mode and {0.13,0.14,0.17} or {0.98,0.98,0.99}); gfx.rect(0, ty, gfx.w, state.toolbar_h, 1)
@@ -1473,6 +1495,7 @@ local function draw_toolbar()
     if choice == 1 then select_output_track(nil) elseif choice == 2 then state.auto_arm_preview = not state.auto_arm_preview; apply_auto_arm_if_enabled(state.output_track); save_project_state()
     elseif choice >= 3 and choice <= #tracks + 2 then select_output_track(tracks[choice - 2]) end
   end); x = x + 118
+  register_btn("open_instrument", x, y, 116, h, "Open Instrument", false, state.open_instrument); x=x+120
 
   local cm_lbl, cm_col, cm_act = "Commit", nil, false
   if state.commit_state == "committed" then cm_lbl = (state.audition_mode == "draft") and "Draft Audition" or "Committed ✓"; cm_col = (state.audition_mode == "draft") and {0.22,0.45,0.78} or {0.18,0.56,0.34}; cm_act = true
@@ -1532,14 +1555,7 @@ local function draw_toolbar()
 
   register_btn("autoscroll_btn", x, y, 74, h, "AutoScroll", state.auto_scroll, function() state.auto_scroll = not state.auto_scroll; save_global_prefs() end); x = x + 78
   register_btn("clear_sel_btn", x, y, 66, h, "Clear Sel", false, function() deselect_all(); state.status_msg = "Selection cleared" end); x = x + 70
-  register_btn("open_instrument", x, y, 116, h, "Open Instrument", false, function()
-    local tr=state.output_track
-    if tr and reaper.ValidatePtr2(owner_project,tr,"MediaTrack*") then
-      local fx=reaper.TrackFX_GetInstrument(tr)
-      if fx>=0 then reaper.TrackFX_Show(tr,fx,3);return end
-    end
-    state.status_msg="Select an output track with an instrument first."
-  end); x=x+120
+
 
   local deleted_secs = {}; for _, s in ipairs(state.sections) do if s.deleted then table.insert(deleted_secs, s) end end
   if #deleted_secs > 0 then
@@ -2050,6 +2066,7 @@ local function draw_bottom_controls(canvas_w)
 
   set_col(bg); gfx.rect(0, param_y, canvas_w, state.param_bar_h, 1); set_col(border, 0.75); gfx.line(0, param_y, canvas_w, param_y)
   local cx = 8
+  register_btn("zoom_toggle", cx, param_y + 5, 58, 28, "Zoom", state.zoom_latched==true, function() state.zoom_latched=not state.zoom_latched end); cx=cx+62
   register_btn("show_vel_btn", cx, param_y + 5, 72, 28, "Show Vel", state.show_vel_lane, function() state.show_vel_lane = not state.show_vel_lane; save_global_prefs() end); cx = cx + 76
   register_btn("mpe_toggle", cx, param_y + 5, 68, 28, "MPE:" .. (state.mpe_enabled and "ON" or "OFF"), state.mpe_enabled, function() state.stop_preview_notes(); state.mpe_enabled = not state.mpe_enabled; load_track_note_names(state.output_track); save_global_prefs(); sync_section_clips() end); cx = cx + 72
   register_btn("midi_channel", cx, param_y + 5, 64, 28, state.mpe_enabled and "Ch:MPE" or string.format("Ch: %d",state.midi_output_chan+1), false, function(bx, by, bw, bh)
@@ -2128,7 +2145,7 @@ local function draw_bottom_controls(canvas_w)
   local act_sec = get_section_by_uid(state.selected_section_uid); local act_w = clamp(canvas_w - cx - 8, 110, 175)
   if act_w >= 100 then
     local act_x = canvas_w - act_w - 8; local pcol = act_sec and act_sec.rgb or (CONFIG.dark_mode and {0.22,0.24,0.28} or {0.88,0.90,0.93})
-    draw_bordered_roundrect(act_x, param_y + 5, act_w, 28, 6, 1.5, mix_rgb(pcol,{0,0,0},0.2), pcol, 0.9)
+    set_col(pcol,0.9); gfx.rect(act_x,param_y+5,act_w,28,1)
     set_col(contrast_text_col(pcol)); gfx.setfont(1, "Segoe UI", 13)
     draw_text_centered(act_sec and string.format("Active: %s (%d)", act_sec.name, count_section_notes(act_sec.uid)) or "Active: None", act_x + 4, param_y + 5, act_w - 8, 28)
   end
@@ -2257,7 +2274,10 @@ function state.service_panic()
 end
 function state.transport_action(i)
   local cmds={40345,1013,1007,1016,1008,0,40042,40172,40173,40043}
-  if i==2 then state.stop_preview_notes() end
+  if i==2 and (reaper.GetPlayState()&4)==0 then
+    local ch=state.mpe_enabled and 0 or state.midi_output_chan
+    state.ensure_preview_route(ch)
+  end
   if i==6 then reaper.GetSetRepeat(reaper.GetSetRepeat(-1)==1 and 0 or 1)
   elseif i==1 then state.panic(false)
   else reaper.Main_OnCommand(cmds[i],0);if i==4 then state.panic(true) end end
@@ -2866,6 +2886,14 @@ local function handle_keyboard()
   elseif char == 0x70677570 then state.transport_action(9)
   elseif char == 0x656e64 then state.transport_action(10)
   elseif not ctrl and not alt and (char == 109 or char == 77) then toggle_mute_selected()
+  elseif not ctrl and not alt and not shift and (char==115 or char==83) then state.tool="select"
+  elseif not ctrl and not alt and not shift and (char==100 or char==68) then state.tool="draw"
+  elseif not ctrl and not alt and not shift and (char==104 or char==72) then state.tool="harmony"
+  elseif not ctrl and not alt and not shift and (char==101 or char==69) then state.tool="mpe"
+  elseif not ctrl and not alt and not shift and (char==97 or char==65) then state.auto_scroll=not state.auto_scroll; save_global_prefs()
+  elseif not ctrl and not alt and not shift and (char==105 or char==73) then state.open_instrument()
+  elseif not ctrl and not alt and not shift and (char==99 or char==67) then deselect_all(); state.status_msg="Selection cleared"
+  elseif not ctrl and not alt and not shift and (char==112 or char==80) then state.show_drawer=not state.show_drawer; save_global_prefs()
   elseif char == 1 or (ctrl and (char == 65 or char == 97)) then select_all()
   elseif char == 3 or (ctrl and (char == 67 or char == 99)) then copy_selected()
   elseif char == 22 or (ctrl and (char == 86 or char == 118)) then paste_notes()
@@ -2925,7 +2953,10 @@ local function main()
   if state.ruler_restart and reaper.time_precise()>=state.ruler_restart.due then
     local p=state.ruler_restart.pos; state.ruler_restart=nil; reaper.SetEditCurPos(p,true,false); reaper.OnPlayButton()
   end
-  if state.piano_capture and (reaper.GetPlayState()&4)==0 then state.capture_piano(nil) end
+  if (reaper.GetPlayState()&4)==0 then
+    if state.piano_capture then state.capture_piano(nil) end
+    if state.piano_capture_dirty then state.piano_capture_dirty=nil; sync_section_clips() end
+  end
   if reaper.GetExtState(HUB_EXT_SEC,"focus")~="" then
     reaper.DeleteExtState(HUB_EXT_SEC,"focus",false)
     if reaper.JS_Window_Find and reaper.JS_Window_SetFocus then
