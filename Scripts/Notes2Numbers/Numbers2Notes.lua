@@ -1,5 +1,5 @@
 -- @description Numbers2Notes
--- @version 2.0.4-dev.71
+-- @version 2.0.4-dev.72
 -- @author Rock Kennedy
 -- @about
 --   # Numbers2Notes 2.0.3
@@ -16,6 +16,7 @@
 --   numbers2notes_spectrum.lua
 
 -- @changelog
+--   + Select installed compatible TickleWhale, N2N Dynamics or Dynamics Lite for new track builds.
 --   + Confirm explicit instrument replacements on reused tracks; preserve chain order and apply requested patch safely.
 --   + Contextual factory patches in track builder and help/export wording updates.
 --   + Organize track builder by role, instrument and contextual preset; compact selectors and taller dialog.
@@ -4675,36 +4676,75 @@ function Build_Single_Track(tr)
     local track_color = reaper.ColorToNative(tr[8][1], tr[8][2], tr[8][3]) | 0x10000000
     reaper.SetTrackColor(track_to_use, track_color)
 
-    -- Add the separate performance processor to new AND previously built N2N
-    -- instrument tracks, without resetting an existing timbre choice or mix.
+    -- Select the highest available dynamics tier for new installations.
+    -- Preserve existing processors and their automation on rebuilt tracks.
     local model = config.performance_dynamics_types and config.performance_dynamics_types[tr_type]
     if tr[3] ~= false and model ~= nil then
-        local _, saved_model = reaper.GetSetMediaTrackInfo_String(track_to_use, "P_EXT:N2N_PERF_MODEL", "", false)
-        local _, saved_guid = reaper.GetSetMediaTrackInfo_String(track_to_use, "P_EXT:N2N_PERF_FX", "", false)
-        if saved_model == "" and saved_guid == "" then
-            local _, meter_guid = reaper.GetSetMediaTrackInfo_String(track_to_use, "P_EXT:N2N_MIX_FX", "", false)
-            local count = reaper.TrackFX_GetCount(track_to_use)
-            local at = count
-            local existing = false
-            for i = 0, count - 1 do
-                local _, name = reaper.TrackFX_GetFXName(track_to_use, i, "")
-                if name:find("Performance Dynamics", 1, true) then existing = true end
-                if meter_guid ~= "" and reaper.TrackFX_GetFXGUID(track_to_use, i) == meter_guid then at = i end
+        local count = reaper.TrackFX_GetCount(track_to_use)
+        local at, existing = count, nil
+        for i = 0, count - 1 do
+            local _, name = reaper.TrackFX_GetFXName(track_to_use, i, "")
+            local key = name:lower():gsub("[%s%-_]", "")
+            if key:find("n2nmixmeter", 1, true) then at = i end
+            if key:find("ticklewhale", 1, true) or key:find("n2ndynamics", 1, true)
+                or key:find("performancedynamics", 1, true) then existing = i end
+        end
+        if existing == nil then
+            local candidates = {
+                {"VST3: TickleWhale", "vst"},
+                {"VST3: Tickle Whale", "vst"},
+                {"VST3: Tickle-Whale", "vst"},
+                {"JS: N2N Dynamics.jsfx", "full"},
+                {"JS: N2N Dynamics", "full"},
+                {"JS: N2N Dynamics Lite.jsfx", "lite"},
+                {"JS: N2N Dynamics Lite", "lite"}
+            }
+            local perf_fx, tier
+            for _, candidate in ipairs(candidates) do
+                local f = reaper.TrackFX_AddByName(track_to_use, candidate[1], false, -1000 - at)
+                if f >= 0 then
+                    local _, name = reaper.TrackFX_GetFXName(track_to_use, f, "")
+                    local key = name:lower():gsub("[%s%-_]", "")
+                    local actual = key:find("ticklewhale",1,true) and "vst"
+                        or key:find("n2ndynamicslite",1,true) and "lite"
+                        or key:find("n2ndynamics",1,true) and "full"
+                    if actual == candidate[2] then
+                        local intensity, position
+                        for p = 0, reaper.TrackFX_GetNumParams(track_to_use, f)-1 do
+                            local ok, pn = reaper.TrackFX_GetParamName(track_to_use, f, p, "")
+                            pn = pn:lower()
+                            if ok and (pn:find("performance intensity",1,true) or pn == "intensity" or pn == "dynamics") then intensity = p end
+                            if ok and (pn == "position" or pn == "position (%)" or pn == "pan" or pn == "panning") then position = p end
+                        end
+                        -- Do not select an incompatible build just because its name matches.
+                        if intensity ~= nil and position ~= nil then
+                            perf_fx, tier = f, actual
+                            reaper.TrackFX_SetParamNormalized(track_to_use, f, intensity, 0.5)
+                            if model >= 0 and tier ~= "lite" then
+                                for p = 0, reaper.TrackFX_GetNumParams(track_to_use, f)-1 do
+                                    local ok, pn = reaper.TrackFX_GetParamName(track_to_use, f, p, "")
+                                    if ok and pn:lower() == "instrument source" then
+                                        local _, lo, hi = reaper.TrackFX_GetParam(track_to_use, f, p)
+                                        if lo == 0 and hi >= model and hi >= 13 then
+                                            reaper.TrackFX_SetParam(track_to_use, f, p, model)
+                                        end
+                                        break
+                                    end
+                                end
+                            end
+                            break
+                        end
+                    end
+                    reaper.TrackFX_Delete(track_to_use, f)
+                end
             end
-            if not existing then
-                local perf_fx = reaper.TrackFX_AddByName(track_to_use, "JS: Performance Dynamics.jsfx", false, -1000 - at)
-                if perf_fx < 0 then
-                    perf_fx = reaper.TrackFX_AddByName(track_to_use, "JS: Performance Dynamics (14-Instrument Clean Headroom Prototype)", false, -1000 - at)
-                end
-                if perf_fx >= 0 then
-                    reaper.TrackFX_SetParam(track_to_use, perf_fx, 0, 0)
-                    if model >= 0 then reaper.TrackFX_SetParam(track_to_use, perf_fx, 1, model) end
-                    reaper.TrackFX_SetEnabled(track_to_use, perf_fx, model >= 0)
-                    reaper.GetSetMediaTrackInfo_String(track_to_use, "P_EXT:N2N_PERF_FX", reaper.TrackFX_GetFXGUID(track_to_use, perf_fx), true)
-                    reaper.GetSetMediaTrackInfo_String(track_to_use, "P_EXT:N2N_PERF_MODEL", tostring(model), true)
-                else
-                    table.insert(G_MISSING_PLUGINS, {name = "Performance Dynamics.jsfx", source = 3})
-                end
+            if perf_fx ~= nil then
+                reaper.TrackFX_SetEnabled(track_to_use, perf_fx, true)
+                reaper.GetSetMediaTrackInfo_String(track_to_use, "P_EXT:N2N_PERF_FX", reaper.TrackFX_GetFXGUID(track_to_use, perf_fx), true)
+                reaper.GetSetMediaTrackInfo_String(track_to_use, "P_EXT:N2N_PERF_MODEL", tostring(model), true)
+                reaper.GetSetMediaTrackInfo_String(track_to_use, "P_EXT:N2N_PERF_TIER", tier, true)
+            else
+                table.insert(G_MISSING_PLUGINS, {name = "N2N Dynamics Lite.jsfx (or higher tier)", source = 3})
             end
         end
     end
@@ -4717,7 +4757,8 @@ function Build_Single_Track(tr)
             local at = -1000 - reaper.TrackFX_GetCount(track_to_use)
             local mix_fx = reaper.TrackFX_AddByName(track_to_use, "JS: N2N Mix Meter.jsfx", false, at)
             if mix_fx < 0 then
-                mix_fx = reaper.TrackFX_AddByName(track_to_use, "JS: N2N Mix Meter (diagnostic)", false, at)
+                mix_fx = reaper.TrackFX_AddByName(track_to_use, "JS: N2N Mix Meter", false, at)
+                if mix_fx < 0 then mix_fx = reaper.TrackFX_AddByName(track_to_use, "JS: N2N Mix Meter (diagnostic)", false, at) end
             end
             if mix_fx >= 0 then
                 local db = math.max(-60, math.min(30, 20 * math.log(math.max(initial_linear, 0.001), 10)))
