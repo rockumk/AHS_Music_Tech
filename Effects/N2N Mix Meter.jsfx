@@ -1,5 +1,5 @@
 desc:N2N Mix Meter (Mix Stage)
-version: 0.2.0
+version: 0.2.1
 author: Rock Kennedy
 about:
   Stereo K-weighted gated energy measurement and gain control.
@@ -74,7 +74,7 @@ function kweight(x) instance(z1,z2,w1,w2) local(y,v) (
 
 // Dedicated memory above the original meter's maximum window storage.
 fir=120032; histL=120080; histR=120096; deltaL=120112; deltaR=120176;
-tpL=120240; tpR=120256;
+tpL=120240; tpR=120256; limHistL=153056;limHistR=153072;
 dryL=120288; dryR=128480; wetL=136672; wetR=144864;
 fir[0]=0.00000000000000;
 fir[1]=-0.00007371593533;
@@ -128,9 +128,9 @@ function interp4(buf,head,phase) local(j,v) (
 );
 function reset_stage() (
   memset(histL,0,16);memset(histR,0,16);memset(deltaL,0,64);memset(deltaR,0,64);
-  memset(tpL,0,16);memset(tpR,0,16);
+  memset(tpL,0,16);memset(tpR,0,16);memset(limHistL,0,16);memset(limHistR,0,16);
   memset(dryL,0,8192);memset(dryR,0,8192);memset(wetL,0,8192);memset(wetR,0,8192);
-  histHead=deltaHead=tpHead=delayHead=0;
+  histHead=deltaHead=tpHead=delayHead=limHead=0;
   look=min(8190,max(1,floor(srate*0.003+0.5)));
   delayLen=look+1; pdc_delay=look+8; pdc_bot_ch=0;pdc_top_ch=2;
   limGain=1;hold=0;driveNow=postNow=1;satNow=clipNow=limNow=0;
@@ -181,6 +181,11 @@ function process_stage(l,r) local(a,b,p,j,upL,upR,dl,dr,k,pk,need,ix,prelim) (
   a=(a*driveNow+dl)*postNow;b=(b*driveNow+dr)*postNow;
   wetL[delayHead]=a;wetR[delayHead]=b;
   pk=max(abs(a),abs(b));
+  limHistL[limHead]=a;limHistR[limHead]=b;
+  limNow>0 ? (
+    p=0;loop(4,pk=max(pk,max(abs(interp4(limHistL,limHead,p)),abs(interp4(limHistR,limHead,p))));p+=1;);
+  );
+  limHead=(limHead+1)%16;
   need=min(1,limNowLevel/max(pk,0.000000001));
   limNow>0 ? (
     need<=limGain ? (limGain=need;hold=look;) : (
@@ -256,6 +261,7 @@ function report_section() local(i,e,abs_gate,rel_gate,sum,count,lufs,p,status,ad
   gmem[addr]=run_seen;
 );
 gain=1;
+reset_stage();
 
 @slider
 gain_target=slider1<=-60 ? 0 : 10^(slider1/20);
@@ -288,6 +294,7 @@ armed && (play_state&1) && count_secs>0 ? (
     run_seen=token;
     reset_filters();
     reset_stage();stage_targets(analysis_mode==0);
+    gain=analysis_mode==0 ? 1 : gain_target;
     begin_section(1);
   );
   active=1;

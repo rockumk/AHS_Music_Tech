@@ -1,5 +1,5 @@
 -- @description N2N Mix
--- @version 0.2.32
+-- @version 0.2.33
 -- @noindex
 -- Mix Stage preview. Requires N2N Mix Meter.jsfx v0.2.0 or later for optional enhancement.
 local r=reaper
@@ -1163,7 +1163,7 @@ local function finish(msg)
   r.UpdateArrange()
 end
 local function fail(e) finish("Stopped: "..tostring(e)..". Undo N2N Mix to revert partial changes.") end
-local function stats_value(s,k) return tonumber((s or ""):match(k..":([%+%-%.%d]+)")) end
+local function stats_value(s,k) return tonumber((";"..(s or "")):match(";%s*"..k..":%s*([%+%-%.%d]+)")) end
 local function master_target()
   return preset==#presets and custom or presets[preset][2]
 end
@@ -1203,7 +1203,8 @@ end
 function ui.stage_write(t,a)
   local f=ui.stage_fx(t)
   if not f then return a[1]==0 end
-  -- Set all targets before enabling. Disabled stages use the delayed dry path.
+  -- Disable before changing inactive targets; enable only after setting all targets.
+  if a[1]==0 and r.TrackFX_GetParam(t.track,f,3)~=0 then r.TrackFX_SetParam(t.track,f,3,0) end
   for k=2,10 do
     if math.abs(r.TrackFX_GetParam(t.track,f,k+2)-a[k])>0.00001 then
       if not r.TrackFX_SetParam(t.track,f,k+2,a[k]) then error("Cannot set Mix Stage: "..t.name,0) end
@@ -1264,7 +1265,9 @@ function ui.enh_candidate(t,v,mode)
   elseif t.depth==0 and (t.model==4 or t.model==5) then cw=cw*0.4;lw=1-sw-cw end
   local scale=({[1]=0.5,[2]=1,[3]=1.65,[4]=1})[mode] or 0
   if mode==4 then
-    local c=ui.enh_custom("enh:custom");sw=sw*c[1]/100;cw=cw*c[2]/100;lw=lw*c[3]/100
+    local c=ui.enh_custom("enh:custom")
+    local function weight(w,x) return w>0 and w*x/100 or 0.1*math.max(0,x-100)/100 end
+    sw,cw,lw=weight(sw,c[1]),weight(cw,c[2]),weight(lw,c[3])
   end
   local sum=sw+cw+lw
   if sum<=0 then return a,0 end
@@ -1284,7 +1287,7 @@ end
 function ui.master_config(mode,mix,v)
   local a=ui.enh_off()
   if not v or v[1]<=-70 or (mode==0 and mix==0) then return a end
-  local lufs,peak=v[1],v[2]
+  local lufs,peak=v[1],math.max(v[2],v[3] or v[2])
   local ceiling=clamp(num("enh:ceiling",-2),-3,-0.5)
   local budget=({[0]=0,[1]=1,[2]=2,[3]=4,[4]=2})[mode] or 0
   local weights=mode==1 and {0,0,1} or mode==3 and {0.08,0.20,0.72} or {0,0.10,0.90}
@@ -1312,6 +1315,8 @@ function ui.master_config(mode,mix,v)
 end
 function ui.apply_enh_modes(mix,mm,quiet)
   if not quiet and (job or pending_start) then return false end
+  if mix==0 and mm>0 and not ui.enh_ready(0) then mm=0 end
+  if mm==0 and mix>0 and not ui.enh_ready(mix) then mix=0 end
   if mix>0 and not ui.enh_ready(mix) then status="Analyze enhancement presets first (or refresh stale measurements).";return false end
   if mm>0 and not ui.enh_ready(mix) then status="Analyze enhancement/mastering first.";return false end
   local staged={}
@@ -1320,7 +1325,7 @@ function ui.apply_enh_modes(mix,mm,quiet)
     if not a or (a[1]>0 and not ui.stage_fx(t)) then status="Missing Mix Stage analysis/update on "..t.name;return false end
     staged[#staged+1]={t,a}
   end
-  local v=ui.unpack_enh(get("enh:master:"..mix,""),2)
+  local v=ui.unpack_enh(get("enh:master:"..mix,""),3) or ui.unpack_enh(get("enh:master:"..mix,""),2)
   local a=ui.master_config(mm,mix,v)
   if not master or (a[1]>0 and not ui.stage_fx(master)) then status="Update the master Mix Stage.";return false end
   staged[#staged+1]={master,a}
@@ -1337,6 +1342,7 @@ function ui.finish_enhancement(msg)
   local verify=msg:match("^Verification complete")~=nil
   if success then
     for mode,c in pairs(job.cache) do
+      for mm=0,4 do put("enh:audition:"..mode..":"..mm,"") end
       for t,a in pairs(c.config) do put("enh:cfg:"..mode..":"..t.key,ui.pack_enh(a)) end
       put("enh:master:"..mode,ui.pack_enh(c.master))
       put("enh:ready:"..mode,1)
@@ -1405,11 +1411,12 @@ function ui.complete_enh(p,stats)
     end
   elseif p.kind=="enh_master" or p.kind=="enh_verify" then
     local lufs,pk=stats_value(stats,"LUFSI"),stats_value(stats,"PEAK")
+    local tp=stats_value(stats,"TRUEPEAK") or stats_value(stats,"TRUEPK") or stats_value(stats,"TPEAK") or stats_value(stats,"TPK")
     if not lufs or not pk or lufs<=-70 then error("No valid master render stats: "..tostring(stats),0) end
     if p.kind=="enh_master" then
-      c.master={lufs,pk};ui.report(string.format("%s premaster: %.2f LUFS-I, %.2f dBFS sample peak",ui.mix_modes[p.mode+1],lufs,pk))
+      c.master={lufs,pk,tp or pk};ui.report(string.format("%s premaster: %.2f LUFS-I, %.2f dBFS sample peak",ui.mix_modes[p.mode+1],lufs,pk))
     else
-      local tp=stats_value(stats,"TRUEPEAK")
+      put("enh:audition:"..num("enh:mix",0)..":"..num("enh:mastermode",0),lufs)
       last_verified=string.format("Enhanced master: %.2f LUFS-I, %.2f dBFS sample peak (target %.1f LUFS)%s.",lufs,pk,master_target(),tp and string.format(", %.2f dBTP",tp) or "; true peak not independently verified")
       ui.report(last_verified)
     end
@@ -1443,7 +1450,9 @@ function ui.start_enhancement(verify)
   local q,cache={},{}
   if verify then q[1]={kind="enh_verify",name="Verify current enhanced master",mode=0}
   else
-    for mode=0,4 do
+    local c=ui.enh_custom("enh:custom")
+    local last=(c[1]==100 and c[2]==100 and c[3]==100) and 3 or 4
+    for mode=0,last do
       cache[mode]={pre={},config={},budget={}}
       q[#q+1]={kind="enh_begin",mode=mode,name="Prepare "..ui.mix_modes[mode+1]}
       if mode>0 then
@@ -1466,7 +1475,10 @@ end
 function ui.enh_step()
   if not pass then
     local p=job.queue[job.index]
-    if not p then finish(job.verify and "Verification complete." or "Enhancement complete. Presets ready for live comparison.");return end
+    if not p then
+      if not job.verify and not job.cache[4] then job.cache[4]=job.cache[2] end
+      finish(job.verify and "Verification complete." or "Enhancement complete. Presets ready for live comparison.");return
+    end
     if p.kind=="enh_begin" then
       for _,t in ipairs(ui.stage_rows()) do
         ui.stage_write(t,ui.enh_off())
@@ -3026,6 +3038,8 @@ function ui.enh_controls()
   if r.ImGui_Button(ctx,"Analyze presets##enh") then
     local ok,e=pcall(ui.start_enhancement,false);if not ok then if job then fail(e) else status=tostring(e) end end
   end
+  r.ImGui_SameLine(ctx)
+  if r.ImGui_Button(ctx,"Original mix##enh") then ui.apply_enh_modes(0,0) end
   r.ImGui_SameLine(ctx)
   if r.ImGui_Button(ctx,ui.enh_open and "Hide Custom" or "Custom settings") then ui.enh_open=not ui.enh_open end
   r.ImGui_Text(ctx,"Mastering");r.ImGui_SameLine(ctx);buttons(ui.master_modes,mm,"masterenh",true)
