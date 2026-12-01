@@ -1,5 +1,5 @@
 -- @description N2N Mix
--- @version 0.2.38
+-- @version 0.2.39
 -- @noindex
 -- Live estimated Track/Master Squash; Auto Mix measures only the selected settings.
 local r=reaper
@@ -1085,18 +1085,11 @@ local function apply_master(gain)
 end
 function ui.apply_estimated_master()
   if not master or #sections==0 then return end
-  local needed=fx_index(master)~=nil
-  local contour=intensity_contour()
-  for _,bars in ipairs(contour) do
-    for _,b in ipairs(bars) do
-      if math.min(b.f0,b.f1)<0.25 then needed=true end
-    end
-  end
-  if needed then
-    local safe,msg=safe_row(master);if not safe then error(msg,0) end
-    ensure_fx(master)
-    apply_master(num("mastergain",0))
-  end
+  -- Prepare the master stage before playback so a first preview never needs
+  -- to insert an FX while the transport is running.
+  local safe,msg=safe_row(master);if not safe then error(msg,0) end
+  ensure_fx(master)
+  apply_master(num("mastergain",0))
 end
 local function save_cells(t,j)
   local s=sections[j]
@@ -1397,6 +1390,7 @@ function ui.track_estimate(t,reports)
   return {lufs=level,peak=level+role[5]+4,tp=level+role[5]+4},false
 end
 function ui.check_stage(t,needed,install)
+  if not needed and not fx_index(t) then return end
   local ok,e=safe_row(t);if not ok then error(e,0) end
   if needed and not fx_index(t) and install then ensure_fx(t) end
   local f=ui.stage_fx(t)
@@ -1764,6 +1758,7 @@ local function start(policy)
   -- Persist only an accepted Auto Mix run, not merely opening the dialog.
   last_preset,last_custom=preset,custom
   put("preset",last_preset);put("custom",last_custom)
+  put("preview_preset",last_preset);put("preview_custom",last_custom)
   local ok,e=pcall(function()
     if policy=="all" then
       for i=-1,r.CountTracks(proj)-1 do
@@ -2952,9 +2947,13 @@ local function master_options()
   r.ImGui_PushStyleColor(ctx,r.ImGui_Col_Border(),0x515151FF)
   local flags=r.ImGui_WindowFlags_AlwaysAutoResize()|r.ImGui_WindowFlags_NoTitleBar()|r.ImGui_WindowFlags_NoSavedSettings()|r.ImGui_WindowFlags_NoMove()|r.ImGui_WindowFlags_NoResize()|r.ImGui_WindowFlags_NoDocking()
   if r.ImGui_Begin(ctx,"Auto Mix Settings##target",nil,flags) then
-    r.ImGui_Text(ctx,"Choose master loudness")
+    r.ImGui_Text(ctx,ui.target_preview_only and "Preview delivery loudness" or "Choose master loudness")
     local n=mono_push(true)
     r.ImGui_PushStyleVar(ctx,r.ImGui_StyleVar_FrameRounding(),4)
+    if not ui.target_preview_only then
+      if r.ImGui_Button(ctx,"Use Selected Target",320,30) then chosen={preset,custom} end
+      r.ImGui_Text(ctx,string.format("%s  |  %.1f LUFS",presets[preset][1],master_target()))
+    end
     if r.ImGui_Button(ctx,"Use Default",320,30) then chosen={DEFAULT_PRESET,last_custom} end
     r.ImGui_Text(ctx,"YouTube / general listening  |  -14 LUFS")
     if r.ImGui_Button(ctx,"Use Last Used Settings",320,30) then chosen={last_preset,last_custom} end
@@ -3003,8 +3002,12 @@ local function master_options()
   end
   if chosen then
     preset,custom=chosen[1],chosen[2]
-    request_start()
-  end
+    if ui.target_preview_only then
+      ui.enh_invalidate()
+      put("preview_preset",preset);put("preview_custom",custom)
+    else request_start() end
+    ui.target_preview_only=false
+  elseif not target_popup then ui.target_preview_only=false end
 end
 -- Read-only nominal target display. Measurements and base corrections are
 -- section-level, not per-bar measurements, and are labelled accordingly.
@@ -3128,10 +3131,16 @@ function ui.enh_controls()
   local warning=result and result[5]~=1
   local state=warning and "MEASURED / CHECK LEVELS" or measured and "MEASURED MIX" or "ESTIMATED PREVIEW"
   r.ImGui_DrawList_AddText(dl,infox,y+13,measured and not warning and 0x9ED2A9FF or 0xD3B86DFF,state)
-  r.ImGui_DrawList_AddText(dl,infox,y+32,0xE5E9EEFF,string.format("%s  /  %.1f LUFS",presets[preset][1],master_target()))
-  local info=result and string.format("Actual %.2f LUFS | %.2f dBFS",result[1],result[2]) or "Auto Mix measures your choices."
-  r.ImGui_DrawList_AddText(dl,infox,y+51,0xAAB4C0FF,info)
   local bx=x+w-pad-126
+  local targetclick,targethover=ui.squash_button("squash_delivery",string.format("%s  /  %.1f LUFS",presets[preset][1],master_target()),infox,y+31,math.max(180,math.min(250,bx-infox-10)),24,false)
+  if targethover then r.ImGui_SetTooltip(ctx,"Choose delivery loudness for preview (no offline render).") end
+  if targetclick then
+    ui.target_x,ui.target_y=infox,y+56
+    ui.target_preview_only=true
+    show_target_popup()
+  end
+  local info=result and string.format("Actual %.2f LUFS | %.2f dBFS",result[1],result[2]) or "Auto Mix measures your choices."
+  r.ImGui_DrawList_AddText(dl,infox,y+59,0xAAB4C0FF,info)
   if bx>infox+190 then
     local c=ui.squash_button("squash_advanced",ui.enh_open and "Hide settings" or "Advanced",bx,y+12,126,h,false)
     if c then ui.enh_open=not ui.enh_open end
@@ -3278,7 +3287,7 @@ local function draw()
     ui.target_x,ui.target_y=hx+6,hy+6
     local action=job and "Cancel" or pending_start and "Preparing..." or "Auto Mix"
     if ui.squash_button("mix_action",action,hx+6,hy+6,110,bh,true,0xD3B86DFF) then
-      if job then finish("Cancelled. Undo to revert partial changes.") elseif not pending_start then show_target_popup() end
+      if job then finish("Cancelled. Undo to revert partial changes.") elseif not pending_start then ui.target_preview_only=false;show_target_popup() end
     end
     local textx=hx+130
     if not job then
@@ -3291,8 +3300,9 @@ local function draw()
     r.ImGui_InvisibleButton(ctx,"##mix_status",math.max(1,hx+hw-12-textx),bh)
     if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx,status) end
     r.ImGui_DrawList_PushClipRect(dl,textx,hy+6,hx+hw-12,hy+6+bh,true)
-    local _,th=r.ImGui_CalcTextSize(ctx,status)
-    r.ImGui_DrawList_AddText(dl,textx,hy+6+(bh-th)/2,0xC9D1DBFF,status:gsub("[\r\n]"," "))
+    local single_line=(status:gsub("[\r\n]"," "))
+    local _,th=r.ImGui_CalcTextSize(ctx,single_line)
+    r.ImGui_DrawList_AddText(dl,textx,hy+6+(bh-th)/2,0xC9D1DBFF,single_line)
     r.ImGui_DrawList_PopClipRect(dl)
     r.ImGui_SetCursorScreenPos(ctx,hx,hy+bh+15)
     r.ImGui_Dummy(ctx,1,1)
@@ -3565,7 +3575,8 @@ end
 r.ImGui_Attach(ctx,ui_font)
 last_preset=clamp(math.floor(num("preset",DEFAULT_PRESET)),1,#presets)
 last_custom=clamp(num("custom",-16),-35,-8)
-preset,custom=last_preset,last_custom
+preset=clamp(math.floor(num("preview_preset",last_preset)),1,#presets)
+custom=clamp(num("preview_custom",last_custom),-35,-8)
 show_parameters=num("show_parameters",0)==1
 ui.role=num("show_role",1)==1;ui.timbre=num("show_timbre",1)==1
 traditional=num("traditional",0)==1
