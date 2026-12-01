@@ -1,5 +1,5 @@
 -- @description Numbers2Notes
--- @version 2.0.4-dev.76
+-- @version 2.0.4-dev.77
 -- @author Rock Kennedy
 -- @about
 --   # Numbers2Notes 2.0.3
@@ -16,6 +16,7 @@
 --   numbers2notes_spectrum.lua
 
 -- @changelog
+--   + Temporarily exclude TickleWhale from automatic dynamics selection; use N2N Dynamics or Lite.
 --   + Persist complete Setup and Render recipe per project, including added rows and instrument/patch choices.
 --   + Select installed compatible TickleWhale, N2N Dynamics or Dynamics Lite for new track builds.
 --   + Confirm explicit instrument replacements on reused tracks; preserve chain order and apply requested patch safely.
@@ -4812,14 +4813,11 @@ function Build_Single_Track(tr)
             local _, name = reaper.TrackFX_GetFXName(track_to_use, i, "")
             local key = name:lower():gsub("[%s%-_]", "")
             if key:find("n2nmixmeter", 1, true) then at = i end
-            if key:find("ticklewhale", 1, true) or key:find("n2ndynamics", 1, true)
+            if key:find("n2ndynamics", 1, true)
                 or key:find("performancedynamics", 1, true) then existing = i end
         end
         if existing == nil then
             local candidates = {
-                {"VST3: TickleWhale", "vst"},
-                {"VST3: Tickle Whale", "vst"},
-                {"VST3: Tickle-Whale", "vst"},
                 {"JS: N2N Dynamics.jsfx", "full"},
                 {"JS: N2N Dynamics", "full"},
                 {"JS: N2N Dynamics Lite.jsfx", "lite"},
@@ -4831,8 +4829,7 @@ function Build_Single_Track(tr)
                 if f >= 0 then
                     local _, name = reaper.TrackFX_GetFXName(track_to_use, f, "")
                     local key = name:lower():gsub("[%s%-_]", "")
-                    local actual = key:find("ticklewhale",1,true) and "vst"
-                        or key:find("n2ndynamicslite",1,true) and "lite"
+                    local actual = key:find("n2ndynamicslite",1,true) and "lite"
                         or key:find("n2ndynamics",1,true) and "full"
                     if actual == candidate[2] then
                         local intensity, position
