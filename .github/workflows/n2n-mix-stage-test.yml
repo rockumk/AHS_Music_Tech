@@ -27,7 +27,7 @@ jobs:
         run: |
           git clone https://github.com/jpcima/ysfx.git /tmp/ysfx
           git -C /tmp/ysfx checkout 8077347ccf4115567aed81400281dca57acbb0cc
-          git -C /tmp/ysfx submodule update --init --recursive
+          git -C /tmp/ysfx submodule update --init thirdparty/dr_libs
       - name: Build and test JSFX
         run: |
           cmake -S tests/n2n_mix_stage -B /tmp/mix-stage-test -DYSFX_SOURCE_DIR=/tmp/ysfx -DCMAKE_BUILD_TYPE=Release
