@@ -1,5 +1,5 @@
 -- @description numbers2notes_help
--- @version 1.0.7
+-- @version 1.0.10
 -- @author Rock Kennedy
 -- @noindex
 -- @about
@@ -55,7 +55,10 @@ Writer: Kevin Martin
 BPM: 90
 Key: G
 Swing: 0
-Form: I V C V C C O
+Form: # I V C V C C O
+
+{#}
+-   -
 
 {I}
 1add2               4add2               1add2               5
@@ -83,7 +86,10 @@ Writer:
 BPM: 
 Key: 
 Swing: 
-Form: I V C V C C O
+Form: # I V C V C C O
+
+{#}
+-   -
 
 {I}
 
@@ -188,35 +194,38 @@ SECTIONS - Section heading codes must be on their own line!
 
 Special Single Character Sections - With autoreplaced names
 
-                        COLOR     N2N Arp and Drum Arr. Support
-						
-	{#} = Count In   	(Gray)     	Yes    1
-	{I} = Intro      	(Cyan)     	Yes    1
-	{V} = Verse      	(Blue)     	Yes    3
-	{P} = Pre-Chorus 	(Blue)     	Yes    3
-	{C} = Chorus     	(Red)      	Yes    3
-	{B} = Bridge     	(Yellow)   	Yes    1
-	{S} = Solo       	(Green)    	Yes    1
-	{O} = Outro      	(Teal)     	Yes    1
-	{M} = Middle 8   	(Magenta)	
-	{D} = Drop       	(Purple)		
-	{R} = Ramp       	(Purple)
-	{F} = Fadeout    	(Dark Gray)
+Mark    Section       Color       Drum Arranger and Arp (GMEM)
+{#}     Count-In      Gray        Dedicated
+{I}     Intro         Cyan        A-D
+{V}     Verse         Blue        1-3, A-D
+{P}     Pre-Chorus    Blue        1-3, A-D
+{C}     Chorus        Red         1-3, A-D
+{B}     Bridge        Yellow      A-D
+{S}     Solo          Green       A-D
+{O}     Outro         Teal        A-D
+{M}     Middle 8      Yellow      Bridge
+{R}     Ramp          Purple      Pre-Chorus 1-3
+{D}     Drop          Dark Gray   Dedicated
+{F}     Fadeout       Dark Gray   Dedicated
+{X}     Breakdown     Dark Gray   Dedicated
+{1}     User 1        Dark Gray   Dedicated
+{2}     User 2        Dark Gray   Dedicated
+{3}     User 3        Dark Gray   Dedicated
 
-    {V2} = Verse 2					
-    {C3} = Chorus 3                 
-	                                
-	
+{V2} = Verse 2       {C3} = Chorus 3
+
 Single Character Sections
+    {A} {E} {J} {K} {L} {N} {Q} {T} {U} {W} {Y} {Z}
+    {4} through {9} and unidentified regions use Default.
 
-    {A}  {E}  {J}  {K}  {L}  {N}  {Q}  {T}  {U}  {W}  {X}  {Y}  {Z}
+Custom Section Marks:
+    {Sax}           = Sax              Default
+    {Interlude}     = Interlude        Default
+    {Half Verse}    = Half Verse       Default
+    {Anything at all}                  Default
 
-Single Digit Examples:		Custom Section Marks:
-
-	{1}						{Sax} = Sax
-	{2}						{Interlude} = Interlude
-	{3}						{Half Verse} = "Half Verse"
-	{7}						{Anything at all} = "Anything at all"
+Both arrangers follow the song structure via GMEM.
+Incoming MIDI cues override song following; User must create them.
 ]],
 Chord_out = [[
 

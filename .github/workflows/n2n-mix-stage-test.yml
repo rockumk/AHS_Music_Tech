@@ -1,0 +1,34 @@
+name: N2N Mix Stage smoke checks
+on:
+  push:
+    branches: [n2n-drum-arranger-refinement]
+    paths:
+      - 'Scripts/N2N Mix.lua'
+      - 'Scripts/Notes2Numbers/Numbers2Notes.lua'
+      - 'Scripts/Notes2Numbers/numbers2notes_config.lua'
+      - 'Effects/N2N Mix Meter.jsfx'
+      - 'tests/n2n_mix_stage/**'
+      - '.github/workflows/n2n-mix-stage-test.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Lua syntax and policy tests
+        run: |
+          sudo apt-get install -y lua5.4
+          lua5.4 tests/n2n_mix_stage/policy.lua .
+      - name: Fetch pinned standalone EEL2 host
+        run: |
+          git clone https://github.com/jpcima/ysfx.git /tmp/ysfx
+          git -C /tmp/ysfx checkout 8077347ccf4115567aed81400281dca57acbb0cc
+          git -C /tmp/ysfx submodule update --init thirdparty/dr_libs
+      - name: Build and test JSFX
+        run: |
+          cmake -S tests/n2n_mix_stage -B /tmp/mix-stage-test -DYSFX_SOURCE_DIR=/tmp/ysfx -DCMAKE_BUILD_TYPE=Release
+          cmake --build /tmp/mix-stage-test --target mix_stage_smoke --parallel 2
+          /tmp/mix-stage-test/mix_stage_smoke "Effects/N2N Mix Meter.jsfx"

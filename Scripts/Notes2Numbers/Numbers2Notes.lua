@@ -1,8 +1,8 @@
 -- @description Numbers2Notes
--- @version 2.0.3
+-- @version 2.0.4
 -- @author Rock Kennedy
 -- @about
---   # Numbers2Notes 2.0.3
+--   # Numbers2Notes 2.0.4
 --   Nashville Number System Style Chord Charting for Reaper.
 --   Now includes automated setup wizard and non-destructive track handling.
 -- @provides
@@ -16,6 +16,40 @@
 --   numbers2notes_spectrum.lua
 
 -- @changelog
+--   + Temporarily exclude TickleWhale from automatic dynamics selection; use N2N Dynamics or Lite.
+--   + Persist complete Setup and Render recipe per project, including added rows and instrument/patch choices.
+--   + Select installed compatible TickleWhale, N2N Dynamics or Dynamics Lite for new track builds.
+--   + Confirm explicit instrument replacements on reused tracks; preserve chain order and apply requested patch safely.
+--   + Contextual factory patches in track builder and help/export wording updates.
+--   + Organize track builder by role, instrument and contextual preset; compact selectors and taller dialog.
+--   + Restore visible count-in hash on Topline region buttons.
+--   + Optional other mixer tracks and compact Topline region buttons.
+--   + Align Tracks columns in signal-chain order, with dedicated ID placeholders.
+--   + Match rendered groove offsets to Arp and Drum Arranger; resolve exact N2N Cue filename.
+--   + Use unhighlighted Arp section colors across regions and editors; rename N2N Cue launcher.
+--   + Align N2N Advanced Cueing with current song sections and explicit live overrides.
+--   + Remove Arp pre-load recovery files, matching Drum Arranger confirmation-only loading.
+--   + Add three Chmaha channel-program synths and named patch selection.
+--   + Remove automatic drum recovery backups; retain manual pattern sets and project serialization.
+--   + Avoid creating empty recovery folders and report actual backup storage usage on limit.
+--   + Search installed drum instruments using the actual MIDI note name filename first.
+--   + Recognize standalone drum instrument map names, including Dr. Nine Drum.
+--   + Accept Chmaha AVL grouping prefixes on drum maps while preserving individual instrument identity.
+--   + Match drum instruments by their main name text, with format and version preference.
+--   + Match JSFX drum instrument names with bracketed source paths.
+--   + Recognize four AVL drum instruments and automatically prune old recovery backups.
+--   + Reopen the replacement drum instrument editor if the previous instrument was floating.
+--   + Show a topmost drum instrument loading modal and replace previous instruments after successful setup.
+--   + Bound drum recovery storage and avoid redundant snapshots; report backup cleanup errors.
+--   + Build the drum library incrementally at startup and reuse a compact cached catalog in Setup and Render.
+--   + Center drum instrument replacement dialog over its requesting Drum Arranger window.
+--   + Synchronize a stable drum kit selection during playback after a half-second delay.
+--   + Associate unrecognized drum maps with a user-selected instrument and clean filename prefix.
+--   + Offer replacement instruments when a drum kit's instrument is unavailable.
+--   + Import drum maps without duplicate prefixes; match instruments and filter drum presets.
+--   + Open the actual N2N Drum Arranger map directory from the Drums tab.
+--   + Combined Theory and Chains into one scrollable Theory panel.
+--   + Added Drums tab with a shortcut to REAPER's MIDI note names folder.
 --   # Added small chord audition buttons to left panel.
 --   + Improved warnings for missing sections.
 --   + Improved audition voicing quality.
@@ -29,18 +63,93 @@
 package.path = reaper.ImGui_GetBuiltinPath() .. "/?.lua"
 local ImGui = require "imgui" "0.8.6" -- Version of IMGUI used during development.
 
+-- Canonicalize script paths before registering actions or loading modules.
+-- Preserve Windows drive/UNC roots and Unix roots; do not treat "." as a module.
+local function canonical_script_path(path)
+    path=path:gsub("\\","/")
+    local root,rest=path:match("^(//[^/]+/[^/]+/?)/*(.*)$")
+    if not root then root,rest=path:match("^(%a:/)/*(.*)$") end
+    if not root then root,rest=path:match("^(/)/*(.*)$") end
+    root,rest=root or "",rest or path
+    if root~="" and root:sub(-1)~="/" then root=root.."/" end
+    local parts={}
+    for part in rest:gmatch("[^/]+") do
+        if part==".." then
+            if #parts>0 and parts[#parts]~=".." then parts[#parts]=nil
+            elseif root=="" then parts[#parts+1]=part end
+        elseif part~="." then parts[#parts+1]=part end
+    end
+    return root..table.concat(parts,"/")
+end
 local info = debug.getinfo(1, "S")
 -----------------------------------------------   REQUIRED FILES
-local script_path = info.source:match [[^@?(.*[\/])[^\/]-$]]
-package.path = package.path .. ";" .. "?.lua"
-local advanced_user_setup = require(script_path .. "numbers2notes_advanced_user_setup")
-local musictheory = require(script_path .. "numbers2notes_musictheory")
-local spectrum = require(script_path .. "numbers2notes_spectrum")
-local songs = require(script_path .. "numbers2notes_songs")
-local help = require(script_path .. "numbers2notes_help")
-local form = require(script_path .. "numbers2notes_form")
-local config = require(script_path .. "numbers2notes_config")
-local gmem_export = require(script_path .. "numbers2notes_gmem")
+local script_path = canonical_script_path(info.source:gsub("^@","")):match("^(.*[/])")
+package.path = script_path .. "?.lua;" .. package.path
+local advanced_user_setup = require("numbers2notes_advanced_user_setup")
+local musictheory = require("numbers2notes_musictheory")
+local spectrum = require("numbers2notes_spectrum")
+local songs = require("numbers2notes_songs")
+local help = require("numbers2notes_help")
+local form = require("numbers2notes_form")
+local config = require("numbers2notes_config")
+local gmem_export = require("numbers2notes_gmem")
+local function Raise_N2N_Window(title)
+    local r=reaper
+    local hwnd=r.JS_Window_Find and r.JS_Window_Find(title,true)
+    if not hwnd and r.JS_Window_FindTop then hwnd=r.JS_Window_FindTop(title,true) end
+    if not hwnd then return false end
+    if r.JS_Window_IsVisible and not r.JS_Window_IsVisible(hwnd) and r.JS_Window_Show then r.JS_Window_Show(hwnd,"SHOW") end
+    if r.JS_Window_SetZOrder then r.JS_Window_SetZOrder(hwnd,"TOP") end
+    if r.JS_Window_SetForeground then r.JS_Window_SetForeground(hwnd) end
+    if r.JS_Window_SetFocus then r.JS_Window_SetFocus(hwnd) end
+    return true
+end
+local function Open_N2N_Mix()
+    local r=reaper
+    -- N2N Mix is a sibling of the Notes2Numbers folder.
+    -- Keep this launcher independent of the installed helper version.
+    local sec="N2N_EDITOR_WINDOWS"
+    local hb=tonumber(r.GetExtState(sec,"n2nmix:heartbeat"))
+    if hb and math.abs(r.time_precise()-hb)<3 then
+        r.SetExtState(sec,"n2nmix:focus",tostring(r.time_precise()),false)
+        Raise_N2N_Window("N2N Mix")
+    else
+        if not Raise_N2N_Window("N2N Mix") then
+            local path=canonical_script_path(script_path.."../N2N Mix.lua")
+            local file=io.open(path,"rb")
+            if file then
+                file:close()
+                local cmd=r.AddRemoveReaScript(true,0,path,true)
+                if cmd and cmd>0 then r.Main_OnCommand(cmd,0)
+                else r.MB("Could not launch N2N Mix:\n"..path,"Numbers2Notes",0) end
+            else
+                r.MB("N2N Mix.lua was not found at:\n"..path.."\n\nInstall N2N Mix in the Scripts folder, one level above Notes2Numbers.","Numbers2Notes",0)
+            end
+        end
+    end
+end
+local function Open_N2N_Topline_Editor()
+    local r=reaper
+    local sec="N2N_TOPLINE_HUB"
+    local hb=tonumber(r.GetExtState(sec,"heartbeat"))
+    if hb and math.abs(r.time_precise()-hb)<3 then
+        r.SetExtState(sec,"focus",tostring(r.time_precise()),false)
+        Raise_N2N_Window("N2N Topline")
+    elseif Raise_N2N_Window("N2N Topline") then
+        return
+    else
+        local path=canonical_script_path(script_path.."../N2N Topline.lua")
+        local file=io.open(path,"rb")
+        if file then
+            file:close()
+            local cmd=r.AddRemoveReaScript(true,0,path,true)
+            if cmd and cmd>0 then r.Main_OnCommand(cmd,0)
+            else r.MB("Could not launch N2N Topline:\n"..path,"Numbers2Notes",0) end
+        else
+            r.MB("N2N Topline.lua was not found at:\n"..path,"Numbers2Notes",0)
+        end
+    end
+end
 reaper.gmem_attach("N2N_Ecosystem_RSKennedy")
 local track_table = config.track_table
 local pluginsources = config.pluginsources
@@ -77,16 +186,6 @@ the_itemOM = ""
 -- GLOBAL RENDER SETTINGS
 G_render_mode = 0 -- 0 = Relative (Default), 1 = Absolute
 
-local rv4, recipe_state = reaper.GetProjExtState(0, "N2N", "RecipeState")
-if rv4 > 0 and recipe_state ~= "" then
-    local idx = 1
-    for state in string.gmatch(recipe_state, "(%d)") do
-        if config.track_recipe[idx] then
-            config.track_recipe[idx].active = (state == "1")
-        end
-        idx = idx + 1
-    end
-end
 
 G_DRUM_CUE_PLACEMENT = "Every 4 Bars"
 G_ARP_CUE_PLACEMENT = "Every Section"
@@ -107,14 +206,134 @@ if rv3 > 0 and saved_arp_cue ~= "" then
     G_ARP_CUE_PLACEMENT = saved_arp_cue
 end
 
--- Inject loaded states into the UI Recipe so dropdowns match upon boot
-for _, tr in ipairs(config.track_recipe) do
-    if tr.type == 32 and rv2 > 0 then
-        tr.drum_arp_mode = saved_drum_cue
+-- Builder persistence: store selected values, not the potentially large dynamic catalogs.
+-- A versioned, hex-escaped scalar format avoids executing project-supplied Lua.
+do
+    local defaults = config.track_recipe
+    local fields = {"active","manual_cue","mode","vsti_choice","vst_choice",
+        "audio_choice","preset_choice","patch_pending","drum_arp_mode"}
+    local allowed = {}
+    for _, k in ipairs(fields) do allowed[k] = true end
+    local project, last_saved
+    local function copy(t)
+        if type(t) ~= "table" then return t end
+        local out = {}
+        for k,v in pairs(t) do out[k] = copy(v) end
+        return out
     end
-    if tr.type == 33 and rv3 > 0 then
-        tr.drum_arp_mode = saved_arp_cue
+    local function hex(s)
+        return (s:gsub(".", function(c) return string.format("%02x", c:byte()) end))
     end
+    local function unhex(s)
+        assert(#s % 2 == 0 and not s:find("[^0-9a-f]"))
+        return (s:gsub("..",function(c) return string.char(tonumber(c,16)) end))
+    end
+    local function encode(v)
+        local t = type(v)
+        if t == "boolean" then return v and "b1" or "b0" end
+        if t == "number" then return "n"..tostring(v) end
+        if t == "string" then return "s"..hex(v) end
+        if t == "nil" then return "z" end
+        if t == "table" then
+            local entries = {}
+            for k,val in pairs(v) do
+                if type(k) == "string" and type(val) ~= "table" then
+                    entries[#entries+1] = hex(k)..":"..encode(val)
+                end
+            end
+            table.sort(entries)
+            return "t"..hex(table.concat(entries,","))
+        end
+        return "z"
+    end
+    local function decode(s)
+        local tag, data = s:sub(1,1), s:sub(2)
+        if tag == "z" then return nil end
+        if tag == "b" then assert(data=="0" or data=="1"); return data=="1" end
+        if tag == "n" then return assert(tonumber(data)) end
+        if tag == "s" then return unhex(data) end
+        if tag == "t" then
+            local out = {}
+            for entry in unhex(data):gmatch("[^,]+") do
+                local k,v = entry:match("^([0-9a-f]+):(.+)$")
+                assert(k and v and v:sub(1,1)~="t")
+                out[unhex(k)] = decode(v)
+            end
+            return out
+        end
+        error("Invalid builder value")
+    end
+    local function snapshot()
+        local rows, base = {"N2N_BUILDER_1"},0
+        for _,tr in ipairs(config.track_recipe) do
+            if not tr.is_clone then base = base+1 end
+            local row = {tostring(base),tostring(tr.type),tr.is_clone and "1" or "0"}
+            for _,k in ipairs(fields) do row[#row+1] = k.."="..encode(tr[k]) end
+            rows[#rows+1] = table.concat(row,"|")
+        end
+        return table.concat(rows,"\n")
+    end
+    local function restore(saved)
+        assert(#saved < 2000000)
+        local rows, base = {},0
+        local header, body = saved:match("^([^\n]+)\n(.+)$")
+        assert(header=="N2N_BUILDER_1")
+        for line in body:gmatch("[^\n]+") do
+            local idx,kind,clone,values = line:match("^(%d+)|(%d+)|([01])|(.+)$")
+            idx,kind = tonumber(idx),tonumber(kind)
+            local template = defaults[idx]
+            assert(template and template.type==kind)
+            if clone=="0" then assert(idx==base+1); base=idx
+            else assert(idx==base and not template.single) end
+            local tr = copy(template)
+            if clone=="1" then
+                tr.is_clone=true; tr.divider_before=false; tr.Tr_divider_before=false
+            end
+            local seen = {}
+            for part in values:gmatch("[^|]+") do
+                local k,v = part:match("^(%w[%w_]*)=(.+)$")
+                assert(k and allowed[k] and not seen[k])
+                seen[k]=true
+                tr[k]=decode(v)
+            end
+            for _,k in ipairs(fields) do assert(seen[k]) end
+            if tr.type==32 or tr.type==33 then tr.active=false end
+            rows[#rows+1]=tr
+        end
+        assert(base==#defaults)
+        return rows
+    end
+    function config.LoadBuilderForProject()
+        local current = reaper.EnumProjects(-1,"")
+        if project == current then return false end
+        project = current
+        local _, saved = reaper.GetProjExtState(project,"N2N","BuilderRecipeV1")
+        local ok, rows = pcall(restore,saved or "")
+        if ok then
+            config.track_recipe=rows
+        else
+            config.track_recipe=copy(defaults)
+            local _, legacy = reaper.GetProjExtState(project,"N2N","RecipeState")
+            local _, cues = reaper.GetProjExtState(project,"N2N","ManualCueTrackState")
+            -- Legacy positions cannot be trusted if added rows changed the row count.
+            for i,tr in ipairs(config.track_recipe) do
+                if #legacy==#defaults then tr.active=legacy:sub(i,i)=="1" end
+                tr.manual_cue=#cues==#defaults and cues:sub(i,i)=="1"
+                if tr.type==32 or tr.type==33 then tr.active=false end
+            end
+        end
+        last_saved=snapshot()
+        return true
+    end
+    function config.SaveBuilderForProject(force)
+        if project~=reaper.EnumProjects(-1,"") then return end
+        local saved=snapshot()
+        if force or saved~=last_saved then
+            reaper.SetProjExtState(project,"N2N","BuilderRecipeV1",saved)
+            last_saved=saved
+        end
+    end
+    config.LoadBuilderForProject()
 end
 
 -- GROOVE VARIABLES
@@ -367,9 +586,8 @@ function Check_Plugins_On_Startup()
         {name = "N2N Arp", ext = ".jsfx", source = 3},
         {name = "N2N Drum Arranger", ext = ".jsfx", source = 3},
         -- Added your bundled VSTis (Fallback strings will catch VST3 vs CLAP differences)
-        {name = "CLAP: Surge XT", fallback = "VST3i: Surge XT", ext = "", source = 8},
-        {name = "Monster Drums", fallback = "VSTi: MONSTER Drums v3", ext = "", source = 21},
-        {name = "Monster Drums", fallback = "VSTi: MONSTER Drums v3", ext = "", source = 22}
+        {name = "CLAP: Surge XT", fallback = "VST3i: Surge XT", ext = "", source = 8}
+        -- Drum instruments are optional; the track builder offers installed families.
     }
 
     local track_idx = reaper.CountTracks(0)
@@ -685,6 +903,7 @@ local font = r.ImGui_CreateFont(font_name, font_size)
 local fontsmall = r.ImGui_CreateFont(font_name, font_small_size)
 r.ImGui_Attach(ctx, font)
 r.ImGui_Attach(ctx, fontsmall)
+if gmem_export.InitTrackFonts then gmem_export.InitTrackFonts(ctx, font_name, font_size, font_small_size) end
 
 local click_count, text = 0, ""
 local window_flags =  r.ImGui_WindowFlags_NoResize() | r.ImGui_WindowFlags_MenuBar()
@@ -857,6 +1076,7 @@ local function FXChooser_CommitSelection()
             search = pick,
             preset = ""
         }
+        if FXC.field=="vsti_choice" then FXC.tr.patch_pending=true end
     end
     FXC.open = false
     reaper.ImGui_CloseCurrentPopup(ctx)
@@ -945,16 +1165,17 @@ local function GetLabel(item)
 end
 
 -- Dropdown Drawer
-local function Draw_Dropdown(id, current_val, options, tr_ref, field_name)
+local function Draw_Dropdown(id, current_val, options, tr_ref, field_name, width, label_fn)
     local changed = false
     local new_val = current_val
-    reaper.ImGui_SetNextItemWidth(ctx, 330)
+    reaper.ImGui_SetNextItemWidth(ctx, width or 230)
+    label_fn = label_fn or GetLabel
 
-    local preview_str = GetLabel(current_val)
+    local preview_str = label_fn(current_val)
 
     if reaper.ImGui_BeginCombo(ctx, id, preview_str) then
         for _, option in ipairs(options) do
-            local opt_str = GetLabel(option)
+            local opt_str = label_fn(option)
             local is_selected = (preview_str == opt_str)
 
             if reaper.ImGui_Selectable(ctx, opt_str, is_selected) then
@@ -974,18 +1195,103 @@ local function Draw_Dropdown(id, current_val, options, tr_ref, field_name)
         reaper.ImGui_EndCombo(ctx)
     end
 
+    if reaper.ImGui_IsItemHovered(ctx) then reaper.ImGui_SetTooltip(ctx,preview_str) end
     return changed, new_val
 end
 
--- State tracking for Auto-Reselect logic
-local last_has_drum = true
-local last_has_arp = true
+-- Separate the visible instrument and preset choices while retaining the original
+-- recipe records, including preset names, plugin sources and track naming.
+function Draw_Builder_Synth_Choices(tr, instrument_x, preset_x)
+    local r=reaper
+    local function instrument_name(opt)
+        if opt.search == "CLAP: Surge XT" then return "Surge" end
+        return GetLabel(opt)
+    end
+    local function preset_name(opt)
+        if opt.search == "CLAP: Surge XT" then return GetLabel(opt):gsub("^Surge%s+", "") end
+        return opt.preset and opt.preset~="" and opt.preset or "Default"
+    end
+    local current=tr.vsti_choice
+    local instruments,seen={},{}
+    for _,opt in ipairs(tr.vsti_list) do
+        local name=instrument_name(opt)
+        if not seen[name] then instruments[#instruments+1]=opt;seen[name]=true end
+    end
+    r.ImGui_SameLine(ctx,instrument_x)
+    local changed,selected=Draw_Dropdown("##fxpick",current,instruments,tr,"vsti_choice",220,instrument_name)
+    if changed and instrument_name(selected)~=instrument_name(current) then
+        current=selected;tr.vsti_choice=selected;tr.patch_pending=true
+    end
+    local family=gmem_export.SynthPatchFamily(current.search)
+    local catalog=family and gmem_export.SynthPatchCatalog(family)
+    if catalog then
+        r.ImGui_SameLine(ctx,preset_x)
+        r.ImGui_SetNextItemWidth(ctx,230)
+        local preview=current.patch_label or "Default"
+        if r.ImGui_BeginCombo(ctx,"##factorypatch",preview) then
+            if r.ImGui_Selectable(ctx,"Default",current.patch_raw==nil) then
+                local choice={};for k,v in pairs(current) do choice[k]=v end
+                choice.patch_raw=nil;choice.patch_label=nil;tr.vsti_choice=choice;tr.patch_pending=true
+            end
+            for _,bank in ipairs(catalog) do
+                if r.ImGui_BeginMenu(ctx,"Bank "..bank.number) then
+                    for _,patch in ipairs(bank.patches) do
+                        if r.ImGui_Selectable(ctx,patch[2].."##"..patch[1],current.patch_raw==patch[1]) then
+                            local choice={};for k,v in pairs(current) do choice[k]=v end
+                            choice.patch_raw=patch[1];choice.patch_label=patch[2];tr.vsti_choice=choice
+                            tr.patch_pending=true
+                            r.ImGui_CloseCurrentPopup(ctx)
+                        end
+                    end
+                    r.ImGui_EndMenu(ctx)
+                end
+            end
+            r.ImGui_EndCombo(ctx)
+        end
+        if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx,preview) end
+        return
+    end
+    local presets={}
+    for _,opt in ipairs(tr.vsti_list) do
+        if opt.search==current.search and opt.selection_label~="Select Other..." then presets[#presets+1]=opt end
+    end
+    if #presets==0 then presets[1]=current end
+    r.ImGui_SameLine(ctx,preset_x)
+    if #presets==1 then r.ImGui_BeginDisabled(ctx) end
+    local picked,choice=Draw_Dropdown("##synthpreset",current,presets,nil,nil,230,preset_name)
+    if picked and choice~=current then tr.vsti_choice=choice;tr.patch_pending=true end
+    if #presets==1 then r.ImGui_EndDisabled(ctx) end
+end
+
 is_track_builder_open = false -- Global state
 
 local track_builder_was_open = false
+local drum_catalog_revision = -1
+local drum_catalog_scanning = false
+local drum_catalog_ready = false
 
 function Draw_Track_Builder_Modal()
-    -- Only trigger OpenPopup exactly on the frame the state transitions to true
+    if is_track_builder_open and config.LoadBuilderForProject() then drum_catalog_revision=-1 end
+    -- Consume a small in-memory snapshot; never scan preset INIs from the modal.
+    if is_track_builder_open and gmem_export.RefreshDrumChoices then
+        local instruments,revision,scanning,ready = gmem_export.RefreshDrumChoices()
+        drum_catalog_scanning,drum_catalog_ready=scanning,ready
+        if ready and revision~=drum_catalog_revision then
+            drum_catalog_revision=revision
+            for _,tr in ipairs(config.track_recipe) do
+                if tr.type == 31 then
+                    local prev = tr.vsti_choice
+                    local family = prev and gmem_export.DrumInstrumentFamily(prev.search)
+                    tr.vsti_list = instruments
+                    local selected
+                    for _,opt in ipairs(instruments) do if family and opt.family == family then selected=opt;break end end
+                    if not selected and prev and not family and prev.search and prev.search~="" then selected=prev end
+                    tr.vsti_choice = selected or instruments[1]
+                    tr.preset_list,tr.preset_choice = gmem_export.FilterDrumChoices(tr.vsti_choice,tr.preset_choice)
+                end
+            end
+        end
+    end
     if is_track_builder_open and not track_builder_was_open then
         reaper.ImGui_OpenPopup(ctx, "Configure N2N Tracks")
     end
@@ -1017,56 +1323,26 @@ function Draw_Track_Builder_Modal()
 
     reaper.ImGui_SetNextWindowPos(ctx, center_x, center_y, reaper.ImGui_Cond_Appearing(), 0.5, 0.5)
 
-    reaper.ImGui_SetNextWindowSize(ctx, 1300, 705, reaper.ImGui_Cond_Appearing())
+    reaper.ImGui_SetNextWindowSize(ctx, 1160, 850, reaper.ImGui_Cond_Appearing())
     if reaper.ImGui_BeginPopupModal(ctx, "Configure N2N Tracks", true) then
         reaper.ImGui_Text(ctx, "Configure your N2N Tracks for this project:")
+        if drum_catalog_scanning then
+            reaper.ImGui_SameLine(ctx)
+            reaper.ImGui_TextDisabled(ctx, drum_catalog_ready and "Refreshing drum library..." or "Preparing drum library...")
+        end
         reaper.ImGui_Separator(ctx)
         reaper.ImGui_Dummy(ctx, 0, 5)
-
-        local has_drum_arranger = false
-        local has_arp = false
-
-        for _, tr in ipairs(track_recipe) do
-            if tr.active then
-                if tr.type == 31 then
-                    has_drum_arranger = true
-                end
-                if tr.mode and (tr.mode == "Arpeggiated - N2N Arp" or tr.mode == "N2N Arp") then
-                    has_arp = true
-                end
-            end
-        end
-
-        local drum_just_enabled = (has_drum_arranger and not last_has_drum)
-        local arp_just_enabled = (has_arp and not last_has_arp)
-        last_has_drum = has_drum_arranger
-        last_has_arp = has_arp
 
         local actions = {}
 
         reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_ChildBg(), 0x242933FF)
 
-        -- Adjusted height down to 400 so it doesn't stretch past small laptop screens!
-        if reaper.ImGui_BeginChild(ctx, "track_list_scroll", 0, 580, 0) then
+        -- Reserve the footer while allowing the list to grow with the modal.
+        if reaper.ImGui_BeginChild(ctx, "track_list_scroll", 0, -65, 0) then
             for i, tr in ipairs(track_recipe) do
+                -- Hide retired automatic cue rows without shifting recipe indices.
+                if tr.type ~= 32 and tr.type ~= 33 then
                 reaper.ImGui_PushID(ctx, i)
-
-                local is_drum_cue = (tr.type == 32)
-                local is_arp_cue = (tr.type == 33)
-
-                if is_drum_cue and drum_just_enabled then
-                    tr.active = true
-                end
-                if is_arp_cue and arp_just_enabled then
-                    tr.active = true
-                end
-
-                local force_disable = (is_drum_cue and not has_drum_arranger) or (is_arp_cue and not has_arp)
-
-                if force_disable then
-                    reaper.ImGui_BeginDisabled(ctx)
-                    tr.active = false
-                end
 
                 if tr.IndentMIDI == -1 then
                     if tr.divider_before then
@@ -1079,7 +1355,7 @@ function Draw_Track_Builder_Modal()
                         reaper.ImGui_Separator(ctx)
 
                         -- RADIO BUTTONS FOR RENDER MODE
-                        reaper.ImGui_Dummy(ctx, 150, 0)
+                        reaper.ImGui_Dummy(ctx, 65, 0)
                         reaper.ImGui_SameLine(ctx)
                         reaper.ImGui_Text(ctx, "MIDI Render Mode:")
 
@@ -1096,12 +1372,12 @@ function Draw_Track_Builder_Modal()
                         end
                         reaper.ImGui_Dummy(ctx, 0, 5)
                     end
-                    reaper.ImGui_Dummy(ctx, 150, 0)
+                    reaper.ImGui_Dummy(ctx, 65, 0)
                     reaper.ImGui_SameLine(ctx)
                 end
 
                 if tr.IndentMIDI == 1 then
-                    reaper.ImGui_Dummy(ctx, 150, 0)
+                    reaper.ImGui_Dummy(ctx, 65, 0)
                     reaper.ImGui_SameLine(ctx)
                 end
 
@@ -1115,6 +1391,7 @@ function Draw_Track_Builder_Modal()
 
                 -- DYNAMIC TEXT REPLACEMENT: Swap <TYPE SELECT> with the active radio button choice
                 local display_label = tr.ItemLabel or ("Type " .. tostring(tr.type))
+                if tr.type==31 then display_label="N2N Drum Arranger" end
                 if display_label:find("<TYPE SELECT>") then
                     local mode_str = (G_render_mode == 0) and "Relative" or "Absolute"
                     display_label = display_label:gsub("<TYPE SELECT>", mode_str)
@@ -1123,63 +1400,39 @@ function Draw_Track_Builder_Modal()
                 -- Custom display: Shorten the text if it's too long, or just let it clip cleanly
                 reaper.ImGui_Text(ctx, display_label)
 
-                if force_disable then
-                    reaper.ImGui_EndDisabled(ctx)
-                    if reaper.ImGui_IsItemHovered(ctx, reaper.ImGui_HoveredFlags_AllowWhenDisabled()) then
-                        reaper.ImGui_SetTooltip(ctx, "Requires the parent arranger track to be active.")
-                    end
-                end
-
-                local dropdown_x_offset = 480
-
+                local role_x, instrument_x, preset_x, actions_x = 385, 535, 765, 1005
+                local dropdown_x_offset = actions_x
                 local list = tr.vsti_list or tr.vst_list or tr.audio_list
-                local field =
-                    tr.vsti_list and "vsti_choice" or
+                local field = tr.vsti_list and "vsti_choice" or
                     (tr.vst_list and "vst_choice" or (tr.audio_list and "audio_choice" or nil))
                 local cur = field and tr[field] or nil
 
-                if list and field and cur then
-                    reaper.ImGui_SameLine(ctx, dropdown_x_offset)
-                    local changed, new_val = Draw_Dropdown("##fxpick", cur, list, tr, field)
-                    if changed then
-                        tr[field] = new_val
-                    end
-                    dropdown_x_offset = dropdown_x_offset + 340
-                end
-
-                if tr.preset_list and tr.preset_choice then
-                    reaper.ImGui_SameLine(ctx, dropdown_x_offset)
-                    local preset_changed, new_preset =
-                        Draw_Dropdown("##presetpick", tr.preset_choice, tr.preset_list, tr, "preset_choice")
-                    if preset_changed then
-                        tr.preset_choice = new_preset
-                    end
-                    dropdown_x_offset = dropdown_x_offset + 340
-                end
-
-                if tr.drum_arp_mode then
-                    reaper.ImGui_SameLine(ctx, dropdown_x_offset)
-                    local arp_mode_changed, new_arp_mode =
-                        Draw_Dropdown("##drum_arp", tr.drum_arp_mode, drum_arp_mode_options, tr, "drum_arp_mode")
-                    if arp_mode_changed then
-                        tr.drum_arp_mode = new_arp_mode
-                        if tr.type == 32 then
-                            reaper.SetProjExtState(0, "N2N", "DrumCueMode", new_arp_mode)
-                        end
-                        if tr.type == 33 then
-                            reaper.SetProjExtState(0, "N2N", "ArpCueMode", new_arp_mode)
-                        end
-                    end
-                    dropdown_x_offset = dropdown_x_offset + 340
-                end
-
+                -- Keep legacy numeric template indices intact; only offer the two
+                -- supported synth roles when configuring new tracks.
                 if tr.mode then
-                    reaper.ImGui_SameLine(ctx, dropdown_x_offset)
-                    local mode_changed, new_mode = Draw_Dropdown("##mode", tr.mode, mode_options)
-                    if mode_changed then
-                        tr.mode = new_mode
-                    end
-                    dropdown_x_offset = dropdown_x_offset + 340
+                    reaper.ImGui_SameLine(ctx, role_x)
+                    local mode_changed, new_mode = Draw_Dropdown("##mode", tr.mode,
+                        {mode_options[2],mode_options[1]}, nil,nil,140,
+                        function(v) return v==mode_options[1] and "N2N Arp" or GetLabel(v) end)
+                    if mode_changed then tr.mode = new_mode end
+                end
+
+                if tr.vsti_list and cur and tr.type~=31 then
+                    Draw_Builder_Synth_Choices(tr,instrument_x,preset_x)
+                elseif list and field and cur then
+                    reaper.ImGui_SameLine(ctx, instrument_x)
+                    local changed, new_val = Draw_Dropdown("##fxpick", cur, list, tr, field, 220)
+                    if changed then tr[field] = new_val end
+                end
+
+                if tr.type == 31 and drum_catalog_ready and gmem_export.FilterDrumChoices then
+                    tr.preset_list,tr.preset_choice = gmem_export.FilterDrumChoices(tr.vsti_choice,tr.preset_choice)
+                end
+                if tr.preset_list and tr.preset_choice then
+                    reaper.ImGui_SameLine(ctx, preset_x)
+                    local preset_changed, new_preset =
+                        Draw_Dropdown("##presetpick", tr.preset_choice, tr.preset_list, tr, "preset_choice",230)
+                    if preset_changed then tr.preset_choice = new_preset end
                 end
 
                 if not tr.single then
@@ -1199,6 +1452,7 @@ function Draw_Track_Builder_Modal()
                                     active = true,
                                     single = false,
                                     vsti_choice = tr.vsti_choice,
+                                    patch_pending = tr.patch_pending,
                                     vsti_list = tr.vsti_list,
                                     vst_choice = tr.vst_choice,
                                     vst_list = tr.vst_list,
@@ -1207,7 +1461,7 @@ function Draw_Track_Builder_Modal()
                                     preset_choice = tr.preset_choice,
                                     preset_list = tr.preset_list,
                                     mode = tr.mode,
-                                    drum_arp_mode = tr.drum_arp_mode,
+                                    manual_cue = false,
                                     is_clone = true,
                                     addchain = tr.addchain,
                                     IndentMIDI = tr.IndentMIDI
@@ -1224,7 +1478,34 @@ function Draw_Track_Builder_Modal()
                     end
                 end
 
+                -- Per instrument, including clones and mode changes.
+                local mode_key = 1
+                if tr.mode then
+                    for idx, name in ipairs(mode_options) do
+                        if tr.mode == name then mode_key = idx; break end
+                    end
+                end
+                local template = config.track_table[tr.type] and config.track_table[tr.type][mode_key]
+                local has_arranger = false
+                if template and template[5] then
+                    for _, fx in ipairs(template[5]) do
+                        local name = (fx[1] or ""):lower()
+                        if name:find("n2n drum arranger",1,true) or name:find("n2n rhythm",1,true) or name:find("n2n arp",1,true) then
+                            has_arranger = true; break
+                        end
+                    end
+                end
+                if tr.active and has_arranger then
+                    reaper.ImGui_Dummy(ctx, tr.IndentMIDI >= 0 and 95 or 30, 0)
+                    reaper.ImGui_SameLine(ctx)
+                    local changed, enabled = reaper.ImGui_Checkbox(ctx, "Advanced - Include a cueing track", tr.manual_cue == true)
+                    if changed then tr.manual_cue = enabled end
+                    if reaper.ImGui_IsItemHovered(ctx) then
+                        reaper.ImGui_SetTooltip(ctx, "Adds an empty Your Cues child track for manual MIDI overrides. Song following works without it. Existing cue tracks are preserved.")
+                    end
+                end
                 reaper.ImGui_PopID(ctx)
+                end
             end
             reaper.ImGui_EndChild(ctx)
         end
@@ -1251,16 +1532,15 @@ function Draw_Track_Builder_Modal()
         reaper.ImGui_Dummy(ctx, 0, 5)
 
         if reaper.ImGui_Button(ctx, "Build Tracks & Render", 200, 35) then
-            -- Save the checkbox states to the project file!
-            local state_str = ""
-            for _, tr in ipairs(config.track_recipe) do
-                state_str = state_str .. (tr.active and "1" or "0")
-            end
-            reaper.SetProjExtState(0, "N2N", "RecipeState", state_str)
+            if drum_catalog_scanning and not drum_catalog_ready then
+                reaper.ShowMessageBox("The initial drum library listing is still being prepared. Please try Build Tracks & Render again after the listing is ready.","Numbers2Notes",0)
+            else
+            config.SaveBuilderForProject(true)
 
             is_track_builder_open = false
             reaper.ImGui_CloseCurrentPopup(ctx)
             Start_Render_Coroutine()
+            end
         end
 
         reaper.ImGui_SameLine(ctx)
@@ -1276,6 +1556,7 @@ function Draw_Track_Builder_Modal()
         end
 
         FXChooser_Draw()
+        config.SaveBuilderForProject()
         reaper.ImGui_EndPopup(ctx)
     else
         is_track_builder_open = false
@@ -1333,6 +1614,76 @@ local function Pop_N2N_Styles(context)
     reaper.ImGui_PopStyleColor(context, #n2n_styles)
 end
 -----------------------------------------------                 IMGUI LOOP FUNCTION
+
+-- Keep the last real editor cursor/selection even while clicking chord
+-- buttons elsewhere. Insert directly into the Lua chart string rather
+-- than waiting for an InputText callback to become active again.
+local chart_editors = {
+    [1] = {label="##chord_charting_area", revision=0},
+    [7] = {label="##chord_charting_area_letters", revision=0}
+}
+local function get_chart_text(mode)
+    return (mode==7 and chord_charting_area_letters or chord_charting_area) or ""
+end
+local function set_chart_text(mode,value)
+    if mode==7 then chord_charting_area_letters=value
+    else chord_charting_area=value end
+end
+local function chart_range(state,buffer)
+    if state.buffer~=buffer then return #buffer,#buffer end
+    local a=math.max(0,math.min(#buffer,state.first or #buffer))
+    local b=math.max(0,math.min(#buffer,state.last or a))
+    return math.min(a,b),math.max(a,b)
+end
+local function queue_chart_insert(value,mode)
+    mode=mode or (charting_tab_mode==7 and 7 or 1)
+    local state=chart_editors[mode]
+    local buffer=get_chart_text(mode)
+    local a,b=chart_range(state,buffer)
+    local result=buffer:sub(1,a)..value..buffer:sub(b+1)
+    set_chart_text(mode,result)
+    state.buffer=result
+    state.first=a+#value
+    state.last=state.first
+    -- An active ImGui text field can otherwise write its old internal
+    -- buffer back over an external edit. Give it a fresh ID only when
+    -- a programmatic edit interrupts active keyboard editing.
+    if state.active then
+        state.revision=state.revision+1
+        state.active=false
+    end
+end
+local function insert_number_text(value)
+    if charting_tab_mode==7 then
+        queue_chart_insert(numbers_to_letters(set_the_key(header_area),value),7)
+    else queue_chart_insert(value,1) end
+end
+local chart_callback=r.ImGui_CreateFunctionFromEEL([[
+    callback_ran=1;
+    saved_first=min(SelectionStart,SelectionEnd);
+    saved_last=max(SelectionStart,SelectionEnd);
+    saved_first==saved_last ? (
+        saved_first=CursorPos;
+        saved_last=CursorPos;
+    );
+]])
+r.ImGui_Attach(ctx,chart_callback)
+local function draw_chart_editor(mode,width,height)
+    local state=chart_editors[mode]
+    local buffer=get_chart_text(mode)
+    r.ImGui_Function_SetValue(chart_callback,"callback_ran",0)
+    local changed,new_text=r.ImGui_InputTextMultiline(ctx,state.label.."_"..state.revision,buffer,width,height,
+        r.ImGui_InputTextFlags_AllowTabInput()|r.ImGui_InputTextFlags_CallbackAlways(),chart_callback)
+    if changed then set_chart_text(mode,new_text) end
+    state.active=r.ImGui_IsItemActive(ctx)
+    -- A callback during deactivation must not replace the last genuine
+    -- caret position with a stale or reset position from the editor.
+    if state.active and r.ImGui_Function_GetValue(chart_callback,"callback_ran")~=0 then
+        state.buffer=get_chart_text(mode)
+        state.first=r.ImGui_Function_GetValue(chart_callback,"saved_first")
+        state.last=r.ImGui_Function_GetValue(chart_callback,"saved_last")
+    end
+end
 
 local function Draw_Sticky_Mini_Chord_Bar(context)
     local is_ctrl_down = reaper.ImGui_IsKeyDown(context, reaper.ImGui_Mod_Ctrl())
@@ -1429,12 +1780,12 @@ local function Draw_Sticky_Mini_Chord_Bar(context)
         if reaper.ImGui_IsItemActivated(context) or f_pressed then
             if is_ctrl_down then
                 if charting_tab_mode == 1 then
-                    chord_charting_area = chord_charting_area .. current_root .. clean_name .. "  "
+                    queue_chart_insert(current_root .. clean_name .. "  ",1)
                 elseif charting_tab_mode == 7 then
                     local cur_key = set_the_key(header_area)
                     local fake_chord = current_root .. clean_name
                     local letter_chord = numbers_to_letters(cur_key, fake_chord)
-                    chord_charting_area_letters = chord_charting_area_letters .. letter_chord .. "  "
+                    queue_chart_insert(letter_chord .. "  ",7)
                 end
             end
 
@@ -1484,6 +1835,7 @@ function Action_SetupAndRender()
 end
 
 function Action_Update()
+    config.LoadBuilderForProject()
     if charting_tab_mode == 7 then
         local cur_key = set_the_key(header_area)
         chord_charting_area = letters_to_numbers(cur_key, chord_charting_area_letters)
@@ -1637,7 +1989,9 @@ function Get_Transport_Sections(header_text, chord_text)
         elseif upper_token:match("^D%d*$") or upper_token == "DROP" then base_name = "Drop"
         elseif upper_token:match("^S%d*$") or upper_token == "SOLO" then base_name = "Solo"
         elseif upper_token:match("^F%d*$") or upper_token == "FADEOUT" then base_name = "Fadeout"
-        elseif upper_token == "#" then base_name = "#"
+        elseif upper_token == "X" or upper_token == "BREAKDOWN" then base_name = "Breakdown"
+        elseif upper_token:match("^[123]$") then base_name = "User " .. upper_token
+        elseif upper_token == "#" then base_name = "Count In"
         end
         
         local is_missing = false
@@ -1648,7 +2002,7 @@ function Get_Transport_Sections(header_text, chord_text)
             end
         end
 
-        local r, g, b = 80, 80, 100
+        local r, g, b = 53, 53, 53
         if form and form.sections_colors then
             local c_vals = form.sections_colors[base_name] or form.sections_colors[token]
             if c_vals then r, g, b = c_vals[1], c_vals[2], c_vals[3] end
@@ -1666,7 +2020,63 @@ function Get_Transport_Sections(header_text, chord_text)
     return sections
 end 
 
+-- Match the tested N2N Mix MIDI panic: native reset and a stopped-only retry.
+do
+    local pending
+    function N2N_MIDI_Panic(after_stop)
+        local project=reaper.EnumProjects(-1,"")
+        local action=40345
+        if reaper.SectionFromUniqueID and reaper.kbd_getTextFromCmd then
+            local section=reaper.SectionFromUniqueID(0)
+            if section then
+                local function all_off(name)
+                    name=(name or ""):lower():gsub("%-"," ")
+                    return name:find("all notes off",1,true) and name:find("all sounds off",1,true)
+                end
+                if not all_off(reaper.kbd_getTextFromCmd(40345,section))
+                    and all_off(reaper.kbd_getTextFromCmd(40349,section)) then action=40349 end
+            end
+        end
+        reaper.Main_OnCommandEx(action,0,project)
+        pending=nil
+        if after_stop or reaper.GetPlayStateEx(project)==0 then
+            pending={project=project,action=action,due=reaper.time_precise()+0.075}
+        end
+    end
+    function N2N_Service_MIDI_Panic()
+        if not pending then return end
+        if reaper.EnumProjects(-1,"")~=pending.project then pending=nil;return end
+        if reaper.time_precise()<pending.due then return end
+        local p=pending;pending=nil
+        if reaper.GetPlayStateEx(p.project)==0 then
+            reaper.Main_OnCommandEx(p.action,0,p.project)
+        end
+    end
+end
+
 function IM_GUI_Loop()
+    N2N_Service_MIDI_Panic()
+    local window_sec = "N2N_EDITOR_WINDOWS"
+    reaper.SetExtState(window_sec,"numbers2notes:heartbeat",tostring(reaper.time_precise()),false)
+    local focus_request = reaper.GetExtState(window_sec,"numbers2notes:focus")
+    local arranger_focus,arranger_mix
+    if gmem_export and gmem_export.ServiceArrangerUIRequests then
+        arranger_focus,arranger_mix=gmem_export.ServiceArrangerUIRequests(Get_Stretched_ABCD_Index,N2N_MIDI_Panic)
+    end
+    if arranger_mix then Open_N2N_Mix() end
+    if focus_request ~= "" or arranger_focus then
+        reaper.DeleteExtState(window_sec,"numbers2notes:focus",false)
+        reaper.ImGui_SetNextWindowFocus(ctx)
+        Raise_N2N_Window("Numbers2Notes - Nashville Number Charts for Reaper")
+    end
+    if gmem_export then
+        gmem_export.PublishSongForm(Get_Stretched_ABCD_Index, false)
+        gmem_export.PublishTrackIdentity(false)
+        gmem_export.ServicePatternLibrary()
+        if gmem_export.ServiceDrumPatternSets then gmem_export.ServiceDrumPatternSets() end
+        if gmem_export.ServiceDrumCatalog then gmem_export.ServiceDrumCatalog() end
+        if gmem_export.ServiceDrumKitSync then gmem_export.ServiceDrumKitSync() end
+    end
     local rv
     local rc
 
@@ -1676,8 +2086,14 @@ function IM_GUI_Loop()
     Push_N2N_Styles(ctx)
     reaper.ImGui_PushFont(ctx, font)
 
+    -- Tracks and Theory own their scrolling regions; don't pass their wheel
+    -- gestures to the outer Numbers2Notes window.
+    local active_window_flags = window_flags
+    if feedback_tab_mode == 11 or feedback_tab_mode == 6 then
+        active_window_flags = active_window_flags | r.ImGui_WindowFlags_NoScrollWithMouse()
+    end
     local visible, open =
-        reaper.ImGui_Begin(ctx, "Numbers2Notes - Nashville Number Charts for Reaper", true, window_flags)
+        reaper.ImGui_Begin(ctx, "Numbers2Notes - Nashville Number Charts for Reaper", true, active_window_flags)
 
 
 
@@ -1707,7 +2123,7 @@ function IM_GUI_Loop()
 
         -- Transport Hotkeys
         if is_shift_down and reaper.ImGui_IsKeyPressed(ctx, reaper.ImGui_Key_1(), false) then
-            reaper.Main_OnCommand(40349, 0)
+            N2N_MIDI_Panic(false)
         end -- Panic (!)
         if reaper.ImGui_IsKeyPressed(ctx, reaper.ImGui_Key_F9(), false) then
             reaper.Main_OnCommand(1013, 0)
@@ -1717,6 +2133,7 @@ function IM_GUI_Loop()
         end -- Play
         if reaper.ImGui_IsKeyPressed(ctx, reaper.ImGui_Key_F11(), false) then
             reaper.Main_OnCommand(1016, 0)
+            N2N_MIDI_Panic(true)
         end -- Stop
         if reaper.ImGui_IsKeyPressed(ctx, reaper.ImGui_Key_F12(), false) then
             reaper.Main_OnCommand(1008, 0)
@@ -1840,6 +2257,7 @@ function IM_GUI_Loop()
 
         if r.ImGui_BeginTabItem(ctx, "Chord #") then
             if last_charting_tab == 7 then
+
                 local cur_key = set_the_key(header_area)
                 chord_charting_area = letters_to_numbers(cur_key, chord_charting_area_letters)
             end
@@ -1851,6 +2269,7 @@ function IM_GUI_Loop()
 
         if r.ImGui_BeginTabItem(ctx, "Letters") then
             if last_charting_tab == 1 then
+
                 local cur_key = set_the_key(header_area)
                 chord_charting_area_letters = numbers_to_letters(cur_key, chord_charting_area)
             end
@@ -1871,6 +2290,7 @@ function IM_GUI_Loop()
             work_zone = notes_charting_area
             r.ImGui_EndTabItem(ctx)
         end
+
 
         -- Draw the Sticky Chord Bar on the far right of the Tab Bar line!
         Draw_Sticky_Mini_Chord_Bar(ctx)
@@ -1896,11 +2316,9 @@ function IM_GUI_Loop()
                         end
         
                         if charting_tab_mode == 1 then
-                            local changed_c, new_c = r.ImGui_InputTextMultiline(ctx, "##chord_charting_area", chord_charting_area, text_area_width, height_with_headers, reaper.ImGui_InputTextFlags_AllowTabInput())
-                            if changed_c then chord_charting_area = new_c end
+                            draw_chart_editor(1,text_area_width,height_with_headers)
                         else
-                            local changed_c, new_c = r.ImGui_InputTextMultiline(ctx, "##chord_charting_area_letters", chord_charting_area_letters, text_area_width, height_with_headers, reaper.ImGui_InputTextFlags_AllowTabInput())
-                            if changed_c then chord_charting_area_letters = new_c end
+                            draw_chart_editor(7,text_area_width,height_with_headers)
                         end
                     else
                         if r.ImGui_Button(ctx, "Display Header Info", nil, nil) then
@@ -1908,11 +2326,9 @@ function IM_GUI_Loop()
                         end
                         
                         if charting_tab_mode == 1 then
-                            local changed_c, new_c = r.ImGui_InputTextMultiline(ctx, "##chord_charting_area", chord_charting_area, text_area_width, height_no_headers, reaper.ImGui_InputTextFlags_AllowTabInput())
-                            if changed_c then chord_charting_area = new_c end
+                            draw_chart_editor(1,text_area_width,height_no_headers)
                         else
-                            local changed_c, new_c = r.ImGui_InputTextMultiline(ctx, "##chord_charting_area_letters", chord_charting_area_letters, text_area_width, height_no_headers, reaper.ImGui_InputTextFlags_AllowTabInput())
-                            if changed_c then chord_charting_area_letters = new_c end
+                            draw_chart_editor(7,text_area_width,height_no_headers)
                         end
                     end
         elseif charting_tab_mode == 2 then
@@ -2260,18 +2676,27 @@ Form: I V C V C B C O]]
             if r.ImGui_BeginTabItem(ctx, "Entry") then
                 feedback_tab_mode = 1
                 r.ImGui_EndTabItem(ctx)
-            end -- TABS                                  -- TABS
-
-            --[[
-     if r.ImGui_BeginTabItem(ctx, "Options") then
-        feedback_tab_mode = 2
-        r.ImGui_EndTabItem(ctx)
             end
-      if r.ImGui_BeginTabItem(ctx, "Arrange") then
-        feedback_tab_mode = 3
-        r.ImGui_EndTabItem(ctx)
-            end            
-      ]]
+            if r.ImGui_BeginTabItem(ctx, "Tracks") then
+                feedback_tab_mode = 11
+                r.ImGui_EndTabItem(ctx)
+            end
+            if r.ImGui_BeginTabItem(ctx, "Drums") then
+                feedback_tab_mode = 13
+                r.ImGui_EndTabItem(ctx)
+            end
+            if r.ImGui_BeginTabItem(ctx, "Mix") then
+                feedback_tab_mode = 12
+                r.ImGui_EndTabItem(ctx)
+            end
+            if r.ImGui_BeginTabItem(ctx, "Groove") then
+                feedback_tab_mode = 10
+                r.ImGui_EndTabItem(ctx)
+            end
+            if r.ImGui_BeginTabItem(ctx, "Theory") then
+                feedback_tab_mode = 6
+                r.ImGui_EndTabItem(ctx)
+            end
             if r.ImGui_BeginTabItem(ctx, "Import") then
                 feedback_tab_mode = 4
                 r.ImGui_EndTabItem(ctx)
@@ -2280,85 +2705,10 @@ Form: I V C V C B C O]]
                 feedback_tab_mode = 5
                 r.ImGui_EndTabItem(ctx)
             end
-            if r.ImGui_BeginTabItem(ctx, "Theory") then
-                feedback_tab_mode = 6
-                r.ImGui_EndTabItem(ctx)
-            end
-            if r.ImGui_BeginTabItem(ctx, "Chains") then
-                feedback_tab_mode = 7
-                r.ImGui_EndTabItem(ctx)
-            end
             if r.ImGui_BeginTabItem(ctx, "Help") then
                 feedback_tab_mode = 8
                 r.ImGui_EndTabItem(ctx)
             end
-            if r.ImGui_BeginTabItem(ctx, "Beta Users") then
-                feedback_tab_mode = 9
-                r.ImGui_EndTabItem(ctx)
-            end
-            if r.ImGui_BeginTabItem(ctx, "Groove") then
-                feedback_tab_mode = 10
-                r.ImGui_EndTabItem(ctx)
-            end
-
-            --[[      
-
-
-      if onemotionimport ~= "" then
-        feedback_zone = onemotionimport
-        else
-        feedback_zone = 'While at the OneMotion.com Chord Player go to "Edit all" and copy the contents.'
-        end
-        
-                   -- if r.ImGui_BeginTabItem(ctx, "Chordsheet.com") then
-            --    r.ImGui_EndTabItem(ctx)
-      --  feedback_tab_mode = 5        
-      --  feedback_zone = help.Chordsheet_output
-            --end                                -- TABS
-      
-              feedback_zone = help.Sample_song
-      
-                if onemotionimport ~= "" then
-        feedback_zone = onemotionimport
-        else
-        feedback_zone = 'While at the OneMotion.com Chord Player go to "Edit all" and copy the contents.'
-        end
-        
-                if onemotionoutput ~= "" then
-        feedback_zone = onemotionoutput
-        else
-        feedback_zone = help.Onemotion_output
-        end
-        
-        ]]
-            --if r.ImGui_BeginTabItem(ctx, "Help") then
-            --feedback_tab_mode = 6
-            --feedback_zone = help.Template
-            --  r.ImGui_EndTabItem(ctx)
-            --end
-            -- if r.ImGui_BeginTabItem(ctx, "Code Help") then
-            --    r.ImGui_EndTabItem(ctx)
-            --  feedback_tab_mode = 8
-            --  feedback_zone = help.Code_help
-            -- end                                -- TABS
-            --  if r.ImGui_BeginTabItem(ctx, "Section Help") then
-            --      r.ImGui_EndTabItem(ctx)
-            --  feedback_tab_mode = 9
-            --  feedback_zone = help.Section_help
-            --  end
-            --  if r.ImGui_BeginTabItem(ctx, "Chord Help") then
-            --        r.ImGui_EndTabItem(ctx)
-            --    feedback_tab_mode = 10
-            --    feedback_zone = help.Chord_help
-            --    end
-            --    if r.ImGui_BeginTabItem(ctx, "Rhythm Help") then
-            --         r.ImGui_EndTabItem(ctx)
-            --    feedback_tab_mode = 11
-            --    feedback_zone = help.Rhythm_help
-            --     end
-            --if r.ImGui_BeginTabItem(ctx, "Swing Help") then
-            -- r.ImGui_EndTabItem(ctx)
-            --end                                -- TABS
             r.ImGui_EndTabBar(ctx)
         end
         if feedback_tab_mode == 4 then
@@ -2399,7 +2749,13 @@ Form: I V C V C B C O]]
             end
         end
 
+        local help_content_height=597
         if feedback_tab_mode == 8 then
+            local top_y=r.ImGui_GetCursorPosY(ctx)
+            r.ImGui_TextColored(ctx,verylightgray,"REQUIRED PLUGINS FOR THE DEFAULT PROJECT - Version 2.0.3")
+            Link("https://rockumk.github.io/AHS_Music_Tech/Numbers2Notes.html")
+            r.ImGui_Separator(ctx)
+            help_content_height=math.max(100,597-(r.ImGui_GetCursorPosY(ctx)-top_y))
             if r.ImGui_BeginTabBar(ctx, "Help", r.ImGui_TabBarFlags_None()) then
                 if r.ImGui_BeginTabItem(ctx, "Sample Song") then
                     help_tab_mode = 1
@@ -2432,17 +2788,54 @@ Form: I V C V C B C O]]
                 r.ImGui_EndTabBar(ctx)
             end
         end
-        if feedback_tab_mode == 9 then
-            reaper.ImGui_Dummy(ctx, 0, 5) -- Add a tiny bit of vertical spacing
-            local white_color = reaper.ImGui_ColorConvertDouble4ToU32(1, 1, 1, 1)
-            reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_Text(), white_color)
-
-            reaper.ImGui_Text(ctx, "REQUIRED PLUGINS FOR THE DEFAULT PROJECT - Version 2.0.3")
-
-            reaper.ImGui_PopStyleColor(ctx)
-
-            reaper.ImGui_Dummy(ctx, 0, 5) -- Add a tiny bit of vertical spacing
-            Link("https://rockumk.github.io/AHS_Music_Tech/Numbers2Notes.html")
+        if feedback_tab_mode == 11 then
+            gmem_export.DrawTracks(ctx, fontsmall, Open_N2N_Topline_Editor)
+        end
+        if feedback_tab_mode == 13 then
+            r.ImGui_Dummy(ctx,0,8)
+            r.ImGui_Text(ctx,"Drum Maps")
+            r.ImGui_Separator(ctx)
+            local midi_note_names_path = r.GetResourcePath() .. "/Data/AHS_Music_Tech/DrumArranger/MIDINoteNames"
+            if r.ImGui_Button(ctx,"Open Drum Arranger Map Directory",0,30) then
+                if r.CF_ShellExecute then
+                    r.CF_ShellExecute(midi_note_names_path)
+                else
+                    r.ShowMessageBox("SWS Extension is required to open the folder automatically.\n\n" .. midi_note_names_path,"Drum Arranger Maps",0)
+                end
+            end
+            r.ImGui_TextWrapped(ctx,midi_note_names_path)
+            if gmem_export.StartDrumCatalog and r.ImGui_Button(ctx,"Refresh Drum Library",0,30) then
+                gmem_export.StartDrumCatalog()
+            end
+            if gmem_export.RefreshDrumChoices then
+                local _,_,scanning=gmem_export.RefreshDrumChoices()
+                if scanning then r.ImGui_TextDisabled(ctx,"Refreshing instrument and preset listings...") end
+            end
+        end
+        if feedback_tab_mode == 12 then
+            r.ImGui_Dummy(ctx,0,8)
+            r.ImGui_Text(ctx,"N2N Mix")
+            r.ImGui_Separator(ctx)
+            r.ImGui_PushTextWrapPos(ctx,r.ImGui_GetCursorPosX(ctx)+560)
+            r.ImGui_TextWrapped(ctx,"N2N Mix is a song-structure-aware mixer for Numbers2Notes. Set the musical prominence, dynamics and stereo position of each instrument by section or bar, then use Auto Mix to balance tracks and buses against a master loudness target.")
+            r.ImGui_PopTextWrapPos(ctx)
+            r.ImGui_Dummy(ctx,0,12)
+            r.ImGui_PushStyleVar(ctx,r.ImGui_StyleVar_FrameRounding(),4)
+            if r.ImGui_Button(ctx,"Open N2N Mix",180,30) then
+                Open_N2N_Mix()
+            end
+            r.ImGui_PopStyleVar(ctx)
+            r.ImGui_Dummy(ctx,0,24)
+            r.ImGui_Text(ctx,"N2N Topline")
+            r.ImGui_Separator(ctx)
+            r.ImGui_PushTextWrapPos(ctx,r.ImGui_GetCursorPosX(ctx)+560)
+            r.ImGui_TextWrapped(ctx,"N2N Topline is ideal for melody creation. It displays the song's harmony in the background of the note editor, making it easy to compose melodies against the changing chords. It also supports MPE (MIDI Polyphonic Expression) for expressive, individual-note pitch bends and other per-note expression.")
+            r.ImGui_PopTextWrapPos(ctx)
+            r.ImGui_Dummy(ctx,0,12)
+            r.ImGui_PushStyleVar(ctx,r.ImGui_StyleVar_FrameRounding(),4)
+            local topline_w=math.max(220,r.ImGui_CalcTextSize(ctx,"Open N2N Topline Editor")+24)
+            if r.ImGui_Button(ctx,"Open N2N Topline Editor",topline_w,30) then Open_N2N_Topline_Editor() end
+            r.ImGui_PopStyleVar(ctx)
         end
 
         if feedback_tab_mode == 0 then
@@ -2482,11 +2875,11 @@ Form: I V C V C B C O]]
             reaper.ImGui_Dummy(ctx, 3, 5)
             r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), thecolor)
             if r.ImGui_Button(ctx, "Rest", wx, hx) then
-                chord_charting_area = chord_charting_area .. "-  "
+                insert_number_text("-  ")
             end
             r.ImGui_SameLine(ctx)
             if r.ImGui_Button(ctx, "Return", wx, hx) then
-                chord_charting_area = chord_charting_area .. string.char(10)
+                insert_number_text(string.char(10))
             end
 
             r.ImGui_PopStyleColor(ctx, 1)
@@ -3112,7 +3505,7 @@ Form: I V C V C B C O]]
                 reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_Text(), white_color)
                 reaper.ImGui_Text(
                     ctx,
-                    "Beta Testers you can send me your output and I will try to post your \nfiles online for you. Please be patient it is not an automated process.\n"
+                    "Students, you can send me your output and I will try to post your \nfiles online for you. Please be patient it is not an automated process.\n"
                 )
                 reaper.ImGui_PopStyleColor(ctx)
                 reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_Text(), white_color)
@@ -3190,132 +3583,32 @@ Form: I V C V C B C O]]
         end
 
         if feedback_tab_mode == 6 then
-            reaper.ImGui_Text(ctx, "Chord and Progression Popularity")
-            reaper.ImGui_Separator(ctx)
-            reaper.ImGui_Text(ctx, "For more detailed, up-to-date information see:\n")
-            Link("https://www.hooktheory.com/trends")
-            reaper.ImGui_Separator(ctx)
-            reaper.ImGui_Dummy(ctx, 4, 10)
-            for itt = 1, 12, 1 do
-                if string.len(musictheory.major_trend_table[itt][1]) == 1 then
-                    chordlabler = musictheory.major_trend_table[itt][1] .. " "
-                else
-                    chordlabler = musictheory.major_trend_table[itt][1]
-                end
-                if chosentheorychord == itt then
-                    if reaper.ImGui_RadioButton(ctx, chordlabler, true) then
-                        chosentheorychord = itt
-                    end
-                else
-                    if reaper.ImGui_RadioButton(ctx, chordlabler, false) then
-                        chosentheorychord = itt
-                    end
-                end
-
-                reaper.ImGui_SameLine(ctx)
-                the_root_colors = musictheory.root_colors[musictheory.major_trend_table[itt][4]]
-                thecolor =
-                    reaper.ImGui_ColorConvertDouble4ToU32(
-                    the_root_colors[1] * (1.0 / 255.0),
-                    the_root_colors[2] * (1.0 / 255.0),
-                    the_root_colors[3] * (1.0 / 255.0),
-                    1
-                )
-
-                reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_PlotHistogram(), thecolor)
-                reaper.ImGui_ProgressBar(
-                    ctx,
-                    musictheory.major_trend_table[itt][2] / 50,
-                    500,
-                    20,
-                    musictheory.major_trend_table[itt][2] .. "% of chords"
-                )
-                reaper.ImGui_PopStyleColor(ctx, 1)
-            end
-            reaper.ImGui_Dummy(ctx, 4, 10)
-            reaper.ImGui_Separator(ctx)
-            reaper.ImGui_Dummy(ctx, 4, 10)
-            reaper.ImGui_Text(ctx, musictheory.major_trend_table[chosentheorychord][1] .. " Moves to...")
-            next_chords = musictheory.major_trend_table[chosentheorychord][3]
-            for i1, v1 in pairs(next_chords) do
-                if string.len(v1[1]) == 1 then
-                    followchordlable = v1[1] .. "  "
-                elseif string.len(v1[1]) == 2 then
-                    followchordlable = v1[1] .. " "
-                else
-                    followchordlable = v1[1] .. ""
-                end
-                if i1 > 6 then
-                    reaper.ImGui_SameLine(ctx)
-
-                    reaper.ImGui_Text(ctx, "   ")
-                    reaper.ImGui_SameLine(ctx)
-                    reaper.ImGui_Text(ctx, v1[1])
-                    reaper.ImGui_SameLine(ctx)
-                    --reaper.ImGui_ProgressBar(ctx, musictheory.major_trend_table[itt][2] / 50, 500, 20, musictheory
-                    rooty = string.gsub(v1[1], "m", "")
-
-                    the_root_colors = musictheory.root_colors[rooty]
-                    thecolor =
-                        reaper.ImGui_ColorConvertDouble4ToU32(
-                        the_root_colors[1] * (1.0 / 255.0),
-                        the_root_colors[2] * (1.0 / 255.0),
-                        the_root_colors[3] * (1.0 / 255.0),
-                        1
-                    )
-                    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), thecolor)
-                    r.ImGui_Button(ctx, v1[2] .. "% of the time", v1[2] * 10, nil)
-                    reaper.ImGui_PopStyleColor(ctx, 1)
-                else
-                    reaper.ImGui_Text(ctx, followchordlable)
-                    reaper.ImGui_SameLine(ctx)
-                    --reaper.ImGui_ProgressBar(ctx, musictheory.major_trend_table[itt][2] / 50, 500, 20, musictheory
-                    rooty = string.gsub(v1[1], "m", "")
-
-                    the_root_colors = musictheory.root_colors[rooty]
-                    thecolor =
-                        reaper.ImGui_ColorConvertDouble4ToU32(
-                        the_root_colors[1] * (1.0 / 255.0),
-                        the_root_colors[2] * (1.0 / 255.0),
-                        the_root_colors[3] * (1.0 / 255.0),
-                        1
-                    )
-                    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), thecolor)
-                    r.ImGui_Button(ctx, v1[2] .. "% of the time", v1[2] * 10, nil)
-                    reaper.ImGui_PopStyleColor(ctx, 1)
-                end
-            end
-        end
-
-        if feedback_tab_mode == 7 then
-            reaper.ImGui_Text(ctx, "Classic Chord Progressions")
-            reaper.ImGui_SameLine(ctx)
-            Link("https://www.hooktheory.com/theorytab/common-chord-progressions")
-
-            reaper.ImGui_Separator(ctx)
-
-            for i, v in pairs(musictheory.chains_table) do
+            -- Match the existing feedback panel and retain its transparent child background.
+            if r.ImGui_BeginChild(ctx, "##N2NTheoryScroll", 592, 620, 0) then
+                reaper.ImGui_Text(ctx, "Chord and Progression Popularity")
                 reaper.ImGui_Separator(ctx)
-                reaper.ImGui_Text(ctx, "       #" .. i .. ") " .. v[1])
-
-                thecolor = reaper.ImGui_ColorConvertDouble4ToU32(.95, .95, .95, 1)
-                r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), thecolor)
-                if i < 10 then
-                    if r.ImGui_Button(ctx, "Add #" .. i .. "  -->", nil) then
-                        chord_charting_area = chord_charting_area .. "\n" .. v[2] .. "\n"
+                reaper.ImGui_Text(ctx, "For more detailed, up-to-date information see:\n")
+                Link("https://www.hooktheory.com/trends")
+                reaper.ImGui_Separator(ctx)
+                reaper.ImGui_Dummy(ctx, 4, 10)
+                for itt = 1, 12, 1 do
+                    if string.len(musictheory.major_trend_table[itt][1]) == 1 then
+                        chordlabler = musictheory.major_trend_table[itt][1] .. " "
+                    else
+                        chordlabler = musictheory.major_trend_table[itt][1]
                     end
-                else
-                    if r.ImGui_Button(ctx, "Add #" .. i .. " -->", nil) then
-                        chord_charting_area = chord_charting_area .. "\n" .. v[2] .. "\n"
+                    if chosentheorychord == itt then
+                        if reaper.ImGui_RadioButton(ctx, chordlabler, true) then
+                            chosentheorychord = itt
+                        end
+                    else
+                        if reaper.ImGui_RadioButton(ctx, chordlabler, false) then
+                            chosentheorychord = itt
+                        end
                     end
-                end
 
-                reaper.ImGui_PopStyleColor(ctx, 1)
-
-                for ji, kv in pairs(v[3]) do
                     reaper.ImGui_SameLine(ctx)
-
-                    the_root_colors = musictheory.root_colors[kv[3]]
+                    the_root_colors = musictheory.root_colors[musictheory.major_trend_table[itt][4]]
                     thecolor =
                         reaper.ImGui_ColorConvertDouble4ToU32(
                         the_root_colors[1] * (1.0 / 255.0),
@@ -3323,10 +3616,114 @@ Form: I V C V C B C O]]
                         the_root_colors[3] * (1.0 / 255.0),
                         1
                     )
-                    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), thecolor)
-                    r.ImGui_Button(ctx, kv[2], 44)
+
+                    reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_PlotHistogram(), thecolor)
+                    reaper.ImGui_ProgressBar(
+                        ctx,
+                        musictheory.major_trend_table[itt][2] / 50,
+                        500,
+                        20,
+                        musictheory.major_trend_table[itt][2] .. "% of chords"
+                    )
                     reaper.ImGui_PopStyleColor(ctx, 1)
                 end
+                reaper.ImGui_Dummy(ctx, 4, 10)
+                reaper.ImGui_Separator(ctx)
+                reaper.ImGui_Dummy(ctx, 4, 10)
+                reaper.ImGui_Text(ctx, musictheory.major_trend_table[chosentheorychord][1] .. " Moves to...")
+                next_chords = musictheory.major_trend_table[chosentheorychord][3]
+                for i1, v1 in pairs(next_chords) do
+                    if string.len(v1[1]) == 1 then
+                        followchordlable = v1[1] .. "  "
+                    elseif string.len(v1[1]) == 2 then
+                        followchordlable = v1[1] .. " "
+                    else
+                        followchordlable = v1[1] .. ""
+                    end
+                    if i1 > 6 then
+                        reaper.ImGui_SameLine(ctx)
+
+                        reaper.ImGui_Text(ctx, "   ")
+                        reaper.ImGui_SameLine(ctx)
+                        reaper.ImGui_Text(ctx, v1[1])
+                        reaper.ImGui_SameLine(ctx)
+                        --reaper.ImGui_ProgressBar(ctx, musictheory.major_trend_table[itt][2] / 50, 500, 20, musictheory
+                        rooty = string.gsub(v1[1], "m", "")
+
+                        the_root_colors = musictheory.root_colors[rooty]
+                        thecolor =
+                            reaper.ImGui_ColorConvertDouble4ToU32(
+                            the_root_colors[1] * (1.0 / 255.0),
+                            the_root_colors[2] * (1.0 / 255.0),
+                            the_root_colors[3] * (1.0 / 255.0),
+                            1
+                        )
+                        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), thecolor)
+                        r.ImGui_Button(ctx, v1[2] .. "% of the time", v1[2] * 10, nil)
+                        reaper.ImGui_PopStyleColor(ctx, 1)
+                    else
+                        reaper.ImGui_Text(ctx, followchordlable)
+                        reaper.ImGui_SameLine(ctx)
+                        --reaper.ImGui_ProgressBar(ctx, musictheory.major_trend_table[itt][2] / 50, 500, 20, musictheory
+                        rooty = string.gsub(v1[1], "m", "")
+
+                        the_root_colors = musictheory.root_colors[rooty]
+                        thecolor =
+                            reaper.ImGui_ColorConvertDouble4ToU32(
+                            the_root_colors[1] * (1.0 / 255.0),
+                            the_root_colors[2] * (1.0 / 255.0),
+                            the_root_colors[3] * (1.0 / 255.0),
+                            1
+                        )
+                        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), thecolor)
+                        r.ImGui_Button(ctx, v1[2] .. "% of the time", v1[2] * 10, nil)
+                        reaper.ImGui_PopStyleColor(ctx, 1)
+                    end
+                end
+                r.ImGui_Dummy(ctx, 0, 16)
+                r.ImGui_Separator(ctx)
+                r.ImGui_Dummy(ctx, 0, 8)
+                reaper.ImGui_Text(ctx, "Classic Chord Progressions")
+                reaper.ImGui_SameLine(ctx)
+                Link("https://www.hooktheory.com/theorytab/common-chord-progressions")
+
+                reaper.ImGui_Separator(ctx)
+
+                for i, v in pairs(musictheory.chains_table) do
+                    reaper.ImGui_Separator(ctx)
+                    reaper.ImGui_Text(ctx, "       #" .. i .. ") " .. v[1])
+
+                    thecolor = reaper.ImGui_ColorConvertDouble4ToU32(.95, .95, .95, 1)
+                    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), thecolor)
+                    if i < 10 then
+                        if r.ImGui_Button(ctx, "Add #" .. i .. "  -->", nil) then
+                            insert_number_text("\n" .. v[2] .. "\n")
+                        end
+                    else
+                        if r.ImGui_Button(ctx, "Add #" .. i .. " -->", nil) then
+                            insert_number_text("\n" .. v[2] .. "\n")
+                        end
+                    end
+
+                    reaper.ImGui_PopStyleColor(ctx, 1)
+
+                    for ji, kv in pairs(v[3]) do
+                        reaper.ImGui_SameLine(ctx)
+
+                        the_root_colors = musictheory.root_colors[kv[3]]
+                        thecolor =
+                            reaper.ImGui_ColorConvertDouble4ToU32(
+                            the_root_colors[1] * (1.0 / 255.0),
+                            the_root_colors[2] * (1.0 / 255.0),
+                            the_root_colors[3] * (1.0 / 255.0),
+                            1
+                        )
+                        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), thecolor)
+                        r.ImGui_Button(ctx, kv[2], 44)
+                        reaper.ImGui_PopStyleColor(ctx, 1)
+                    end
+                end
+                r.ImGui_EndChild(ctx)
             end
         end
 
@@ -3336,7 +3733,7 @@ Form: I V C V C B C O]]
                 "##helpsample",
                 help.Sample_song,
                 592,
-                597,
+                help_content_height,
                 reaper.ImGui_InputTextFlags_AllowTabInput()
             )
         end
@@ -3346,7 +3743,7 @@ Form: I V C V C B C O]]
                 "##helptemplate",
                 help.Template,
                 592,
-                597,
+                help_content_height,
                 reaper.ImGui_InputTextFlags_AllowTabInput()
             )
         end
@@ -3356,7 +3753,7 @@ Form: I V C V C B C O]]
                 "##helpcode",
                 help.Code_help,
                 592,
-                597,
+                help_content_height,
                 reaper.ImGui_InputTextFlags_AllowTabInput()
             )
         end
@@ -3366,7 +3763,7 @@ Form: I V C V C B C O]]
                 "##helpsection",
                 help.Section_help,
                 592,
-                597,
+                help_content_height,
                 reaper.ImGui_InputTextFlags_AllowTabInput()
             )
         end
@@ -3376,7 +3773,7 @@ Form: I V C V C B C O]]
                 "##helpchord",
                 help.Chord_help,
                 592,
-                597,
+                help_content_height,
                 reaper.ImGui_InputTextFlags_AllowTabInput()
             )
         end
@@ -3386,7 +3783,7 @@ Form: I V C V C B C O]]
                 "##helpsrhythm",
                 help.Rhythm_help,
                 592,
-                597,
+                help_content_height,
                 reaper.ImGui_InputTextFlags_AllowTabInput()
             )
         end
@@ -3538,7 +3935,7 @@ Form: I V C V C B C O]]
         local nav_btn_w = 26
 
         -- Helper function to draw F-Key text without triggering layout bugs
-        local function DrawFloatingLabel(text, x, y, width)
+        local function DrawFloatingLabel(text, x, y, width, color)
             reaper.ImGui_PushFont(ctx, fontsmall)
             local text_w = reaper.ImGui_CalcTextSize(ctx, text)
             reaper.ImGui_PopFont(ctx)
@@ -3548,7 +3945,7 @@ Form: I V C V C B C O]]
                 font_small_size,
                 x + (width - text_w) / 2,
                 y + floating_label_y_offset,
-                white_color,
+                color or white_color,
                 text
             )
         end
@@ -3574,111 +3971,84 @@ Form: I V C V C B C O]]
         reaper.ImGui_Dummy(ctx, 90, 1)
         r.ImGui_SameLine(ctx)
 
-        cx, cy = reaper.ImGui_GetCursorScreenPos(ctx)
-        DrawFloatingLabel("!", cx, cy, nav_btn_w)
-        reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_Text(), black_color)
-        reaper.ImGui_PushStyleColor(
-            ctx,
-            reaper.ImGui_Col_Button(),
-            reaper.ImGui_ColorConvertDouble4ToU32(230 / 255.0, 210 / 255.0, 0, 1.0)
-        )
-        if reaper.ImGui_Button(ctx, "!", nav_btn_w, btn_height) then
-            reaper.Main_OnCommand(40349, 0)
+        local function DrawTransportIcon(dl,i,x,y,color)
+          local function ln(a,b,c,d,w)
+            r.ImGui_DrawList_AddLine(dl,x+a,y+b,x+c,y+d,color,w or 1.6)
+          end
+          local function rect(a,b,c,d)
+            r.ImGui_DrawList_AddRectFilled(dl,x+a,y+b,x+c,y+d,color,0.7)
+          end
+          local function tri(a,b,c,d,e,f)
+            r.ImGui_DrawList_AddTriangleFilled(dl,x+a,y+b,x+c,y+d,x+e,y+f,color)
+          end
+          if i==1 then
+            -- Panic / all notes off.
+            ln(0,-6,0,1,2);r.ImGui_DrawList_AddCircleFilled(dl,x,y+5,1.3,color)
+          elseif i==2 then
+            r.ImGui_DrawList_AddCircleFilled(dl,x,y,5.5,color)
+          elseif i==3 then
+            tri(-4,-6,-4,6,6,0)
+          elseif i==4 then
+            rect(-5,-5,5,5)
+          elseif i==5 then
+            rect(-5,-6,-1,6);rect(1,-6,5,6)
+          elseif i==6 then
+            -- Two arrows in a compact repeat loop.
+            ln(-6,0,-6,-4);ln(-6,-4,4,-4)
+            ln(1,-7,4,-4);ln(1,-1,4,-4)
+            ln(6,0,6,4);ln(6,4,-4,4)
+            ln(-1,1,-4,4);ln(-1,7,-4,4)
+          elseif i==7 then
+            rect(-7,-6,-5,6);tri(4,-6,4,6,-4,0)
+          elseif i==8 then
+            ln(5,0,-5,0);ln(-5,0,0,-5);ln(-5,0,0,5)
+          elseif i==9 then
+            ln(-5,0,5,0);ln(5,0,0,-5);ln(5,0,0,5)
+          elseif i==10 then
+            rect(5,-6,7,6);tri(-4,-6,-4,6,4,0)
+          end
         end
-        reaper.ImGui_PopStyleColor(ctx, 2)
-        r.ImGui_SameLine(ctx)
 
-        cx, cy = reaper.ImGui_GetCursorScreenPos(ctx)
-        DrawFloatingLabel("F9", cx, cy, nav_btn_w)
-        reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_Text(), white_color)
-        reaper.ImGui_PushStyleColor(
-            ctx,
-            reaper.ImGui_Col_Button(),
-            reaper.ImGui_ColorConvertDouble4ToU32(150 / 255.0, 10 / 255.0, 10 / 255.0, 1.0)
-        )
-        if reaper.ImGui_Button(ctx, "●", nav_btn_w, btn_height) then
-            reaper.Main_OnCommand(1013, 0)
+        local repeat_on = reaper.GetSetRepeat(-1) == 1
+        local state = reaper.GetPlayState()
+        local recording = (state & 4) ~= 0
+        local paused = (state & 2) ~= 0
+        local playing = (state & 1) ~= 0 and not paused
+        local items = {
+            {"!",40345},
+            {"F9",1013},
+            {"F10",1007},
+            {"F11",1016},
+            {"F12",1008},
+            {"",nil},
+            {"Home",40042},
+            {"Pg ↓",40172},
+            {"Pg ↑",40173},
+            {"End",40043},
+        }
+        for i,v in ipairs(items) do
+            if i>1 then r.ImGui_SameLine(ctx,0,(i==2 or i==7) and 6 or 3) end
+            local x,y = reaper.ImGui_GetCursorScreenPos(ctx)
+            local active = (i==2 and recording) or (i==3 and playing) or (i==5 and paused) or (i==6 and repeat_on)
+            local accent = i==2 and 0xCF7777FF or i==3 and 0x9DC6A7FF or 0xD3B86DFF
+            local icon_color = active and accent or (i==2 and 0xBA8585FF or 0xCCCCCCFF)
+            if v[1]~="" then DrawFloatingLabel(v[1],x,y,nav_btn_w,0xE0E0E0FF) end
+            local click = reaper.ImGui_InvisibleButton(ctx,"##n2ntransport"..i,nav_btn_w,btn_height)
+            local hover = reaper.ImGui_IsItemHovered(ctx)
+            local pressed = reaper.ImGui_IsItemActive(ctx)
+            local bg = pressed and 0x4A4A4AFF or hover and 0x393939FF or active and 0x333333FF or 0x252525FF
+            reaper.ImGui_DrawList_AddRectFilled(draw_list,x,y,x+nav_btn_w,y+btn_height,bg,4)
+            reaper.ImGui_DrawList_AddRect(draw_list,x,y,x+nav_btn_w,y+btn_height,active and accent or 0x515151FF,4,0,1)
+            DrawTransportIcon(draw_list,i,x+nav_btn_w/2,y+btn_height/2,icon_color)
+            if click then
+                if i==6 then reaper.GetSetRepeat(repeat_on and 0 or 1)
+                elseif i==1 then N2N_MIDI_Panic(false)
+                else
+                    reaper.Main_OnCommand(v[2],0)
+                    if i==4 then N2N_MIDI_Panic(true) end
+                end
+            end
         end
-        reaper.ImGui_PopStyleColor(ctx, 2)
-        r.ImGui_SameLine(ctx)
-
-        cx, cy = reaper.ImGui_GetCursorScreenPos(ctx)
-        DrawFloatingLabel("F10", cx, cy, nav_btn_w)
-        reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_Text(), white_color)
-        reaper.ImGui_PushStyleColor(
-            ctx,
-            reaper.ImGui_Col_Button(),
-            reaper.ImGui_ColorConvertDouble4ToU32(10 / 255.0, 150 / 255.0, 10 / 255.0, 1.0)
-        )
-        if reaper.ImGui_Button(ctx, "►", nav_btn_w, btn_height) then
-            reaper.Main_OnCommand(1007, 0)
-        end
-        reaper.ImGui_PopStyleColor(ctx, 2)
-        r.ImGui_SameLine(ctx)
-
-        cx, cy = reaper.ImGui_GetCursorScreenPos(ctx)
-        DrawFloatingLabel("F11", cx, cy, nav_btn_w)
-        reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_Text(), white_color)
-        reaper.ImGui_PushStyleColor(
-            ctx,
-            reaper.ImGui_Col_Button(),
-            reaper.ImGui_ColorConvertDouble4ToU32(180 / 255.0, 70 / 255.0, 0, 1.0)
-        )
-        if reaper.ImGui_Button(ctx, "■", nav_btn_w, btn_height) then
-            reaper.Main_OnCommand(1016, 0)
-            reaper.Main_OnCommand(40349, 0)
-        end
-        reaper.ImGui_PopStyleColor(ctx, 2)
-        r.ImGui_SameLine(ctx)
-
-        cx, cy = reaper.ImGui_GetCursorScreenPos(ctx)
-        DrawFloatingLabel("F12", cx, cy, nav_btn_w)
-        reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_Text(), white_color)
-        reaper.ImGui_PushStyleColor(
-            ctx,
-            reaper.ImGui_Col_Button(),
-            reaper.ImGui_ColorConvertDouble4ToU32(150 / 255.0, 0, 200 / 255.0, 1.0)
-        )
-        if reaper.ImGui_Button(ctx, "||", nav_btn_w, btn_height) then
-            reaper.Main_OnCommand(1008, 0)
-        end
-        reaper.ImGui_PopStyleColor(ctx, 2)
-        r.ImGui_SameLine(ctx)
-
-        cx, cy = reaper.ImGui_GetCursorScreenPos(ctx)
-
-        reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_Text(), white_color)
-        DrawFloatingLabel("Home", cx, cy, nav_btn_w)
-        reaper.ImGui_PushStyleColor(
-            ctx,
-            reaper.ImGui_Col_Button(),
-            reaper.ImGui_ColorConvertDouble4ToU32(0.1, 0.1, 0.1, 1.0)
-        )
-        if reaper.ImGui_Button(ctx, "▐◄", nav_btn_w, btn_height) then
-            reaper.Main_OnCommand(40042, 0)
-        end
-        r.ImGui_SameLine(ctx)
-
-        cx, cy = reaper.ImGui_GetCursorScreenPos(ctx)
-        DrawFloatingLabel("Pg ↓", cx, cy, nav_btn_w)
-        if reaper.ImGui_Button(ctx, "←", nav_btn_w, btn_height) then
-            reaper.Main_OnCommand(40172, 0)
-        end
-        r.ImGui_SameLine(ctx)
-
-        cx, cy = reaper.ImGui_GetCursorScreenPos(ctx)
-        DrawFloatingLabel("Pg ↑", cx, cy, nav_btn_w)
-        if reaper.ImGui_Button(ctx, "→", nav_btn_w, btn_height) then
-            reaper.Main_OnCommand(40173, 0)
-        end
-        r.ImGui_SameLine(ctx)
-
-        cx, cy = reaper.ImGui_GetCursorScreenPos(ctx)
-        DrawFloatingLabel("End", cx, cy, nav_btn_w)
-        if reaper.ImGui_Button(ctx, "►▌", nav_btn_w, btn_height) then
-            reaper.Main_OnCommand(40043, 0)
-        end
-        reaper.ImGui_PopStyleColor(ctx, 2)
 
         reaper.ImGui_EndGroup(ctx) -- Close Row 1
 
@@ -3700,6 +4070,20 @@ Form: I V C V C B C O]]
                 end
             
                 local sections = cached_transport_sections
+                local active_region_index
+                if (reaper.GetPlayState() & 5) ~= 0 then
+                    local play_pos = reaper.GetPlayPosition()
+                    local region_index, mi = 0, 0
+                    while true do
+                        local ok, is_region, a, b = reaper.EnumProjectMarkers3(0, mi)
+                        if ok == 0 then break end
+                        if is_region then
+                            region_index = region_index + 1
+                            if play_pos >= a and play_pos < b then active_region_index = region_index; break end
+                        end
+                        mi = mi + 1
+                    end
+                end
                 
                 for i, sec in ipairs(sections) do
                     if i > 1 then reaper.ImGui_SameLine(ctx) end
@@ -3728,7 +4112,7 @@ Form: I V C V C B C O]]
                     reaper.ImGui_SetCursorPosY(ctx, 18)
                     
                     local luminance = (sec.r * 0.299) + (sec.g * 0.587) + (sec.b * 0.114)
-                    local text_col = (luminance < 0.45) and white_color or black_color
+                    local text_col = (luminance < 0.55) and white_color or black_color
                     
                     reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_Text(), text_col)
                     reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_Button(), reaper.ImGui_ColorConvertDouble4ToU32(sec.r, sec.g, sec.b, 1.0))
@@ -3744,6 +4128,11 @@ Form: I V C V C B C O]]
                     
                     reaper.ImGui_PopStyleColor(ctx, 2)
                     
+                    if not sec.is_missing and active_region_index == sec.region_idx then
+                        reaper.ImGui_DrawList_AddRect(draw_list,cx+1,cy+1,cx+btn_w-1,cy+btn_height-1,0xFFFF4055,3,0,5)
+                        reaper.ImGui_DrawList_AddRect(draw_list,cx+1,cy+1,cx+btn_w-1,cy+btn_height-1,0xFFFF40AA,3,0,2.5)
+                        reaper.ImGui_DrawList_AddRect(draw_list,cx+1,cy+1,cx+btn_w-1,cy+btn_height-1,0xFFFFA0FF,3,0,1)
+                    end
                     if sec.is_missing then
                         reaper.ImGui_EndDisabled(ctx)
                         reaper.ImGui_PopStyleVar(ctx, 1)
@@ -3767,6 +4156,9 @@ Form: I V C V C B C O]]
         
         -- Add this line to draw the Setup Modal if it has been triggered!
         Draw_Track_Builder_Modal()
+        if not is_track_builder_open and gmem_export.DrawDrumInstrumentFallback then
+            gmem_export.DrawDrumInstrumentFallback(ctx)
+        end
 
         r.ImGui_End(ctx) -- Close the Main Window
     end -- THIS ENDS 'if visible then'
@@ -3776,6 +4168,8 @@ Form: I V C V C B C O]]
     if open then
         r.defer(IM_GUI_Loop)
     else
+        reaper.DeleteExtState("N2N_EDITOR_WINDOWS","numbers2notes:heartbeat",false)
+        reaper.DeleteExtState("N2N_EDITOR_WINDOWS","numbers2notes:focus",false)
         ctx = nil
         Autosave()
         SaveLastNumbers2NotesChart()
@@ -3911,6 +4305,7 @@ function Compile_Dynamic_Track_Table(recipe)
         -- Lock the IDs into the track data so the Builder knows what it is!
         t.type_id = type_id
         t.mode_id = mode_id
+        t.manual_cue = mode_id > 0 and tr_data and tr_data.manual_cue == true
 
         -- SPACER LOGIC (Source vs Receiver)
         if tr_data and tr_data.Tr_divider_before then
@@ -3960,7 +4355,7 @@ function Compile_Dynamic_Track_Table(recipe)
     end
 
     for _, tr in ipairs(recipe) do
-        if tr.active and config.track_table[tr.type] then
+        if tr.active and tr.type ~= 32 and tr.type ~= 33 and config.track_table[tr.type] then
             -- =========================================================
             -- ROUTING CONSOLIDATION: Force Types 16 & 20 to use 17's Source
             -- =========================================================
@@ -4002,12 +4397,33 @@ function Compile_Dynamic_Track_Table(recipe)
                 local t_data = dynamic_table[target_idx]
                 local active_choice = tr.vsti_choice or tr.vst_choice or tr.audio_choice
 
+                if tr.type~=31 and tr.vsti_choice then
+                    t_data.synth_choice=tr.vsti_choice
+                    t_data.patch_recipe=tr
+                end
+                if tr.type~=31 and tr.vsti_choice and tr.vsti_choice.patch_raw~=nil then
+                    t_data.factory_patch=tr.vsti_choice.patch_raw
+                    t_data.factory_family=gmem_export.SynthPatchFamily(tr.vsti_choice.search)
+                    t_data.patch_recipe=tr
+                end
                 local chosen_drum_preset = tr.preset_choice and tr.preset_choice.preset or nil
+                if tr.type == 31 then
+                    t_data.drum_preset = chosen_drum_preset
+                    t_data.drum_map = tr.preset_choice and tr.preset_choice.map or nil
+                    if active_choice and gmem_export.BestDrumInstrument then
+                        local best = gmem_export.BestDrumInstrument(active_choice.search)
+                        if best then
+                            local choice = {};for k,v in pairs(active_choice) do choice[k]=v end
+                            choice.search=best;active_choice=choice
+                        end
+                    end
+                end
 
                 for _, fx_info in ipairs(t_data[5]) do
                     if fx_info[1] == "REPLACEFX" and active_choice then
                         fx_info[1] = active_choice.search or ""
                         fx_info[4] = active_choice.pluginsources or 0
+                        if tr.type~=31 and tr.vsti_choice then fx_info[3]=active_choice.preset end
                     end
 
                     if fx_info[3] == "REPLACEPRESET" and active_choice then
@@ -4015,14 +4431,13 @@ function Compile_Dynamic_Track_Table(recipe)
                     end
                 end
 
-                if tr.type == 31 and chosen_drum_preset and chosen_drum_preset ~= "" then
+                if tr.type == 31 then
                     for _, fx_info in ipairs(t_data[5]) do
-                        if
-                            fx_info[1] and
-                                (fx_info[1]:find("N2N Drum Arranger") or
-                                    (active_choice and fx_info[1] == (active_choice.search or "")))
-                         then
+                        if fx_info[1] and fx_info[1]:find("N2N Drum Arranger",1,true) then
                             fx_info[3] = chosen_drum_preset
+                        elseif active_choice and fx_info[1] == (active_choice.search or "") then
+                            -- The native kit is selected from the arranger's actual map after loading.
+                            fx_info[3] = nil
                         end
                     end
                 end
@@ -4053,7 +4468,7 @@ function Track_Needs_Cue_Child(tr)
 
     for _, fx_info in ipairs(tr[5]) do
         local fx_name = fx_info[1]
-        if fx_name and (fx_name:find("N2N Drum Arranger") or fx_name:find("N2N Arp")) then
+        if fx_name and (fx_name:find("N2N Drum Arranger") or fx_name:find("N2N Rhythm") or fx_name:find("N2N Arp")) then
             return true
         end
     end
@@ -4160,11 +4575,14 @@ local function Safe_Add_FX(track, fx_search_name, preset_name, source_id)
     end
     local fx_idx = reaper.TrackFX_AddByName(track, fx_search_name, false, -1)
     if fx_idx >= 0 then
+        local loaded = true
         if preset_name and preset_name ~= "" then
-            reaper.TrackFX_SetPreset(track, fx_idx, preset_name)
+            loaded = reaper.TrackFX_SetPreset(track, fx_idx, preset_name)
         end
+        return fx_idx,loaded
     else
         table.insert(G_MISSING_PLUGINS, {name = fx_search_name, source = source_id or 0})
+        return -1,false
     end
 end
 
@@ -4215,6 +4633,7 @@ function Build_Single_Track(tr)
         reaper.GetSetMediaTrackInfo_String(track_to_use, "P_EXT:N2N:ID", unique_id, true)
 
         local plug_order = 1000
+        local arranger_idx,arranger_ready
         for _, fx_info in ipairs(tr[5]) do
             local fx_name = fx_info[1]
             local fx_enabled = fx_info[2]
@@ -4222,13 +4641,150 @@ function Build_Single_Track(tr)
             local fx_source = fx_info[4] or 0
 
             if fx_name and fx_name ~= "" then
-                Safe_Add_FX(track_to_use, fx_name, fx_preset, fx_source)
-                local added_idx = reaper.TrackFX_GetByName(track_to_use, fx_name, false)
-                if added_idx >= 0 then
+                local added_idx,loaded = Safe_Add_FX(track_to_use, fx_name, fx_preset, fx_source)
+                if added_idx and added_idx >= 0 then
                     reaper.TrackFX_SetEnabled(track_to_use, added_idx, fx_enabled)
+                    if tr_type==31 and fx_name:find("N2N Drum Arranger",1,true) then
+                        arranger_idx=added_idx
+                        arranger_ready=loaded and fx_preset and fx_preset~=""
+                        if not arranger_ready and tr.drum_map and gmem_export.SelectDrumMap then
+                            arranger_ready=gmem_export.SelectDrumMap(track_to_use,added_idx,tr.drum_map)
+                        end
+                    end
                 end
             end
             plug_order = plug_order - 1
+        end
+        if arranger_idx and arranger_ready and gmem_export.SyncDrumInstrument then
+            local ok,why=gmem_export.SyncDrumInstrument(0,track_to_use,arranger_idx)
+            if not ok then reaper.ShowConsoleMsg("N2N drum kit: "..tostring(why).."\n") end
+        end
+    end
+
+    -- Only explicit selections may change an existing instrument. Never replace
+    -- the rest of the FX chain, and retain the old instrument until the new one
+    -- has been inserted, verified and configured successfully.
+    if tr.synth_choice and (is_new or tr.patch_recipe.patch_pending) then
+        local r=reaper
+        local choice=tr.synth_choice
+        local function matches(fx)
+            if fx<0 then return false end
+            if tr.factory_family then return gmem_export.SynthFXFamily(track_to_use,fx)==tr.factory_family end
+            local ok,name=r.TrackFX_GetFXName(track_to_use,fx,"")
+            if not ok then return false end
+            local function clean(v)
+                return (v or ""):lower():gsub("^%s*[%w]+:%s*",""):gsub("^%s+",""):gsub("%s+$","")
+            end
+            local wanted=clean(choice.search)
+            local actual=clean(name)
+            if wanted=="" then return false end
+            return actual==wanted or actual:sub(1,#wanted+2)==wanted.." ("
+        end
+        local function apply(fx)
+            if tr.factory_family and tr.factory_patch~=nil then
+                return gmem_export.ApplySynthPatch(track_to_use,fx,tr.factory_family,tr.factory_patch,1)
+            elseif choice.preset and choice.preset~="" then
+                if r.TrackFX_SetPreset(track_to_use,fx,choice.preset) then return true end
+                return false,"Preset not found or rejected"
+            end
+            return true
+        end
+        local old=r.TrackFX_GetInstrument(track_to_use)
+        -- Some JSFX instruments are not reported as VSTi by REAPER. Use a
+        -- unique matching FX only; never guess which effect to delete.
+        local matching=-1
+        if matches(old) then matching=old
+        else
+            for fx=0,r.TrackFX_GetCount(track_to_use)-1 do
+                if matches(fx) then
+                    if matching>=0 then matching=-2;break end
+                    matching=fx
+                end
+            end
+        end
+        local done=false
+        local why
+        if matching>=0 and (is_new or matching==old or old<0) then
+            if is_new and tr.factory_patch==nil then done=true
+            elseif r.GetPlayState()==0 then done,why=apply(matching)
+            else why="Stop playback first" end
+        elseif is_new then
+            why="Requested instrument not found"
+        elseif r.GetPlayState()~=0 then
+            why="Stop playback before replacing the instrument"
+        elseif old<0 then
+            why="Could not identify the existing instrument safely; use the FX chain to replace it"
+        else
+            local _,old_name=r.TrackFX_GetFXName(track_to_use,old,"")
+            local _,track_name=r.GetTrackName(track_to_use)
+            local result=r.MB("Track: "..track_name.."\n\nExisting: "..old_name.."\nRequested: "..(choice.selection_label or choice.search).."\n\nYes: Replace instrument and apply selected preset.\nNo: Keep existing instrument.\n\nAutomation belonging to the replaced instrument itself cannot be transferred automatically.","N2N Instrument Replacement",4)
+            if result~=6 then
+                done=true
+            else
+                local old_guid=r.TrackFX_GetFXGUID(track_to_use,old)
+                local enabled=r.TrackFX_GetEnabled(track_to_use,old)
+                local new=r.TrackFX_AddByName(track_to_use,choice.search,false,-1000-old)
+                if new<0 then
+                    why="Requested instrument could not be inserted; existing instrument retained"
+                else
+                    local new_guid=r.TrackFX_GetFXGUID(track_to_use,new)
+                    local function locate_guid(guid)
+                        for fx=0,r.TrackFX_GetCount(track_to_use)-1 do
+                            if r.TrackFX_GetFXGUID(track_to_use,fx)==guid then return fx end
+                        end
+                        return -1
+                    end
+                    local old_now=locate_guid(old_guid)
+                    if new_guid==old_guid or old_now<0 or not matches(new) then
+                        why="Could not verify replacement safely"
+                        if new_guid~=old_guid and old_now>=0 then r.TrackFX_Delete(track_to_use,new) end
+                    else
+                        local ok,reason=apply(new)
+                        if ok then
+                            r.TrackFX_SetEnabled(track_to_use,new,enabled)
+                            if r.TrackFX_Delete(track_to_use,old_now) then done=true
+                            else
+                                why="Could not remove existing instrument; replacement rolled back"
+                                local idx=locate_guid(new_guid)
+                                if idx>=0 then r.TrackFX_Delete(track_to_use,idx) end
+                            end
+                        else
+                            why=reason or "Preset rejected"
+                            r.TrackFX_Delete(track_to_use,new)
+                        end
+                    end
+                end
+            end
+        end
+        if done then tr.patch_recipe.patch_pending=false; config.SaveBuilderForProject()
+        elseif why then r.ShowConsoleMsg("N2N instrument selection for "..tr[1]..": "..why.."\n") end
+    end
+
+    -- Project-persistent Topline identification, independent of track name.
+    -- Type 41 is the Topline recipe; mark both new and reused tracks.
+    if tr_type == 41 then
+        reaper.GetSetMediaTrackInfo_String(track_to_use, "P_EXT:N2N:TOPLINE", "1", true)
+    end
+
+    -- Configure the Arp's existing Input Mode parameter after FX presets are loaded.
+    -- Use the recipe type (not the visible track name), and apply to reused tracks too.
+    local arp_input_mode = ({[16] = 0, [17] = 1, [20] = 2})[tr_type]
+    if arp_input_mode ~= nil and tr_mode == 1 then
+        for fx = 0, reaper.TrackFX_GetCount(track_to_use) - 1 do
+            local ok, fx_name = reaper.TrackFX_GetFXName(track_to_use, fx, "")
+            if ok and fx_name:lower():find("n2n arp", 1, true) then
+                -- Resolve by parameter name to avoid changing a different slider.
+                for p = 0, reaper.TrackFX_GetNumParams(track_to_use, fx) - 1 do
+                    local found, param_name = reaper.TrackFX_GetParamName(track_to_use, fx, p, "")
+                    if found and param_name:lower() == "input mode" then
+                        local current = reaper.TrackFX_GetParam(track_to_use, fx, p)
+                        if current ~= arp_input_mode then
+                            reaper.TrackFX_SetParam(track_to_use, fx, p, arp_input_mode)
+                        end
+                        break
+                    end
+                end
+            end
         end
     end
 
@@ -4247,9 +4803,121 @@ function Build_Single_Track(tr)
     local track_color = reaper.ColorToNative(tr[8][1], tr[8][2], tr[8][3]) | 0x10000000
     reaper.SetTrackColor(track_to_use, track_color)
 
-    -- ONLY reset volume if the track is brand new!
+    -- Default musical role/instrument tags are independent of track names.
+    -- Existing user-selected N2N Mix roles remain project overrides.
+    if tr[3] ~= false then
+        local mix_role = ({[41]=2,[21]=2,[22]=2,[16]=tr_mode==2 and 9 or 5,[17]=5,[20]=4,[31]=3,[30]=10})[tr_type]
+        local mix_model = config.performance_dynamics_types and config.performance_dynamics_types[tr_type]
+        if tr_type==99 then
+            local choice=config.audiochoice[tr_mode]
+            if choice then mix_role=choice.mix_role;mix_model=choice.mix_model end
+        end
+        if mix_role then
+            reaper.GetSetMediaTrackInfo_String(track_to_use,"P_EXT:N2N_MIX_ROLE",tostring(mix_role),true)
+        end
+        if mix_model~=nil then
+            reaper.GetSetMediaTrackInfo_String(track_to_use,"P_EXT:N2N_MIX_MODEL",tostring(mix_model),true)
+        end
+    end
+
+    -- Select the highest available dynamics tier for new installations.
+    -- Preserve existing processors and their automation on rebuilt tracks.
+    local model = config.performance_dynamics_types and config.performance_dynamics_types[tr_type]
+    if tr[3] ~= false and model ~= nil then
+        local count = reaper.TrackFX_GetCount(track_to_use)
+        local at, existing = count, nil
+        for i = 0, count - 1 do
+            local _, name = reaper.TrackFX_GetFXName(track_to_use, i, "")
+            local key = name:lower():gsub("[%s%-_]", "")
+            if key:find("n2nmixmeter", 1, true) then at = i end
+            if key:find("n2ndynamics", 1, true)
+                or key:find("performancedynamics", 1, true) then existing = i end
+        end
+        if existing == nil then
+            local candidates = {
+                {"JS: N2N Dynamics.jsfx", "full"},
+                {"JS: N2N Dynamics", "full"},
+                {"JS: N2N Dynamics Lite.jsfx", "lite"},
+                {"JS: N2N Dynamics Lite", "lite"}
+            }
+            local perf_fx, tier
+            for _, candidate in ipairs(candidates) do
+                local f = reaper.TrackFX_AddByName(track_to_use, candidate[1], false, -1000 - at)
+                if f >= 0 then
+                    local _, name = reaper.TrackFX_GetFXName(track_to_use, f, "")
+                    local key = name:lower():gsub("[%s%-_]", "")
+                    local actual = key:find("n2ndynamicslite",1,true) and "lite"
+                        or key:find("n2ndynamics",1,true) and "full"
+                    if actual == candidate[2] then
+                        local intensity, position
+                        for p = 0, reaper.TrackFX_GetNumParams(track_to_use, f)-1 do
+                            local ok, pn = reaper.TrackFX_GetParamName(track_to_use, f, p, "")
+                            pn = pn:lower()
+                            if ok and (pn:find("performance intensity",1,true) or pn == "intensity" or pn == "dynamics") then intensity = p end
+                            if ok and (pn == "position" or pn == "position (%)" or pn == "pan" or pn == "panning") then position = p end
+                        end
+                        -- Do not select an incompatible build just because its name matches.
+                        if intensity ~= nil and position ~= nil then
+                            perf_fx, tier = f, actual
+                            reaper.TrackFX_SetParamNormalized(track_to_use, f, intensity, 0.5)
+                            if model >= 0 and tier ~= "lite" then
+                                for p = 0, reaper.TrackFX_GetNumParams(track_to_use, f)-1 do
+                                    local ok, pn = reaper.TrackFX_GetParamName(track_to_use, f, p, "")
+                                    if ok and pn:lower() == "instrument source" then
+                                        local _, lo, hi = reaper.TrackFX_GetParam(track_to_use, f, p)
+                                        if lo == 0 and hi >= model and hi >= 13 then
+                                            reaper.TrackFX_SetParam(track_to_use, f, p, model)
+                                        end
+                                        break
+                                    end
+                                end
+                            end
+                            break
+                        end
+                    end
+                    reaper.TrackFX_Delete(track_to_use, f)
+                end
+            end
+            if perf_fx ~= nil then
+                reaper.TrackFX_SetEnabled(track_to_use, perf_fx, true)
+                reaper.GetSetMediaTrackInfo_String(track_to_use, "P_EXT:N2N_PERF_FX", reaper.TrackFX_GetFXGUID(track_to_use, perf_fx), true)
+                reaper.GetSetMediaTrackInfo_String(track_to_use, "P_EXT:N2N_PERF_MODEL", tostring(model), true)
+                reaper.GetSetMediaTrackInfo_String(track_to_use, "P_EXT:N2N_PERF_TIER", tier, true)
+            else
+                table.insert(G_MISSING_PLUGINS, {name = "N2N Dynamics Lite.jsfx (or higher tier)", source = 3})
+            end
+        end
+    end
+
+    -- Initialize only newly created tracks. Never reset a user's existing mix on rebuild.
     if is_new then
-        reaper.SetTrackUIVolume(track_to_use, tr[9], false, true, 0)
+        local initial_linear = tonumber(tr[9]) or 1.0
+        if tr[3] ~= false then
+            -- All recipe/common FX have been added; append the tested stereo gain meter.
+            local at = -1000 - reaper.TrackFX_GetCount(track_to_use)
+            local mix_fx = reaper.TrackFX_AddByName(track_to_use, "JS: N2N Mix Meter.jsfx", false, at)
+            if mix_fx < 0 then
+                mix_fx = reaper.TrackFX_AddByName(track_to_use, "JS: N2N Mix Meter", false, at)
+                if mix_fx < 0 then mix_fx = reaper.TrackFX_AddByName(track_to_use, "JS: N2N Mix Meter (diagnostic)", false, at) end
+            end
+            if mix_fx >= 0 then
+                local db = math.max(-60, math.min(30, 20 * math.log(math.max(initial_linear, 0.001), 10)))
+                reaper.TrackFX_SetParam(track_to_use, mix_fx, 0, db)
+                reaper.TrackFX_SetParam(track_to_use, mix_fx, 1, 0)
+                reaper.TrackFX_SetParam(track_to_use, mix_fx, 2, 0)
+                -- Same ownership tag used by the N2N Mix script; reuse this FX during fine tuning.
+                reaper.GetSetMediaTrackInfo_String(track_to_use, "P_EXT:N2N_MIX_FX", reaper.TrackFX_GetFXGUID(track_to_use, mix_fx), true)
+                reaper.GetSetMediaTrackInfo_String(track_to_use, "P_EXT:N2N_MIX_INITIAL_DB", tostring(db), true)
+                reaper.SetTrackUIVolume(track_to_use, 1.0, false, true, 0)
+            else
+                -- Missing dependency: preserve the intended audio level rather than jump to unity.
+                table.insert(G_MISSING_PLUGINS, {name = "N2N Mix Meter.jsfx", source = 3})
+                reaper.SetTrackUIVolume(track_to_use, initial_linear, false, true, 0)
+            end
+        else
+            -- Hidden chart/MIDI source tracks must never receive the N2N Mix JSFX.
+            reaper.SetTrackUIVolume(track_to_use, initial_linear, false, true, 0)
+        end
     end
 
     -- TCP / MCP Visibility Control
@@ -4266,8 +4934,13 @@ function Build_Single_Track(tr)
 
     tr.track_ptr = track_to_use
 
+    -- Preserve existing manual cue children during rebuilds.
+    -- New children are created only when requested for this instrument.
     if Track_Needs_Cue_Child(tr) then
-        tr.cue_track_ptr = Ensure_Cue_Child_Track(track_to_use, tr, unique_id)
+        tr.cue_track_ptr = Find_Cue_Child_By_Unique_ID(unique_id)
+        if tr.manual_cue and not tr.cue_track_ptr then
+            tr.cue_track_ptr = Ensure_Cue_Child_Track(track_to_use, tr, unique_id)
+        end
     end
 
     return is_new
@@ -4730,11 +5403,26 @@ function orgainize_input_into_bars(oiib_error_log) -- PLACE ALL THE USER INPUT I
             section_close_start, section_close_end = string.find(progression, end_char, i + 1, true)
 
             if section_close_end then
+                -- Flush a pending complete bar before a section marker even
+                -- if the form support file did not append a separator.
+                if not oiib_last_char_is_space and not oiib_inmeasure and measure and measure~="" then
+                    oiib_measurecount = oiib_measurecount + 1
+                    oiib_measure_ticks = oiib_measuremultiple * G_time_signature_top * G_ticks_per_measure
+                    measuremultiplelist[oiib_measurecount] = oiib_measure_ticks
+                    if measure:sub(1,1)=="=" then
+                        table.insert(chord_table, oiib_measurecount, {0,0,0,measure})
+                    else
+                        table.insert(chord_table, oiib_measurecount, {splitbar and 1 or 0,oiib_measuremultiple,oiib_measure_ticks,measure})
+                    end
+                    measure=""
+                    splitbar=false
+                    oiib_measuremultiple=1
+                    oiib_last_char_is_space=true
+                end
                 section_name = string.sub(progression, i, section_close_end)
                 oiib_measurecount = oiib_measurecount + 1
                 oiib_measure_ticks = 0
                 measuremultiplelist[oiib_measurecount] = oiib_measure_ticks
-                table.insert(chord_table, oiib_measurecount, {0, 1, 0, section_name})
                 table.insert(chord_table, oiib_measurecount, {0, 1, 0, section_name})
                 j = section_close_end + 1
                 goto testchar
@@ -5495,7 +6183,8 @@ function place_MIDI_data(
                     start_step_idx = 1
                 end
 
-                local start_ticks_shift = math.floor((groove_data[start_step_idx] or 0.0) * 60)
+                -- Match the JSFX groove range: +/- 0.125 QN (one 32nd note).
+                local start_ticks_shift = math.floor((groove_data[start_step_idx] or 0.0) * (G_ticks_per_measure / 8))
 
                 local end_qn_project = 0
                 if grid_item_first_take then
@@ -5511,7 +6200,7 @@ function place_MIDI_data(
                     end_step_idx = 1
                 end
 
-                local end_ticks_shift = math.floor((groove_data[end_step_idx] or 0.0) * 60)
+                local end_ticks_shift = math.floor((groove_data[end_step_idx] or 0.0) * (G_ticks_per_measure / 8))
 
                 local final_start = pmd_running_ppqpos_total + start_ticks_shift
                 local raw_end = pmd_note_end_ppqpos + end_ticks_shift
@@ -6066,7 +6755,7 @@ function Find_All_Tracks_With_Drum_FX()
             local retval, buf = r.TrackFX_GetFXName(tr, fx, "")
             if retval and buf then
                 local normalized = buf:lower()
-                if normalized:find("n2n drum arranger") then
+                if normalized:find("n2n drum arranger",1,true) or normalized:find("n2n rhythm",1,true) then
                     table.insert(matching_tracks, tr)
                     break -- Found it on this track, move to next track
                 end
@@ -6380,10 +7069,15 @@ function place_special()
             update_section("Solo", region_type_upper:match("%d+"))
         elseif region_type_upper:match("^F%d*$") or region_type_upper == "FADEOUT" then
             update_section("Fadeout", region_type_upper:match("%d+"))
+        elseif region_type_upper == "X" or region_type_upper == "BREAKDOWN" then
+            display_name, base_color_name = "Breakdown", "Breakdown"
+        elseif region_type_upper:match("^[123]$") then
+            display_name = "User " .. region_type_upper
+            base_color_name = display_name
         end
 
         -- 2. Apply Colors using the expanded base_color_name!
-        local region_item_color = reaper.ColorToNative(80, 80, 100) | 0x1000000
+        local region_item_color = reaper.ColorToNative(53, 53, 53) | 0x1000000
 
         -- Pull the color dictionary from form.lua
         if form.sections_colors and form.sections_colors[base_color_name] then
@@ -6699,18 +7393,12 @@ function Generate_Arranger_Conductors()
     Resolve_Cue_Placement_Modes()
 
     place_special()
+    if gmem_export then gmem_export.PublishSongForm(Get_Stretched_ABCD_Index, true) end
 
-    local drum_tracks = Find_All_Tracks_With_Drum_FX()
-    for _, drum_track in ipairs(drum_tracks) do
-        Generate_Drum_Conductor_For_Track(drum_track)
-    end
+    -- Drum Arranger follows GMEM by default. Do not create or delete MIDI cues here;
+    -- existing or manually supplied channel-16 cues remain available as overrides.
 
-    local arp_tracks = Find_All_Tracks_With_Arp_FX()
-    for _, arp_track in ipairs(arp_tracks) do
-        if arp_track then
-            Generate_Arp_Conductor(arp_track)
-        end
-    end
+    -- Arp also follows GMEM. Leave existing manually supplied MIDI cues untouched.
 end
 
 function Generate_Spectrums(grid_take, lead_take)
@@ -6753,6 +7441,7 @@ render_status_msg = ""
 G_DYNAMIC_TABLE = {}
 
 function Start_Render_Coroutine()
+    config.LoadBuilderForProject()
     modal_on = true
     render_status_msg = "Preparing Project..."
     reaper.Undo_BeginBlock()  
@@ -7206,7 +7895,7 @@ function play_button_midi(v_in, play_root_in, do_glow)
     -- MOUSE DOWN
     if r.ImGui_IsItemActivated(ctx) then
         if reaper.ImGui_IsKeyDown(ctx, reaper.ImGui_Mod_Ctrl()) then
-            chord_charting_area = chord_charting_area .. play_root_in .. clean_name .. "  "
+            insert_number_text(play_root_in .. clean_name .. "  ")
         end
 
         Kill_All_Audition_Notes()
@@ -9177,7 +9866,13 @@ end
 
 -- _______________________________________________________________________ MAIN FUNCTION  ____________________
 --Initialize_Track_Setup()
+reaper.atexit(function()
+    config.SaveBuilderForProject()
+    reaper.DeleteExtState("N2N_EDITOR_WINDOWS","numbers2notes:heartbeat",false)
+    reaper.DeleteExtState("N2N_EDITOR_WINDOWS","numbers2notes:focus",false)
+end)
 LoadLastNumbers2NotesChart()
+if gmem_export.StartDrumCatalog then gmem_export.StartDrumCatalog() end
 
 -- RUN THE STARTUP AUDIT
 local errors_found = Check_Plugins_On_Startup()

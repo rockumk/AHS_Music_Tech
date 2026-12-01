@@ -1,5 +1,5 @@
 -- @description numbers2notes_config
--- @version 1.7.5
+-- @version 1.7.12
 -- @noindex
 -- @author Rock Kennedy
 -- @about
@@ -10,11 +10,16 @@
 
 local config = {}
 
+-- N2N Dynamics: zero-based instrument source, -1 = traditional dynamics without instrument-specific timbre.
+-- Unknown synth patches must be classified by the musician in N2N Mix.
+config.performance_dynamics_types = {[41]=-1,[21]=-1,[22]=-1,[16]=-1,[17]=-1,[20]=6,[31]=1}
+
+
 -- 1. PLUGIN SOURCES (Instructions/Links)
 config.pluginsources = {
     [1] = "Included with Reaper (Cockos/Stillwell). No additional download needed.",
     [2] = "ReaPack: 'ReaTeam Scripts' repository.",
-    [3] = "Included N2N JSFX (Should be installed with this script).",
+    [3] = "N2N JSFX: install from AHS Music Tech via ReaPack (includes Dynamics Lite and Mix Meter).",
     [4] = "ReaPack: 'Geraint's JSFX' repository. URL: https://github.com/geraintluff/jsfx-pad-synth",
     [5] = "ReaPack: 'Saike Tools' repository. URL: https://raw.githubusercontent.com/JoepVanlier/JSFX/master/index.xml",
     [6] = "Reapack: 'StevieKeys JSFX'. URL: https://raw.githubusercontent.com/Steviekeys/StevieKeys_JSFX2/master/index.xml",
@@ -34,6 +39,7 @@ config.pluginsources = {
 	[20] = "Librearp: https://librearp.gitlab.io/download/",
 	[21] = "https://drive.google.com/drive/folders/1z-N4sRaZBm2rlbc7fyfoCQB2Jkc57TNT?usp=sharing",
 	[22] = "https://drive.google.com/drive/folders/1GnEYhEyXL7VYmq1IJ2xdkWSCI_HuEW9-?usp=sharing",
+    [23] = "Chmaha DSP Ports: https://github.com/chmaha/DSP-Ports-JSFX/releases",
 	[99] = "Unknown Source."
 }
 
@@ -175,6 +181,9 @@ config.vsti_synth_options = {
     { selection_label = "POLY 24", search = "JS: POLY 24", preset = "", pluginsources = 7 },
     { selection_label = "Vital", search = "VST3i: Vital", preset = "", pluginsources = 16 },
     { selection_label = "WTFM Synth", search = "JS: WTFM Synth", preset = "", pluginsources = 7 },
+    { selection_label = "Scoring Synth", search = "JS: Scoring Synth (Fluidsynth + GeneralUser GS port) by chmaha", preset = "", pluginsources = 23 },
+    { selection_label = "Sound Blasted!", search = "JS: Sound Blasted! (FluidSynth port) by chmaha", preset = "", pluginsources = 23 },
+    { selection_label = "Major General MIDI", search = "JS: Major General MIDI (Sonivox EAS port) by chmaha", preset = "", pluginsources = 23 },
     { selection_label = "Select Other...", search = "", preset = "", pluginsources = 0 }
 }
 
@@ -190,6 +199,9 @@ config.vsti_bass_options = {
     { selection_label = "Vital", search = "VST3i: Vital", preset = "", pluginsources = 16 },
     { selection_label = "WTFM Synth", search = "JS: WTFM Synth", preset = "" , pluginsources = 7 },
     { selection_label = "Yutani Mono Bass Synth", search = "JS: Yutani Mono Bass Synth", preset = "", pluginsources = 5 },
+    { selection_label = "Scoring Synth", search = "JS: Scoring Synth (Fluidsynth + GeneralUser GS port) by chmaha", preset = "", pluginsources = 23 },
+    { selection_label = "Sound Blasted!", search = "JS: Sound Blasted! (FluidSynth port) by chmaha", preset = "", pluginsources = 23 },
+    { selection_label = "Major General MIDI", search = "JS: Major General MIDI (Sonivox EAS port) by chmaha", preset = "", pluginsources = 23 },
     { selection_label = "Select Other...", search = "", preset = "", pluginsources = 0 }
 }
 
@@ -226,14 +238,28 @@ config.letter_render_key = {
 }
 
 config.audiochoice = {
-        { selection_label = "Audio ##"},
-        { selection_label = "Ac. Guitar Audio ##"},
-        { selection_label = "Elec. Guitar Audio ##"},
-        { selection_label = "Bass Audio"},
-        { selection_label = "Drums Audio"},
-        { selection_label = "Piano Audio"},
-        { selection_label = "BG Vocals ##"},
-        { selection_label = "Lead Vocals"}
+    { selection_label = "Audio ##", mix_role = 11, mix_model = -1 },
+    { selection_label = "Ac. Guitar Audio ##", mix_role = 5, mix_model = 2 },
+    { selection_label = "Elec. Guitar Audio ##", mix_role = 5, mix_model = 8 },
+    { selection_label = "Bass Audio", mix_role = 4, mix_model = 6 },
+    { selection_label = "Drums Audio", mix_role = 3, mix_model = 1 },
+    { selection_label = "Piano Audio", mix_role = 5, mix_model = 4 },
+    { selection_label = "BG Vocals ##", mix_role = 6, mix_model = 3 },
+    { selection_label = "Lead Vocals", mix_role = 1, mix_model = 3 },
+    { selection_label = "Lead Guitar ##", mix_role = 2, mix_model = 8 },
+    { selection_label = "Rhythm Guitar ##", mix_role = 5, mix_model = 8 },
+    { selection_label = "Percussion ##", mix_role = 3, mix_model = 1 },
+    { selection_label = "Strings ##", mix_role = 9, mix_model = 5 },
+    { selection_label = "Synth Pad ##", mix_role = 9, mix_model = -1 },
+    { selection_label = "Secondary Accompaniment ##", mix_role = 7, mix_model = -1 },
+    { selection_label = "Sound Effects ##", mix_role = 10, mix_model = -1 },
+    { selection_label = "Lead Instrument ##", mix_role = 2, mix_model = -1 },
+    { selection_label = "Traditional Arp ##", mix_role = 8, mix_model = -1 },
+    { selection_label = "Upright Bass ##", mix_role = 4, mix_model = 7 },
+    { selection_label = "Brass ##", mix_role = 2, mix_model = 0 },
+    { selection_label = "Flute ##", mix_role = 2, mix_model = 11 },
+    { selection_label = "Clarinet ##", mix_role = 2, mix_model = 10 },
+    { selection_label = "Piano Lead ##", mix_role = 2, mix_model = 4 }
 }
 
 
@@ -250,7 +276,7 @@ config.track_recipe = {
   { type = 4, ItemLabel = "Letter Based Chord Chart - User Selection", IndentMIDI = -1, divider_before = false, Tr_divider_before = false, active = false, single = true, vst_choice = config.letter_render_key[11], vst_list = config.letter_render_key, addchain = false },     -- ADD letter_render_key Select here!!!
   
   
-  { type = 15, ItemLabel = "Relative Background Grid (C Major)         Useful for displaying all chord tones in all octaves when visible as a MIDI editor background track.", IndentMIDI = -1, divider_before = true, Tr_divider_before = false, active = true, single = true, addchain = false },
+  { type = 15, ItemLabel = "Relative Background Grid (C Major)         Useful for displaying all chord tones when used as a background track in the MIDI editor.", IndentMIDI = -1, divider_before = true, Tr_divider_before = false, active = true, single = true, addchain = false },
   { type = 7, ItemLabel = "Absolute Background Grid (Actual Key)", IndentMIDI = -1, divider_before = false, Tr_divider_before = false, active = true, single = true, addchain = false },
   
   { type = 41, ItemLabel = "N2N Topline", IndentMIDI = -1, divider_before = true, Tr_divider_before = true, active = true, single = false, vsti_choice = config.vsti_synth_options[8], vsti_list = config.vsti_synth_options, addchain = true },
@@ -300,7 +326,9 @@ config.track_recipe = {
 -- [6] = Sends (Table). Keep as {} -- The Compiler routes these automatically!
 --[7] = Is MIDI? (Legacy integer, safe to ignore).
 -- [8] = Track Color (Table). { R, G, B }
--- [9] = Default Volume (Number). Linear scale (e.g., 1.0 is +0dB, 0.5 is -6dB).
+-- [9] = Initial gain (linear multiplier: 1.0 = 0 dB, 0.5 = -6 dB).
+--       MCP-visible new tracks apply this in the final N2N Mix JSFX, not the fader.
+--       Hidden MIDI/chart tracks keep their original fader values; rebuilds preserve existing mixes.
 -- =========================================================================================
 
 -- Example of the new condensed format:
@@ -333,27 +361,27 @@ config.track_table = {
 		[1] = {"N2N Topline", true, true, 0, {
             {nil , true, nil, 0},
             {"REPLACEFX", true, "N2N Vital Default", 0}
-        }, {}, 0, {207, 179, 160}, 0.4}
+        }, {}, 0, {207, 179, 160}, 0.75}
     },	
 	
 	[21] = {
 		[1] = {"Black Key Live", true, true, 0, {
             {"JS: Mood2Mode", true, nil, 0},
             {"REPLACEFX", true, "N2N Vital Default", 0}
-        }, {}, 0, {207, 179, 160}, 0.4}
+        }, {}, 0, {207, 179, 160}, 0.75}
     },	
     [22] = {
 		[1] = {"White Key Live", true, true, 0, {
             {"JS: Mood2Mode", true, nil, 0},
             {"REPLACEFX", true, "N2N Vital Default", 0}
-        }, {}, 0, {207, 179, 160}, 0.4}
+        }, {}, 0, {207, 179, 160}, 0.75}
     },
     [16] = {[0] = {"N2N Chord MIDI Source", true, false, 1, {}, {}, 1, {107, 138, 145}, 0},
         [1] = {"N2N Arp Chord ##", true, true, 0, {
             {"JS: N2N Arp.jsfx", true, nil, 3},
 			{"JS: Back2Key_N2N.jsfx", true, nil, 3},
             {"REPLACEFX", true, "REPLACEPRESET", 0}
-        }, {}, 0, {160, 198, 207}, 0.2},
+        }, {}, 0, {160, 198, 207}, 0.85},
         [2] = {"N2N Sust. Chord ##", true, true, 0, {
             {"Chords_Assign_N2N.jsfx", true, nil, 3},
             {"ReaCenterMIDIpitch", false, nil, 3},
@@ -362,7 +390,7 @@ config.track_table = {
             {"ThisTriggersThat", false, nil, 3},
 			{"JS: Back2Key_N2N.jsfx", true, nil, 3},
             {"REPLACEFX", true, "REPLACEPRESET", 0}
-        }, {}, 0, {160, 198, 207}, 1.0},
+        }, {}, 0, {160, 198, 207}, 0.75},
         [3] = {"N2N DrumA. Chord ##", true, true, 0, {
             {"JS: N2N Drum Arranger", true, nil, 3},
             {"REPLACEFX", true, "REPLACE PRESET", 0}
@@ -388,7 +416,7 @@ config.track_table = {
             {"JS: N2N Arp.jsfx", true, nil, 3},  
 			{"JS: Back2Key_N2N.jsfx", true, nil, 3},
             {"REPLACEFX", true, "REPLACEPRESET", 0}
-        }, {}, 0, {198, 160, 207}, 0.4},
+        }, {}, 0, {198, 160, 207}, 0.50},
         [2] = {"N2N Sust. Chord-Bass ##", true, true, 0, {
             {"HeadStart", true, nil, 3},
             {"ReaCenterMIDIpitch", false, nil, 3},
@@ -424,7 +452,7 @@ config.track_table = {
             {"JS: N2N Arp.jsfx", true, nil, 3},
 			{"JS: Back2Key_N2N.jsfx", true, nil, 3},
             {"REPLACEFX", true, "REPLACEPRESET", 0}
-        }, {}, 0, {160, 179, 207}, 1.0},
+        }, {}, 0, {160, 179, 207}, 0.65},
         [2] = {"N2N Sust. Bass ##", true, true, 0, {
             {"Bass_Assign_N2N.jsfx", true, nil, 3},
             {"ReaCenterMIDIpitch", false, nil, 3},
@@ -433,7 +461,7 @@ config.track_table = {
             {"ThisTriggersThat", false, nil, 3},
 			{"JS: Back2Key_N2N.jsfx", true, nil, 3},
             {"REPLACEFX", true, "REPLACEPRESET", 0}
-        }, {}, 0, {160, 179, 207}, 1.0},
+        }, {}, 0, {160, 179, 207}, 1.55},
         [3] = {"N2N DrumA. Bass ##", true, true, 0, {
             {"JS: N2N Drum Arranger", true, nil, 3},
             {"REPLACEFX", true, "REPLACEPRESET", 0}
@@ -460,17 +488,17 @@ config.track_table = {
 			{"JS: 32_to_2_Downmix_N2N", true, nil, 0},
 			{"JS: Cue_Pattern_Filter_N2N", true, nil, 0},
             {"JS:Violet Envelope Shaper S2", false, nil, 7}
-        }, {}, 0, {144, 144, 144}, 1.3}
+        }, {}, 0, {144, 144, 144}, 2.30}
     },
 	[30] = {
 		[1] = {"N2N REPLACEFX", false, true, 0, {
 			{"REPLACEFX", true, "REPLACEPRESET", 0},
 			{"JS:ReEQ", true, nil, 2}
-		}, {}, 1, {250, 250, 250}, 0.17}
+		}, {}, 1, {250, 250, 250}, 0.32}
     },
 	
     [99] = {
-        [1] = {"Audio ##", true, true, 0, {{"", false, nil, 3}}, {}, 1, {207, 207, 160}, 0},
+        [1] = {"Audio ##", true, true, 0, {{"", false, nil, 3}}, {}, 1, {207, 207, 160}, 0.75},
         [2] = {"Ac. Guitar Audio ##", true, true, 0, {{"", true, nil, 0}}, {}, 0, {207, 207, 160}, 1.0},
         [3] = {"Elec. Guitar Audio ##", true, true, 0, {{"", true, nil, 0}}, {}, 0, {207, 207, 160}, 1.0},
         [4] = {"Bass Audio", true, true, 0, {{"Bass Station S2", true, nil, 0}}, {}, 0, {207, 207, 160}, 1.0},
@@ -487,4 +515,8 @@ config.track_table = {
 	
 }
 
+-- New audio presets are empty tracks with metadata; retain the first eight recipe IDs.
+for i=9,#config.audiochoice do
+    config.track_table[99][i]={config.audiochoice[i].selection_label,true,true,0,{}, {},0,{207,207,160},1.0}
+end
 return config

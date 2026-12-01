@@ -1,8 +1,8 @@
---desc:N2NCue
---version: 4.0.0
+--desc:N2N Cue
+--version: 4.1.3
 --author: Rock Kennedy
 --about:
--- # N2NCue
+-- # N2N Cue
 --  - Live and layout cuing of N2N drum and arp patterns
 
 local r = reaper
@@ -39,7 +39,7 @@ local UI_MUTE = 0.55
 local UI_GRAY = 0.25
 local SWING_SLIDER_W = 130
 local TEXT_ITEM_BEATS = 4
-local TEXT_STAMP_TAG  = "Drum"
+local TEXT_STAMP_TAG  = "N2NCue:owned"
 local INDICATOR_SIZE = 3
 local INDICATOR_MARGIN = 1
 local live_mode = true
@@ -179,99 +179,75 @@ local function add_tab(id, row, d_name, a_name, d_w, a_w, rr, gg, bb, prog)
   ta(id, row, a_name, a_w, rr, gg, bb, prog)
 end
 
--- ROW 1
-add_tab( 0, 1, "Off", "Off", W_OFF, W_OFF, 0.5, 0.5, 0.5, 24)
-add_tab( 1, 1, "Intro", "Intro", W_SECT, W_SECT, 0.2, 1.0, 1.0, 32)
-add_tab( 2, 1, "B", "B", W_TAB, W_TAB, 0.2, 1.0, 1.0, 33)
-add_tab( 3, 1, "C", "C", W_TAB, W_TAB, 0.2, 1.0, 1.0, 34)
-add_tab( 4, 1, "D", "D", W_TAB, W_TAB, 0.2, 1.0, 1.0, 35)
-add_tab( 5, 1, "Verse 1", "Verse 1", W_SECT, W_SECT, 0.5, 0.7, 1.0, 36)
-add_tab( 6, 1, "B", "B", W_TAB, W_TAB, 0.5, 0.7, 1.0, 37)
-add_tab( 7, 1, "C", "C", W_TAB, W_TAB, 0.5, 0.7, 1.0, 38)
-add_tab( 8, 1, "D", "D", W_TAB, W_TAB, 0.5, 0.7, 1.0, 39)
-add_tab( 9, 1, "Pre 1", "Pre 1", W_SECT, W_SECT, 0.8, 0.5, 1.0, 48)
-add_tab(10, 1, "B", "B", W_TAB, W_TAB, 0.8, 0.5, 1.0, 49)
-add_tab(11, 1, "C", "C", W_TAB, W_TAB, 0.8, 0.5, 1.0, 50)
-add_tab(12, 1, "D", "D", W_TAB, W_TAB, 0.8, 0.5, 1.0, 51)
-add_tab(13, 1, "Chorus 1", "Chorus 1", W_SECT, W_SECT, 1.0, 0.4, 0.4, 60)
-add_tab(14, 1, "B", "B", W_TAB, W_TAB, 1.0, 0.4, 0.4, 61)
-add_tab(15, 1, "C", "C", W_TAB, W_TAB, 1.0, 0.4, 0.4, 62)
-add_tab(16, 1, "D", "D", W_TAB, W_TAB, 1.0, 0.4, 0.4, 63)
-add_tab(17, 1, "Bridge", "Bridge", W_SECT, W_SECT, 1.0, 0.9, 0.2, 72)
-add_tab(18, 1, "B", "B", W_TAB, W_TAB, 1.0, 0.9, 0.2, 73)
-add_tab(19, 1, "C", "C", W_TAB, W_TAB, 1.0, 0.9, 0.2, 74)
-add_tab(20, 1, "D", "D", W_TAB, W_TAB, 1.0, 0.9, 0.2, 75)
-add_tab(21, 1, "H1", "21", W_HWW, W_TAB, 0.8, 0.8, 0.8, 20)
-add_tab(22, 1, "H2", "22", W_HWW, W_TAB, 0.8, 0.8, 0.8, 21)
-add_tab(23, 1, "1<", "23", W_HWW, W_TAB, 0.8, 0.5, 1.0, 26)
-add_tab(24, 1, "1=", "24", W_HWW, W_TAB, 0.8, 0.5, 1.0, 27)
-add_tab(25, 1, "1>", "25", W_HWW, W_TAB, 0.8, 0.5, 1.0, 28)
-
--- ROW 2
-add_tab(26, 2, "Def", "Def", W_OFF, W_OFF, 0.7, 0.7, 0.9, 25)
-add_tab(27, 2, "1", "1", W_TAB, W_TAB, 0.8, 0.8, 0.8, 1)
-add_tab(28, 2, "2", "2", W_TAB, W_TAB, 0.8, 0.8, 0.8, 2)
-add_tab(29, 2, "3", "3", W_TAB, W_TAB, 0.8, 0.8, 0.8, 3)
-add_tab(30, 2, "4", "4", W_TAB, W_TAB, 0.8, 0.8, 0.8, 4)
-add_tab(31, 2, "5", "5", W_TAB, W_TAB, 0.8, 0.8, 0.8, 5)
-add_tab(32, 2, "Verse 2", "Verse 2", W_SECT, W_SECT, 0.5, 0.7, 1.0, 40)
-add_tab(33, 2, "B", "B", W_TAB, W_TAB, 0.5, 0.7, 1.0, 41)
-add_tab(34, 2, "C", "C", W_TAB, W_TAB, 0.5, 0.7, 1.0, 42)
-add_tab(35, 2, "D", "D", W_TAB, W_TAB, 0.5, 0.7, 1.0, 43)
-add_tab(36, 2, "Pre 2", "Pre 2", W_SECT, W_SECT, 0.8, 0.5, 1.0, 52)
-add_tab(37, 2, "B", "B", W_TAB, W_TAB, 0.8, 0.5, 1.0, 53)
-add_tab(38, 2, "C", "C", W_TAB, W_TAB, 0.8, 0.5, 1.0, 54)
-add_tab(39, 2, "D", "D", W_TAB, W_TAB, 0.8, 0.5, 1.0, 55)
-add_tab(40, 2, "Chorus 2", "Chorus 2", W_SECT, W_SECT, 1.0, 0.4, 0.4, 64)
-add_tab(41, 2, "B", "B", W_TAB, W_TAB, 1.0, 0.4, 0.4, 65)
-add_tab(42, 2, "C", "C", W_TAB, W_TAB, 1.0, 0.4, 0.4, 66)
-add_tab(43, 2, "D", "D", W_TAB, W_TAB, 1.0, 0.4, 0.4, 67)
-add_tab(44, 2, "Solo", "Solo", W_SECT, W_SECT, 1.0, 0.6, 0.3, 76)
-add_tab(45, 2, "B", "B", W_TAB, W_TAB, 1.0, 0.6, 0.3, 77)
-add_tab(46, 2, "C", "C", W_TAB, W_TAB, 1.0, 0.6, 0.3, 78)
-add_tab(47, 2, "D", "D", W_TAB, W_TAB, 1.0, 0.6, 0.3, 79)
-add_tab(48, 2, "H3", "48", W_HWW, W_TAB, 0.8, 0.8, 0.8, 22)
-add_tab(49, 2, "H4", "49", W_HWW, W_TAB, 0.8, 0.8, 0.8, 23)
-add_tab(50, 2, "2<", "50", W_HWW, W_TAB, 0.9, 0.4, 1.0, 29)
-add_tab(51, 2, "2=", "51", W_HWW, W_TAB, 0.9, 0.4, 1.0, 30)
-add_tab(52, 2, "2>", "52", W_HWW, W_TAB, 0.9, 0.4, 1.0, 31)
-
--- ROW 3
-add_tab(53, 3, "Min", "Min", W_OFF, W_OFF, 0.9, 0.7, 0.7, 19)
-add_tab(54, 3, "6", "6", W_TAB, W_TAB, 0.8, 0.8, 0.8, 6)
-add_tab(55, 3, "7", "7", W_TAB, W_TAB, 0.8, 0.8, 0.8, 7)
-add_tab(56, 3, "8", "8", W_TAB, W_TAB, 0.8, 0.8, 0.8, 8)
-add_tab(57, 3, "9", "9", W_TAB, W_TAB, 0.8, 0.8, 0.8, 9)
-add_tab(58, 3, "10", "10", W_TAB, W_TAB, 0.8, 0.8, 0.8, 10)
-add_tab(59, 3, "Verse 3", "Verse 3", W_SECT, W_SECT, 0.5, 0.7, 1.0, 44)
-add_tab(60, 3, "B", "B", W_TAB, W_TAB, 0.5, 0.7, 1.0, 45)
-add_tab(61, 3, "C", "C", W_TAB, W_TAB, 0.5, 0.7, 1.0, 46)
-add_tab(62, 3, "D", "D", W_TAB, W_TAB, 0.5, 0.7, 1.0, 47)
-add_tab(63, 3, "Pre 3", "Pre 3", W_SECT, W_SECT, 0.8, 0.5, 1.0, 56)
-add_tab(64, 3, "B", "B", W_TAB, W_TAB, 0.8, 0.5, 1.0, 57)
-add_tab(65, 3, "C", "C", W_TAB, W_TAB, 0.8, 0.5, 1.0, 58)
-add_tab(66, 3, "D", "D", W_TAB, W_TAB, 0.8, 0.5, 1.0, 59)
-add_tab(67, 3, "Chorus 3", "Chorus 3", W_SECT, W_SECT, 1.0, 0.4, 0.4, 68)
-add_tab(68, 3, "B", "B", W_TAB, W_TAB, 1.0, 0.4, 0.4, 69)
-add_tab(69, 3, "C", "C", W_TAB, W_TAB, 1.0, 0.4, 0.4, 70)
-add_tab(70, 3, "D", "D", W_TAB, W_TAB, 1.0, 0.4, 0.4, 71)
+add_tab(26, 1, "Default", "Default", (W_SECT+3*W_TAB+3*GAP), (W_SECT+3*W_TAB+3*GAP), 0.7, 0.7, 0.9, 25)
+add_tab(5, 1, "Verse 1", "Verse 1", W_SECT, W_SECT, 0.5, 0.7, 1, 36)
+add_tab(6, 1, "B", "B", W_TAB, W_TAB, 0.5, 0.7, 1, 37)
+add_tab(7, 1, "C", "C", W_TAB, W_TAB, 0.5, 0.7, 1, 38)
+add_tab(8, 1, "D", "D", W_TAB, W_TAB, 0.5, 0.7, 1, 39)
+add_tab(9, 1, "Pre 1", "Pre 1", W_SECT, W_SECT, 0.8, 0.5, 1, 48)
+add_tab(10, 1, "B", "B", W_TAB, W_TAB, 0.8, 0.5, 1, 49)
+add_tab(11, 1, "C", "C", W_TAB, W_TAB, 0.8, 0.5, 1, 50)
+add_tab(12, 1, "D", "D", W_TAB, W_TAB, 0.8, 0.5, 1, 51)
+add_tab(13, 1, "Chorus 1", "Chorus 1", W_SECT, W_SECT, 1, 0.4, 0.4, 60)
+add_tab(14, 1, "B", "B", W_TAB, W_TAB, 1, 0.4, 0.4, 61)
+add_tab(15, 1, "C", "C", W_TAB, W_TAB, 1, 0.4, 0.4, 62)
+add_tab(16, 1, "D", "D", W_TAB, W_TAB, 1, 0.4, 0.4, 63)
+add_tab(17, 1, "Bridge", "Bridge", W_SECT, W_SECT, 1, 0.9, 0.2, 72)
+add_tab(18, 1, "B", "B", W_TAB, W_TAB, 1, 0.9, 0.2, 73)
+add_tab(19, 1, "C", "C", W_TAB, W_TAB, 1, 0.9, 0.2, 74)
+add_tab(20, 1, "D", "D", W_TAB, W_TAB, 1, 0.9, 0.2, 75)
+add_tab(27, 1, "User 1", "User 1", W_SECT, W_SECT, 0.55, 0.55, 0.55, 1)
+add_tab(75, 1, "Drop", "Drop", W_SECT, W_SECT, 0.55, 0.55, 0.55, 84)
+add_tab(77, 2, "Count-In", "Count-In", (W_SECT+3*W_TAB+3*GAP), (W_SECT+3*W_TAB+3*GAP), 0.7, 0.7, 0.7, 86)
+add_tab(32, 2, "Verse 2", "Verse 2", W_SECT, W_SECT, 0.5, 0.7, 1, 40)
+add_tab(33, 2, "B", "B", W_TAB, W_TAB, 0.5, 0.7, 1, 41)
+add_tab(34, 2, "C", "C", W_TAB, W_TAB, 0.5, 0.7, 1, 42)
+add_tab(35, 2, "D", "D", W_TAB, W_TAB, 0.5, 0.7, 1, 43)
+add_tab(36, 2, "Pre 2", "Pre 2", W_SECT, W_SECT, 0.8, 0.5, 1, 52)
+add_tab(37, 2, "B", "B", W_TAB, W_TAB, 0.8, 0.5, 1, 53)
+add_tab(38, 2, "C", "C", W_TAB, W_TAB, 0.8, 0.5, 1, 54)
+add_tab(39, 2, "D", "D", W_TAB, W_TAB, 0.8, 0.5, 1, 55)
+add_tab(40, 2, "Chorus 2", "Chorus 2", W_SECT, W_SECT, 1, 0.4, 0.4, 64)
+add_tab(41, 2, "B", "B", W_TAB, W_TAB, 1, 0.4, 0.4, 65)
+add_tab(42, 2, "C", "C", W_TAB, W_TAB, 1, 0.4, 0.4, 66)
+add_tab(43, 2, "D", "D", W_TAB, W_TAB, 1, 0.4, 0.4, 67)
+add_tab(44, 2, "Solo", "Solo", W_SECT, W_SECT, 0.2, 0.8, 0.3, 76)
+add_tab(45, 2, "B", "B", W_TAB, W_TAB, 0.2, 0.8, 0.3, 77)
+add_tab(46, 2, "C", "C", W_TAB, W_TAB, 0.2, 0.8, 0.3, 78)
+add_tab(47, 2, "D", "D", W_TAB, W_TAB, 0.2, 0.8, 0.3, 79)
+add_tab(28, 2, "User 2", "User 2", W_SECT, W_SECT, 0.55, 0.55, 0.55, 2)
+add_tab(76, 2, "Breakdown", "Breakdown", W_SECT, W_SECT, 0.55, 0.55, 0.55, 85)
+add_tab(1, 3, "Intro", "Intro", W_SECT, W_SECT, 0.2, 1, 1, 32)
+add_tab(2, 3, "B", "B", W_TAB, W_TAB, 0.2, 1, 1, 33)
+add_tab(3, 3, "C", "C", W_TAB, W_TAB, 0.2, 1, 1, 34)
+add_tab(4, 3, "D", "D", W_TAB, W_TAB, 0.2, 1, 1, 35)
+add_tab(59, 3, "Verse 3", "Verse 3", W_SECT, W_SECT, 0.5, 0.7, 1, 44)
+add_tab(60, 3, "B", "B", W_TAB, W_TAB, 0.5, 0.7, 1, 45)
+add_tab(61, 3, "C", "C", W_TAB, W_TAB, 0.5, 0.7, 1, 46)
+add_tab(62, 3, "D", "D", W_TAB, W_TAB, 0.5, 0.7, 1, 47)
+add_tab(63, 3, "Pre 3", "Pre 3", W_SECT, W_SECT, 0.8, 0.5, 1, 56)
+add_tab(64, 3, "B", "B", W_TAB, W_TAB, 0.8, 0.5, 1, 57)
+add_tab(65, 3, "C", "C", W_TAB, W_TAB, 0.8, 0.5, 1, 58)
+add_tab(66, 3, "D", "D", W_TAB, W_TAB, 0.8, 0.5, 1, 59)
+add_tab(67, 3, "Chorus 3", "Chorus 3", W_SECT, W_SECT, 1, 0.4, 0.4, 68)
+add_tab(68, 3, "B", "B", W_TAB, W_TAB, 1, 0.4, 0.4, 69)
+add_tab(69, 3, "C", "C", W_TAB, W_TAB, 1, 0.4, 0.4, 70)
+add_tab(70, 3, "D", "D", W_TAB, W_TAB, 1, 0.4, 0.4, 71)
 add_tab(71, 3, "Outro", "Outro", W_SECT, W_SECT, 0.5, 0.8, 0.7, 80)
 add_tab(72, 3, "B", "B", W_TAB, W_TAB, 0.5, 0.8, 0.7, 81)
 add_tab(73, 3, "C", "C", W_TAB, W_TAB, 0.5, 0.8, 0.7, 82)
 add_tab(74, 3, "D", "D", W_TAB, W_TAB, 0.5, 0.8, 0.7, 83)
-add_tab(75, 3, "rsv", "75", W_HWW, W_TAB, 0.8, 0.8, 0.8, 84)
-add_tab(76, 3, "rsv", "76", W_HWW, W_TAB, 0.8, 0.8, 0.8, 85)
-add_tab(77, 3, "rsv", "77", W_HWW, W_TAB, 0.9, 0.4, 1.0, 86)
-add_tab(78, 3, "rsv", "78", W_HWW, W_TAB, 0.9, 0.4, 1.0, 87)
-add_tab(79, 3, "rsv", "79", W_HWW, W_TAB, 0.9, 0.4, 1.0, 88)
+add_tab(29, 3, "User 3", "User 3", W_SECT, W_SECT, 0.55, 0.55, 0.55, 3)
+add_tab(78, 3, "Fadeout", "Fadeout", W_SECT, W_SECT, 0.55, 0.55, 0.55, 87)
 
 local prog_to_tabid = {}
 local prog_to_color = {}
 local prog_to_name  = {}
 for _,tb in ipairs(tabs_drum) do
   prog_to_tabid[tb.prog] = tb.id
-  prog_to_color[tb.prog] = {tb.r, tb.g, tb.b}
+  prog_to_color[tb.prog] = {tb.r*.4, tb.g*.4, tb.b*.4}
   prog_to_name[tb.prog]  = tb.name
+  if tb.name:match('^[BCD]$') then prog_to_name[tb.prog]=prog_to_name[tb.prog-1]:gsub(' [BCD]$','')..' '..tb.name end
 end
 
 ----------------------------------------------------------------
@@ -291,8 +267,12 @@ local function is_pattern_populated(tr_data, prog)
     return false 
   end
   
-  local packet_idx = math.floor(prog / 32)
-  local bit_idx = prog % 32
+  local tab = prog_to_tabid[prog]
+  if tab == nil then return false end
+  -- Arp publishes internal slots; Drum Arranger retains its legacy inventory encoding.
+  local inventory = tr_data.type == 'Arp' and tab or (tab>=1 and tab<=4 and tab+10 or tab>=27 and tab<=29 and tab or prog)
+  local packet_idx = math.floor(inventory / 32)
+  local bit_idx = inventory % 32
   
   local packet_val = tr_data.pattern_bits[packet_idx + 1]
   if not packet_val then 
@@ -350,7 +330,7 @@ local function scan_project_tracks()
           
           if matches then
             local _, tr_name = r.GetTrackName(tr)
-            local key = tostring(tr)
+            local key = r.TrackFX_GetFXGUID(tr,fx)
             
             if not seen_tracks[key] then
               seen_tracks[key] = {
@@ -479,7 +459,7 @@ local function step_validate_and_refresh(check_colors)
   for _, ct in ipairs(current_tracks) do
     local matching_old = nil
     for _, old in ipairs(old_g_tracks) do
-      if r.ValidatePtr(old.track, "MediaTrack*") and old.track == ct.track and old.fx_idx == ct.fx_idx then
+      if r.ValidatePtr(old.track, "MediaTrack*") and old.track == ct.track and old.key == ct.key then
         matching_old = old
         break
       end
@@ -528,7 +508,7 @@ local function step_read_instance_ids()
   for _, tr_data in ipairs(g_tracks) do
     if tr_data.is_alive and r.ValidatePtr(tr_data.track, "MediaTrack*") then
       local val = r.TrackFX_GetParam(tr_data.track, tr_data.fx_idx, 4)
-      tr_data.inst_id = math.floor(val + 0.5)
+      tr_data.inst_id = math.floor((tonumber(val) or 0) + 0.5)
     else
       tr_data.inst_id = 0
     end
@@ -537,7 +517,7 @@ end
 
 local function step_read_gmem_packet(packet_idx)
   for idx, tr_data in ipairs(g_tracks) do
-    if tr_data.is_alive and tr_data.inst_id > 0 then
+    if tr_data.is_alive and tr_data.inst_id and tr_data.inst_id >= 1 and tr_data.inst_id <= 512 then
       local base_addr = GMEM_BASE_ADDR + ((tr_data.inst_id - 1) * GMEM_SLOTS_PER_INSTANCE)
       local addr = base_addr + packet_idx
       local value = r.gmem_read(addr)
@@ -582,23 +562,25 @@ local function step_finalize()
 end
 
 local function process_gmem_state_machine()
+  -- Attach before reading, including the very first standalone refresh.
+  if not r.gmem_attach(GMEM_NAMESPACE) then return end
   local now = r.time_precise()
+  local heartbeat = tonumber(r.gmem_read(8320000)) or 0
+  local hub_online = heartbeat > 0 and math.abs(now-heartbeat)<2
   local REFRESH_INTERVAL = 2.0
   
   if now - last_full_refresh_time >= REFRESH_INTERVAL then
     step_validate_and_refresh(true)
     last_full_refresh_time = now
-    pending_gmem_write = true
+    pending_gmem_write = not hub_online
   end
 
   if pending_gmem_write and (now - last_gmem_write > 2.0) then
-    write_track_info_to_gmem()
+    if not hub_online then write_track_info_to_gmem() end
     last_gmem_write = now
     pending_gmem_write = false
   end
 
-  r.gmem_attach(GMEM_NAMESPACE)
-  
   if gmem_step == 0 then step_validate_and_refresh(false); gmem_step = 1
   elseif gmem_step == 1 then step_read_instance_ids(); gmem_step = 2
   elseif gmem_step == 2 then step_read_gmem_packet(0); gmem_step = 3
@@ -618,8 +600,10 @@ end
 
 -- LIVE CUE SENDER
 local function send_live_cue(inst_id, pattern)
-  if not inst_id or inst_id < 1 or inst_id > 128 then return end
+  if not inst_id or inst_id < 1 or inst_id > 512 then return end
   local offset = GMEM_CUE_INST_BASE + (inst_id - 1)
+  if not r.gmem_attach(GMEM_NAMESPACE) then return end
+  if is_dup_id(inst_id) or (tonumber(r.gmem_read(8000000+inst_id)) or 0)==0 then return end
   r.gmem_write(offset, pattern + 1)
 end
 
@@ -651,7 +635,9 @@ local function force_focus_fx(track, fx_idx)
 end
 
 local function ensure_midi_item_at(track, t_start, t_end)
-  return r.CreateNewMIDIItemInProj(track, t_start, t_end, false)
+  local item=r.CreateNewMIDIItemInProj(track, t_start, t_end, false)
+  if item then r.GetSetMediaItemInfo_String(item,'P_EXT:N2NCUE','1',true) end
+  return item
 end
 
 local function ensure_named_text_item(track, t_start, t_end, label, rr, gg, bb)
@@ -660,6 +646,7 @@ local function ensure_named_text_item(track, t_start, t_end, label, rr, gg, bb)
   if not it then return nil end
   r.SetMediaItemInfo_Value(it, "D_POSITION", t_start)
   r.SetMediaItemInfo_Value(it, "D_LENGTH", math.max(0.001, (t_end - t_start)))
+  r.GetSetMediaItemInfo_String(it, "P_EXT:N2NCUE", "1", true)
   r.GetSetMediaItemInfo_String(it, "P_NAME", label or "", true)
   r.GetSetMediaItemInfo_String(it, "P_NOTES", TEXT_STAMP_TAG .. "\n" .. (label or ""), true)
   if rr and gg and bb then
@@ -703,7 +690,7 @@ local function find_active_prog(track, cursor)
     return cached.prog
   end
   
-  local best_ppq, best_prog
+  local best_time, best_prog
   for i=0, r.CountTrackMediaItems(track)-1 do
     local it = r.GetTrackMediaItem(track,i)
     local tk = r.GetActiveTake(it)
@@ -715,8 +702,9 @@ local function find_active_prog(track, cursor)
           local ok,_,_,ppq,chanmsg,chan,msg2,msg3 = r.MIDI_GetCC(tk,j)
           local is_pc = (chanmsg >= 0xC0 and chanmsg <= 0xCF)
           if ok and is_pc and chan == CH_PC and ppq <= cur_ppq then
-            if (not best_ppq) or (ppq > best_ppq) then
-              best_ppq, best_prog = ppq, msg2
+            local event_time=r.MIDI_GetProjTimeFromPPQPos(tk,ppq)
+            if (not best_time) or (event_time > best_time) then
+              best_time, best_prog = event_time, msg2
             end
           end
         end
@@ -784,52 +772,15 @@ end
 ----------------------------------------------------------------
 -- CLEAR ALL
 ----------------------------------------------------------------
-local function is_probably_n2n_text_item(it)
-  local _, name = r.GetSetMediaItemInfo_String(it, "P_NAME", "", false)
-  local _, notes = r.GetSetMediaItemInfo_String(it, "P_NOTES", "", false)
-  if notes and notes:find(TEXT_STAMP_TAG, 1, true) then return true end
-  name = name or ""
-  if name:match("^Drums") then return true end
-  if name:match("^Intro") then return true end
-  if name:match("^Verse") then return true end
-  if name:match("^Pre") then return true end
-  if name:match("^Chorus") then return true end
-  if name:match("^Bridge") then return true end
-  if name:match("^Outro") then return true end
-  if name:match("^Hit") then return true end
-  if name:match("^Fill") then return true end
-  if name:match("^Flex") then return true end
-  if name:match("^Swing") then return true end
-  return false
-end
-
 local function clear_all_on_track(tr)
   if not tr then return end
-  for i = r.CountTrackMediaItems(tr) - 1, 0, -1 do
-    local it = r.GetTrackMediaItem(tr, i)
-    local should_delete = false
-    if is_probably_n2n_text_item(it) then
-      should_delete = true
-    else
-      local tk = r.GetActiveTake(it)
-      if tk and r.TakeIsMIDI(tk) then
-        r.MIDI_Sort(tk)
-        local _, notecnt, cccnt, _ = r.MIDI_CountEvts(tk)
-        for j = 0, cccnt - 1 do
-          local ok, _, _, _, chanmsg, chan, msg2, msg3 = r.MIDI_GetCC(tk, j)
-          if ok then
-            local is_pc = (chanmsg >= 0xC0 and chanmsg <= 0xCF)
-            local is_cc = (chanmsg >= 0xB0 and chanmsg <= 0xBF)
-            if is_pc and chan == CH_PC then should_delete = true; break end
-            if is_cc and (msg2 == CC_BANK_MSB) then should_delete = true; break end
-          end
-        end
-      end
-    end
-    if should_delete then
-      r.DeleteTrackMediaItem(tr, it)
-    end
+  for i=r.CountTrackMediaItems(tr)-1,0,-1 do
+    local it=r.GetTrackMediaItem(tr,i)
+    local _,owned=r.GetSetMediaItemInfo_String(it,"P_EXT:N2NCUE","",false)
+    if owned=="1" then r.DeleteTrackMediaItem(tr,it) end
   end
+  cache_active_tabs={}
+  r.UpdateArrange()
 end
 
 local function clear_all_drums_stamps(tracks_table)
@@ -855,69 +806,21 @@ end
 -- REGIONS: Process Regions
 ----------------------------------------------------------------
 local function parse_region_to_prog(name)
-  if not name or name == "" then return nil end
-  local base_map = {
-    Intro  = 11, Verse  = 21, Pre    = 31,
-    Chorus = 41, Bridge = 51, Outro  = 61,
-  }
-  local order = {"Intro","Verse","Pre","Chorus","Bridge","Outro"}
-  local hit_key = nil
-  for _,k in ipairs(order) do
-    if name:find(k, 1, true) then hit_key = k break end
-  end
-  if not hit_key then return nil end
-  local var = tonumber(name:match(hit_key.."%s*(%d+)"))
-  if not var then var = 1 end
-  if var < 1 then var = 1 end
-  if var > 7 then var = 7 end
-  return base_map[hit_key] + (var - 1)
-end
-
-local function stamp_off_at_time0(tr, bank)
-  if not tr then return end
-  stamp_text_clip(tr, "Drums Off", 0.0, 0.7, 0.7, 0.7)
-  local t0 = 0.0
-  local it0 = ensure_midi_item_at(tr, t0, t0 + 1)
-  local tk0 = r.GetActiveTake(it0) or r.GetTake(it0, 0)
-  if tk0 and r.TakeIsMIDI(tk0) then
-    local ppq0 = r.MIDI_GetPPQPosFromProjTime(tk0, t0)
-    insert_bank_and_pc(tk0, ppq0, bank, 0)
-    r.MIDI_Sort(tk0)
-  end
+  local n=(name or ""):lower():gsub("[_%-]"," "):match("^%s*(.-)%s*$")
+  local direct={["default"]=25,["count in"]=86,["countin"]=86,["intro"]=32,["bridge"]=72,["middle 8"]=72,["solo"]=76,["outro"]=80,["drop"]=84,["breakdown"]=85,["fadeout"]=87,["fade out"]=87}
+  if direct[n] then return direct[n] end
+  local family,num=n:match("^(.-)%s*(%d+)$")
+  family=family or n
+  num=tonumber(num) or 1
+  local base=({verse=36,["pre chorus"]=48,pre=48,ramp=48,chorus=60})[family]
+  if base and num>=1 and num<=3 then return base+(num-1)*4 end
+  if family=="user" and num>=1 and num<=3 then return num end
 end
 
 local function process_regions_for_track(tr, bank)
   if not tr then return end
   local _, num_markers, num_regions = r.CountProjectMarkers(0)
   local total = (num_markers or 0) + (num_regions or 0)
-  local first_valid_drum_region_pos = nil
-  local last_region_end  = nil
-
-  for i=0,total-1 do
-    local rv, isrgn, pos, rgnend, name = r.EnumProjectMarkers(i)
-    if rv and isrgn then
-      if (not last_region_end) or (rgnend > last_region_end) then
-        last_region_end = rgnend
-      end
-      if parse_region_to_prog(name) then
-        if (not first_valid_drum_region_pos) or (pos < first_valid_drum_region_pos) then
-          first_valid_drum_region_pos = pos
-        end
-      end
-    end
-  end
-
-  local need_start_off = false
-  if not first_valid_drum_region_pos then
-    need_start_off = true
-  elseif first_valid_drum_region_pos > 0.001 then
-    need_start_off = true
-  end
-
-  if need_start_off then
-    stamp_off_at_time0(tr, bank)
-  end
-
   for i=0,total-1 do
     local rv, isrgn, pos, rgnend, name = r.EnumProjectMarkers(i)
     if rv and isrgn then
@@ -928,18 +831,13 @@ local function process_regions_for_track(tr, bank)
     end
   end
 
-  if last_region_end then
-    stamp_pc_at_time(tr, 0, bank, last_region_end)
-  end
 end
 
 local function process_regions_all(tracks_table, bank)
   r.Undo_BeginBlock()
   for _, tr_data in ipairs(tracks_table) do
     if r.ValidatePtr(tr_data.track, "MediaTrack*") then
-      if tr_data.type == "Drum" then
-        process_regions_for_track(tr_data.track, bank)
-      end
+      process_regions_for_track(tr_data.track, bank)
     end
   end
   r.Undo_EndBlock("N2N Multi-Track: Process Regions", -1)
@@ -948,7 +846,7 @@ end
 ----------------------------------------------------------------
 -- IMGUI
 ----------------------------------------------------------------
-local ctx = r.ImGui_CreateContext("N2N Multi-Track Layout Tool")
+local ctx = r.ImGui_CreateContext("N2N Cue")
 
 local font = r.ImGui_CreateFont("Arial", 18)
 r.ImGui_Attach(ctx, font)
@@ -1000,26 +898,26 @@ local function draw_tab_row(row, active_prog, tr_data, cursor, track_idx, tabs_a
         first = false
       end
       
-      local r0,g0,b0 = mute_rgb(tb.r, tb.g, tb.b)
+      local r0,g0,b0 = tb.r*.4, tb.g*.4, tb.b*.4
       if not tr_data.is_alive then
         r0,g0,b0 = UI_GRAY, UI_GRAY, UI_GRAY
       end
 
       local is_active = (active_prog == tb.prog)
-      local txt_col = is_active and rgba_u32(0,0,0,1) or rgba_u32(1,1,1,1)
+      local txt_col = rgba_u32(1,1,1,1)
       if is_active then
-        r0, g0, b0 = brighten_rgb(r0, g0, b0, 0.4)
+        r0, g0, b0 = brighten_rgb(r0, g0, b0, 0.15)
       end
 
       r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(),        rgba_u32(r0,g0,b0,1))
-      r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), rgba_u32(brighten_rgb(r0,g0,b0,0.20)))
-      r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(),  rgba_u32(brighten_rgb(r0,g0,b0,0.30)))
+      r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonHovered(), rgba_u32(brighten_rgb(r0,g0,b0,0.10)))
+      r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(),  rgba_u32(brighten_rgb(r0,g0,b0,0.15)))
       r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(),          txt_col)
 
       local clicked = r.ImGui_Button(ctx, tb.name.."##tab"..tb.id.."##t"..track_idx, tb.w, BTN_H)
       draw_pattern_indicator(tr_data, tb.prog)
       
-      if clicked and tr_data.is_alive then
+      if clicked and tr_data.is_alive and not is_dup_id(tr_data.inst_id) then
         if live_mode then
           send_live_cue(tr_data.inst_id, tb.prog)
         else
@@ -1045,9 +943,9 @@ local function loop()
     step_validate_and_refresh(true)
   end
   
-  r.ImGui_SetNextWindowSize(ctx, 1510, 500, r.ImGui_Cond_Appearing())
-  r.ImGui_SetNextWindowSizeConstraints(ctx, 1510, 202, 9999, 9999) 
-  local vis,open = r.ImGui_Begin(ctx,"N2N Multi-Track Layout Tool",true)
+  r.ImGui_SetNextWindowSize(ctx, 1420, 500, r.ImGui_Cond_Appearing())
+  r.ImGui_SetNextWindowSizeConstraints(ctx, 1420, 202, 9999, 9999) 
+  local vis,open = r.ImGui_Begin(ctx,"N2N Cue",true)
   
   if dup_popup_request then
     r.ImGui_OpenPopup(ctx, "N2N ID Conflict")
@@ -1071,7 +969,7 @@ local function loop()
       local rr,gg,bb = mute_rgb(0.45,0.45,0.45)
       r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), rgba_u32(rr,gg,bb,1))
       r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(), rgba_u32(1,1,1,1))
-      if ui_btn("Clear All PCs", HEADER_WIDTH-10, BTN_H, "ctl_clear") then
+      if ui_btn("Clear New Cues", HEADER_WIDTH-10, BTN_H, "ctl_clear") then
         clear_all_drums_stamps(g_tracks)
       end
       r.ImGui_PopStyleColor(ctx,2)
@@ -1276,7 +1174,10 @@ local function loop()
         if r.ImGui_BeginChild(ctx, "Buttons"..idx, 0, row_height) then
           local active_prog = nil
           if tr_data.is_alive then
-            active_prog = find_active_prog(tr_data.track, cur)
+            if live_mode and tr_data.inst_id and tr_data.inst_id>=1 and tr_data.inst_id<=512 and not is_dup_id(tr_data.inst_id) then
+              local tab=r.gmem_read(7000000+(tr_data.inst_id-1)*16+2)
+              for pc,id in pairs(prog_to_tabid) do if id==tab then active_prog=pc;break end end
+            else active_prog = find_active_prog(tr_data.track, cur) end
           end
           
           if not tr_data.is_alive then

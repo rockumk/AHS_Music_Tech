@@ -1,5 +1,5 @@
 -- @description numbers2notes_gmem
--- @version 1.4
+-- @version 1.9.63
 -- @author Rock Kennedy
 -- @noindex
 -- @about
@@ -202,6 +202,2703 @@ function export.SendScaleToGMEM(take, rel_tonic)
     
     r.gmem_write(header_idx, scale_entries)
     r.gmem_write(OFFSET, 1) 
+end
+
+
+-- 4. Shared song-form protocol. Actual quarter-note boundaries, no MIDI cue track.
+-- 6000000: magic, revision (odd while writing), entry count; 6000011..6000522 instance keys.
+-- 6001024: triples {start QN, end QN, drum pattern slot}. 4096 spans maximum.
+local FORM_BASE, FORM_MAX = 6000000, 4096
+local last_sig, last_project, last_poll = nil, nil, -math.huge
+local function section_slot(name)
+    local n = (name or ""):upper():match("^%s*(.-)%s*$")
+    n = n:gsub("^%{(.*)%}$", "%1")
+    if n == "#" or n == "COUNT IN" or n == "COUNT-IN" then return 77, false end
+    if n == "D" or n == "DROP" then return 75, false end
+    if n == "X" or n == "BREAKDOWN" then return 76, false end
+    if n == "F" or n == "FADEOUT" then return 78, false end
+    if n == "1" or n == "USER 1" then return 27, false end
+    if n == "2" or n == "USER 2" then return 28, false end
+    if n == "3" or n == "USER 3" then return 29, false end
+    if n == "I" or n == "INTRO" then return 1, true end
+    if n == "B" or n == "BRIDGE" or n == "M" or n == "MIDDLE 8" then return 17, true end
+    if n == "S" or n == "SOLO" then return 44, true end
+    if n == "O" or n == "OUTRO" then return 71, true end
+    local prefixes = {
+        {{"V","VERSE"},{5,32,59}},
+        {{"P","PC","PRE","PRE-CHORUS","PRE CHORUS","R","RAMP"},{9,36,63}},
+        {{"C","CHORUS"},{13,40,67}},
+    }
+    for _, family in ipairs(prefixes) do
+        for _, p in ipairs(family[1]) do
+            for i=1,3 do
+                if n == p..i or n == p.." "..i or (i==1 and n==p) then
+                    return family[2][i], true
+                end
+            end
+        end
+    end
+    return 26, false
+end
+export.SectionSlot = section_slot
+
+function export.PublishSongForm(stretched_index, force)
+    local r = reaper
+    local now = r.time_precise()
+    if not force and now-last_poll < 0.5 then return end
+    last_poll = now
+    r.gmem_attach("N2N_Ecosystem_RSKennedy")
+    local project = r.EnumProjects(-1, "")
+    local regions, keys, spans, id_counts = {}, {}, {}, {}
+    local _, markers, count = r.CountProjectMarkers(project)
+    for i=0, markers+count-1 do
+        local _, is_region, pos, finish, name = r.EnumProjectMarkers3(project,i)
+        if is_region and finish>pos then
+            regions[#regions+1] = {r.TimeMap2_timeToQN(project,pos),r.TimeMap2_timeToQN(project,finish),name or ""}
+        end
+    end
+    table.sort(regions,function(a,b) if a[1]==b[1] then return a[2]<b[2] end return a[1]<b[1] end)
+    local function add(a,b,t,merge)
+        if b<=a+1e-8 then return end
+        local prev=spans[#spans]
+        if merge and prev and prev[3]==t and math.abs(prev[2]-a)<1e-7 then prev[2]=b
+        else spans[#spans+1]={a,b,t} end
+    end
+    for i,region in ipairs(regions) do
+        local a,b=region[1],region[2]
+        if regions[i+1] then b=math.min(b,regions[i+1][1]) end
+        local prior=spans[#spans]
+        if prior and a>prior[2]+1e-8 then add(prior[2],a,26,false) end
+        local slot,variants=section_slot(region[3])
+        if b>a+1e-8 then
+            if variants then
+                local phrases=math.max(1,math.ceil((b-a-1e-8)/16))
+                if phrases>FORM_MAX then return false,"Song form exceeds 4096 spans" end
+                for p=0,phrases-1 do
+                    local v=stretched_index(p,phrases)
+                    add(a+p*16,math.min(b,a+(p+1)*16),slot+v,p>0)
+                end
+            else add(a,b,slot,false) end
+        end
+        if #spans>FORM_MAX then return false,"Song form exceeds 4096 spans" end
+    end
+    for i=0,r.CountTracks(project)-1 do
+        local tr=r.GetTrack(project,i)
+        for fx=0,r.TrackFX_GetCount(tr)-1 do
+            local _,name=r.TrackFX_GetFXName(tr,fx,"")
+            if name:lower():find("n2n drum arranger",1,true) or name:lower():find("n2n rhythm",1,true) or name:lower():find("n2n arp",1,true) then
+                local id=math.floor(r.TrackFX_GetParam(tr,fx,4)+0.5)
+                if id>=1 and id<=512 then
+                    local key=r.gmem_read(8000000+id)
+                    id_counts[id]=(id_counts[id] or 0)+1
+                    if key>0 then keys[id]=key end
+                end
+            end
+        end
+    end
+    for id,n in pairs(id_counts) do if n>1 then keys[id]=nil end end
+    local sig={tostring(project)}
+    for _,v in ipairs(spans) do sig[#sig+1]=string.format("%.12f:%.12f:%d",v[1],v[2],v[3]) end
+    for i=1,512 do if keys[i] then sig[#sig+1]=i..":"..keys[i] end end
+    sig=table.concat(sig,"|")
+    if not force and sig==last_sig and project==last_project then return true end
+    local rev=math.floor(r.gmem_read(FORM_BASE+1)/2)*2+2
+    r.gmem_write(FORM_BASE+1,rev-1)
+    r.gmem_write(FORM_BASE,0x4E324631)
+    r.gmem_write(FORM_BASE+2,#spans)
+    for i=1,512 do r.gmem_write(FORM_BASE+10+i,keys[i] or 0) end
+    for i,v in ipairs(spans) do
+        local p=FORM_BASE+1024+(i-1)*3
+        for j=1,3 do r.gmem_write(p+j-1,v[j]) end
+    end
+    r.gmem_write(FORM_BASE+1,rev)
+    last_sig,last_project=sig,project
+    return true
+end
+
+-- 5. Pattern library mailbox, serviced only while the Numbers2Notes GUI is running.
+-- Sparse note/channel/step/velocity/grid/duration tuples; never execute loaded text.
+local DRUM_LIB, ARP_LIB=6200000,6400000
+local function valid_number(n,a,b)
+    return type(n)=="number" and n==n and n>=a and n<=b
+end
+local ARP_MODES = {[0]="Chords", [1]="Split", [2]="Bass"}
+-- Catalogues occupy the space after the sparse payload, inside each mailbox.
+-- Each mode: revision, count, then up to 100 records of 100 bytes (length + text).
+local CATALOG_OFFSET, CATALOG_STRIDE, CATALOG_MAX, RECORD_SIZE = 100000, 16384, 100, 100
+local catalogues, catalog_poll = {}, -math.huge
+local function pattern_path(is_arp, mode, factory)
+    local p=reaper.GetResourcePath().."/Data/AHS_Music_Tech/"..(is_arp and "Arp" or "DrumArranger").."/Patterns"
+    if factory then p=p.."/Factory" end
+    if is_arp then p=p.."/"..(ARP_MODES[mode] or ARP_MODES[0]) end
+    reaper.RecursiveCreateDirectory(p,0)
+    return p
+end
+-- The native legacy dialog may remember an unrelated directory. Use an
+-- explicit initial folder when js_ReaScriptAPI is installed.
+local function browse_pattern_file(dir,title,extension)
+    local r=reaper
+    if r.JS_Dialog_BrowseForOpenFiles then
+        local filter="N2N pattern files (*"..extension..")\0*"..extension.."\0\0"
+        local result,path=r.JS_Dialog_BrowseForOpenFiles(title,dir,"",filter,false)
+        if result==0 then return false,"" end
+        if result<0 then error("File browser failed (code "..result..").",0) end
+        if type(path)~="string" or path=="" then error("File browser returned no selected file.",0) end
+        return true,path
+    end
+    return r.GetUserFileNameForRead(dir.."/",title,extension)
+end
+local function update_catalogue(LIB,is_arp,mode)
+    local r=reaper
+    local dir=pattern_path(is_arp,mode,true)
+    local extension=is_arp and ".n2arppat" or ".n2drumpat"
+    local names={}
+    -- Reset REAPER's cached directory enumeration before rescanning.
+    r.EnumerateFiles(dir,-1)
+    local i=0
+    while true do
+        local name=r.EnumerateFiles(dir,i)
+        if not name then break end
+        if name:sub(-#extension):lower()==extension then names[#names+1]=name end
+        i=i+1
+    end
+    table.sort(names,function(a,b) if a:lower()==b:lower() then return a<b end return a:lower()<b:lower() end)
+    while #names>CATALOG_MAX do names[#names]=nil end
+    local base=LIB+CATALOG_OFFSET+mode*CATALOG_STRIDE
+    local key=table.concat(names,"\0")
+    local previous=catalogues[base]
+    if previous and previous.key==key and r.gmem_read(base)==previous.rev then return end
+    local rev=math.floor(r.gmem_read(base)/2)*2+2
+    if rev<2 or rev>2000000000 then rev=2 end
+    r.gmem_write(base,rev-1)
+    for index,name in ipairs(names) do
+        local label=name:sub(1,-#extension-1):gsub("[%c|]"," ")
+        if #label>=RECORD_SIZE then
+            local pos=100
+            while pos>1 and (label:byte(pos) or 0)>=128 and (label:byte(pos) or 0)<192 do pos=pos-1 end
+            label=label:sub(1,pos-1)
+        end
+        local addr=base+2+(index-1)*RECORD_SIZE
+        r.gmem_write(addr,#label)
+        for j=1,#label do r.gmem_write(addr+j,label:byte(j)) end
+    end
+    r.gmem_write(base+1,#names)
+    catalogues[base]={key=key,rev=rev,names=names,dir=dir}
+    r.gmem_write(base,rev)
+end
+local function service_pattern_library(LIB,is_arp)
+    local r=reaper
+    local kind=is_arp and "arp" or "drum"
+    local extension=is_arp and ".n2arppat" or ".n2drumpat"
+    local signature=is_arp and "N2N_ARP_PATTERN 1" or "N2N_DRUM_PATTERN 1"
+    r.gmem_attach("N2N_Ecosystem_RSKennedy")
+    r.gmem_write(LIB+8,r.time_precise())
+    local op=r.gmem_read(LIB)
+    if op==8 or op==9 or op==10 then
+        r.gmem_write(LIB,0)
+        if op==8 then r.MB("The selected pattern needs additional MIDI note/channel rows, but there are not enough unused rows available. The destination pattern and existing drum map were not changed.",kind.." Pattern Library",0)
+        elseif op==9 then r.MB("Pattern loaded, but some notes did not match the current drum map.",kind.." Pattern Library",0)
+        else r.MB("The destination section is no longer valid. No pattern was loaded.",kind.." Pattern Library",0) end
+        return
+    end
+    if op==3 then
+        local invalid=r.gmem_read(8000000+math.floor(r.gmem_read(LIB+1)))~=r.gmem_read(LIB+12)
+        if invalid or r.time_precise()-r.gmem_read(LIB+11)>5 then
+            r.gmem_write(LIB,0)
+            r.MB(invalid and "The target instance changed before the pattern could be loaded." or "The pattern file was read, but the target FX did not acknowledge the load. Check that FX processing is enabled while stopped and the track is not bypassed or offline.",kind.." Pattern Library",0)
+        end
+        return
+    end
+    if op~=1 and op~=2 and op~=4 and op~=6 and op~=7 then return end
+    local id=math.floor(r.gmem_read(LIB+1))
+    if id<1 or id>512 or r.gmem_read(8000000+id)~=r.gmem_read(LIB+12) then
+        r.gmem_write(LIB,0)
+        r.MB("The target FX is not registered. Check that it is online and processing.",kind.." Pattern Library",0)
+        return
+    end
+    r.gmem_write(LIB,5)
+    local ok,err=pcall(function()
+        local mode=is_arp and math.floor(r.gmem_read(LIB+13)) or 0
+        if not ARP_MODES[mode] then error("Invalid Arp mode") end
+        local factory=op==4 or op==6 or op==7
+        local dir=pattern_path(is_arp,mode,factory)
+        if op==1 or op==4 then
+            local accepted,name=r.GetUserInputs((op==4 and "Export factory " or "Save ")..kind.." pattern"..(is_arp and " ("..ARP_MODES[mode]..")" or ""),1,"Pattern name:", "My Pattern")
+            if not accepted then r.gmem_write(LIB,0); return end
+            name=name:match("^%s*(.-)%s*$")
+            if name=="" or name:find("[/\\:*?\"<>|%c]") or name=="." or name==".." then error("Invalid pattern name") end
+            local path=dir.."/"..name..extension
+            local old=io.open(path,"rb")
+            if old then old:close(); if r.MB("Replace the existing pattern?","Save Pattern",4)~=6 then r.gmem_write(LIB,0); return end end
+            local file,why=io.open(path,"wb")
+            if not file then error(why or "Cannot save pattern") end
+            file:write(signature,"\n")
+            local header={}
+            for i=3,7 do header[#header+1]=r.gmem_read(LIB+i) end
+            header[#header+1]=r.gmem_read(LIB+10)
+            local n=math.max(0,math.min(16384,math.floor(r.gmem_read(LIB+9))))
+            header[#header+1]=n
+            file:write(table.concat(header," "),"\n")
+            for i=0,n-1 do
+                local row={}
+                for j=0,5 do row[#row+1]=r.gmem_read(LIB+16+i*6+j) end
+                file:write(table.concat(row," "),"\n")
+            end
+            local closed,why=file:close(); if not closed then error(why or "Could not finish writing") end
+            r.gmem_write(LIB,0)
+            if op==4 then update_catalogue(LIB,is_arp,mode) end
+        else
+            local path
+            if op==6 then
+                local base=LIB+CATALOG_OFFSET+mode*CATALOG_STRIDE
+                local cat=catalogues[base]
+                local index=math.floor(r.gmem_read(LIB+14))
+                if not cat or cat.rev~=r.gmem_read(LIB+15) or not cat.names[index] then
+                    error("Factory catalogue changed. Please reopen LIBRARY.")
+                end
+                path=cat.dir.."/"..cat.names[index]
+            else
+                local accepted
+                accepted,path=browse_pattern_file(dir,"Load "..kind.." pattern"..(is_arp and " ("..ARP_MODES[mode]..")" or ""),extension)
+                if not accepted then r.gmem_write(LIB,0); return end
+            end
+            local file,why=io.open(path,"rb"); if not file then error(why or "Cannot open pattern") end
+            local data=file:read(2097153); file:close()
+            if not data or #data>2097152 then error("Pattern file is too large") end
+            local lines={}
+            for line in data:gmatch("[^\r\n]+") do lines[#lines+1]=line end
+            if lines[1]~=signature then error("Unrecognized pattern format") end
+            local function fields(line,n)
+                local out={}
+                for v in (line or ""):gmatch("%S+") do
+                    local x=tonumber(v); if not x or x~=x or math.abs(x)==math.huge then error("Invalid pattern number") end
+                    out[#out+1]=x
+                end
+                if #out~=n then error("Invalid pattern record") end
+                return out
+            end
+            local h=fields(lines[2],7)
+            local n=h[7]
+            if not(valid_number(h[1],1,4) and h[1]%1==0 and ({[8]=true,[12]=true,[16]=true,[24]=true,[32]=true})[h[2]]
+                and valid_number(h[3],0,25) and valid_number(h[4],0,100) and (h[5]==0 or h[5]==1)
+                and (h[6]==0 or h[6]==2) and valid_number(n,0,16384) and n%1==0 and #lines==n+2) then error("Invalid pattern header") end
+            local rows={}
+            for i=1,n do
+                local v=fields(lines[i+2],6)
+                if not(valid_number(v[1],0,127) and v[1]%1==0 and valid_number(v[2],1,16) and v[2]%1==0
+                    and valid_number(v[3],0,127) and v[3]%1==0 and valid_number(v[4],0,127)
+                    and valid_number(v[5],0,127) and valid_number(v[6],0,128)) then error("Invalid pattern step") end
+                rows[i]=v
+            end
+            for i=1,5 do r.gmem_write(LIB+2+i,h[i]) end
+            r.gmem_write(LIB+10,h[6]); r.gmem_write(LIB+9,n)
+            for i,v in ipairs(rows) do for j=1,6 do r.gmem_write(LIB+16+(i-1)*6+j-1,v[j]) end end
+            r.gmem_write(LIB+11,r.time_precise())
+            r.gmem_write(LIB,3)
+        end
+    end)
+    if not ok then r.gmem_write(LIB,0); r.MB(tostring(err),kind.." Pattern Library",0) end
+end
+
+
+function export.ServicePatternLibrary()
+    local r=reaper
+    r.gmem_attach("N2N_Ecosystem_RSKennedy")
+    if r.time_precise()-catalog_poll>=2 then
+        catalog_poll=r.time_precise()
+        -- Directory access failures must not interfere with song-form publishing.
+        pcall(update_catalogue,DRUM_LIB,false,0)
+        for mode=0,2 do pcall(update_catalogue,ARP_LIB,true,mode) end
+    end
+    service_pattern_library(DRUM_LIB,false)
+    service_pattern_library(ARP_LIB,true)
+end
+
+-- 6. Shared track inventory and compact management panel.
+local INFO_BASE, REG_BASE, INV_BASE, EDIT_BASE = 8200000, 8000000, 7500000, 8300000
+local tracks, duplicate, last_project_tracks = {}, {}, nil
+local show_other_mixer_tracks = reaper.GetExtState("Numbers2Notes","TracksShowOtherMixerTracks") ~= "0"
+local identity_last_poll = -math.huge
+local fx_hover, hover_until, hover_pos, id_popup, id_popup_open, id_suggestion
+local function kind_of(track,fx)
+    local ok, name = reaper.TrackFX_GetFXName(track,fx,"")
+    if reaper.TrackFX_GetNamedConfigParm then
+        local got, ident = reaper.TrackFX_GetNamedConfigParm(track,fx,"fx_ident")
+        if got and ident and ident~="" then name=(name or "").." "..ident end
+    end
+    if not ok or not name then return end
+    local lower=name:lower()
+    if lower:find("n2n drum arranger",1,true) or lower:find("n2n rhythm",1,true) then return "DRUM" end
+    if lower:find("n2n arp",1,true) then return "ARP" end
+end
+local function is_topline(tr,name)
+    if name=="__N2N_Topline_Hidden" or name=="__N2N_Melody_Engine_Hidden" then return false end
+    local _,tag=reaper.GetSetMediaTrackInfo_String(tr,"P_EXT:N2N:TOPLINE","",false)
+    local _,recipe=reaper.GetSetMediaTrackInfo_String(tr,"P_EXT:N2N:ID","",false)
+    return tag=="1" or (recipe or ""):match("^41_")~=nil
+        or (name or ""):lower():find("n2n topline",1,true)~=nil
+end
+local function is_sustained(tr,name)
+    local _,recipe=reaper.GetSetMediaTrackInfo_String(tr,"P_EXT:N2N:ID","",false)
+    if recipe=="16_2" or recipe=="17_2" or recipe=="20_2" then return true end
+    local lower=(name or ""):lower()
+    return lower:find("^n2n%s+sust%.?%s+chord")~=nil or lower:find("^n2n%s+sust%.?%s+bass")~=nil
+end
+local function scan(project)
+    local result, counts={},{}
+    for i=0,reaper.CountTracks(project)-1 do
+        local tr=reaper.GetTrack(project,i)
+        local _,name=reaper.GetTrackName(tr)
+        local native=reaper.GetTrackColor(tr)
+        local red,green,blue=.5,.5,.5
+        if native and native~=0 then
+            local rr,gg,bb=reaper.ColorFromNative(native)
+            red,green,blue=rr/255,gg/255,bb/255
+        end
+        local before=#result
+        if is_topline(tr,name) then
+            result[#result+1]={track=tr,guid=reaper.GetTrackGUID(tr),name=name,number=i+1,kind="Topline",r=red,g=green,b=blue}
+        elseif is_sustained(tr,name) then
+            result[#result+1]={track=tr,guid=reaper.GetTrackGUID(tr),name=name,number=i+1,kind="Sustained",r=red,g=green,b=blue}
+        end
+        for fx=0,reaper.TrackFX_GetCount(tr)-1 do
+            local kind=kind_of(tr,fx)
+            if kind then
+                local id=math.floor(reaper.TrackFX_GetParam(tr,fx,4)+.5)
+                local guid=reaper.TrackFX_GetFXGUID(tr,fx)
+                result[#result+1]={track=tr,fx=fx,guid=guid,name=name,number=i+1,kind=kind,id=id,r=red,g=green,b=blue}
+                counts[id]=(counts[id] or 0)+1
+            end
+        end
+        if #result==before and reaper.GetMediaTrackInfo_Value(tr,"B_SHOWINMIXER")>0 then
+            result[#result+1]={track=tr,guid=reaper.GetTrackGUID(tr),name=name,number=i+1,kind="Other",r=red,g=green,b=blue}
+        end
+    end
+    return result,counts
+end
+local function locate(t)
+    local project=reaper.EnumProjects(-1,"")
+    if not t or not reaper.ValidatePtr2(project,t.track,"MediaTrack*") then return end
+    for fx=0,reaper.TrackFX_GetCount(t.track)-1 do
+        if reaper.TrackFX_GetFXGUID(t.track,fx)==t.guid then return fx end
+    end
+end
+-- UI requests from the arranger: per-instance key, command, timestamp, payload.
+-- 1 instrument, 2 hub, 3 mixer, 4 section playback (tab*3 + pre-roll bars), 5 stop, 6 pause.
+local HUB_UI_BASE=8320000
+local pending_arranger_play
+-- Negative payload is a failure acknowledgement, consumed by the requesting FX.
+local function arranger_play_failed(id,key,stamp,payload)
+    local r=reaper
+    local base=HUB_UI_BASE+4+(id-1)*4
+    if r.gmem_read(base)==key and r.gmem_read(base+1)==0
+        and r.gmem_read(base+2)==stamp and r.gmem_read(base+3)==payload then
+        r.gmem_write(base+3,-payload)
+    end
+end
+local function service_pending_arranger_play(project,now)
+    local p=pending_arranger_play
+    if not p then return end
+    local r=reaper
+    if p.project~=project or r.gmem_read(REG_BASE+p.id)~=p.key then
+        pending_arranger_play=nil
+        return
+    end
+    if now>=p.deadline then
+        pending_arranger_play=nil
+        arranger_play_failed(p.id,p.key,p.stamp,p.payload)
+        return
+    end
+    -- A separate defer iteration, a short settle interval and confirmed stop
+    -- prevent a seek during playback and give REAPER time to flush old notes.
+    if now<p.ready or r.GetPlayStateEx(project)~=0 then return end
+    pending_arranger_play=nil
+    r.SetEditCurPos2(project,p.target,true,false)
+    r.Main_OnCommand(1007,0)
+end
+local function play_arranger_section(project, id, key, stamp, payload, stretched_index)
+    local r=reaper
+    if type(stretched_index)~="function" or payload~=math.floor(payload) or payload<3 or payload>236 then return end
+    local tab,preroll=math.floor(payload/3),payload%3
+    -- Rebuild from the active project's rendered regions before resolving the request.
+    if not export.PublishSongForm(stretched_index,true) or r.gmem_read(FORM_BASE+10+id)~=key then
+        arranger_play_failed(id,key,stamp,payload)
+        return
+    end
+    local pos=(r.GetPlayStateEx(project)&1)~=0 and r.GetPlayPositionEx(project) or r.GetCursorPositionEx(project)
+    local q=r.TimeMap2_timeToQN(project,pos)
+    local first,upcoming,current
+    local count=math.min(FORM_MAX,math.max(0,math.floor(r.gmem_read(FORM_BASE+2))))
+    for i=0,count-1 do
+        local p=FORM_BASE+1024+i*3
+        local a,b,t=r.gmem_read(p),r.gmem_read(p+1),r.gmem_read(p+2)
+        if t==tab then
+            first=first or a
+            if q>=a-1e-8 and q<b-1e-8 then current=a;break end
+            if a>=q-1e-8 and not upcoming then upcoming=a end
+        end
+    end
+    local start=current or upcoming or first
+    if not start then
+        arranger_play_failed(id,key,stamp,payload)
+        return
+    end
+    local target=r.TimeMap2_QNToTime(project,start)
+    if preroll>0 then
+        local _,measure=r.TimeMap2_timeToBeats(project,target)
+        target=r.TimeMap2_beatsToTime(project,0,math.max(0,measure-preroll))
+    end
+    pending_arranger_play=nil
+    target=math.max(0,target)
+    if r.GetPlayStateEx(project)~=0 then
+        r.Main_OnCommand(1016,0)
+        local now=r.time_precise()
+        pending_arranger_play={project=project,id=id,key=key,stamp=stamp,payload=payload,
+            target=target,ready=now+0.05,deadline=now+2}
+    else
+        r.SetEditCurPos2(project,target,true,false)
+        r.Main_OnCommand(1007,0)
+    end
+end
+function export.ServiceArrangerUIRequests(stretched_index,panic)
+    local r=reaper
+    local project=r.EnumProjects(-1,"")
+    local now=r.time_precise()
+    r.gmem_attach("N2N_Ecosystem_RSKennedy")
+    r.gmem_write(HUB_UI_BASE,now)
+    local raise,mix=false,false
+    for id=1,512 do
+        local base=HUB_UI_BASE+4+(id-1)*4
+        local cmd=r.gmem_read(base+1)
+        if cmd~=0 then
+            local key,stamp,payload=r.gmem_read(base),r.gmem_read(base+2),r.gmem_read(base+3)
+            r.gmem_write(base+1,0)
+            if (cmd==1 or cmd==2 or cmd==3 or cmd==4 or cmd==5 or cmd==6 or cmd==7) and key>0 and key==r.gmem_read(REG_BASE+id) and math.abs(now-stamp)<2 then
+                local inventory,counts=scan(project)
+                if counts[id]==1 then
+                    for _,t in ipairs(inventory) do
+                        if t.id==id and locate(t) then
+                            if cmd==2 then raise=true
+                            elseif cmd==3 then mix=true
+                            elseif cmd==4 then play_arranger_section(project,id,key,stamp,payload,stretched_index)
+                            elseif cmd==7 then
+                                if type(panic)=="function" then panic(false) end
+                            elseif cmd==5 then
+                                pending_arranger_play=nil
+                                r.Main_OnCommand(1016,0)
+                                if type(panic)=="function" then panic(true) end
+                            elseif cmd==6 then
+                                pending_arranger_play=nil
+                                local state=r.GetPlayStateEx(project)
+                                -- Pause is not a toggle: never resume an already paused transport.
+                                if (state&1)~=0 and (state&2)==0 then r.OnPauseButtonEx(project) end
+                            else
+                                local tr=t.track
+                                local fx=r.TrackFX_GetInstrument(tr)
+                                if fx<0 then
+                                    -- Some N2N recipes put the arranger on a MIDI-only track.
+                                    -- Follow only an unambiguous direct MIDI send.
+                                    local dest,ambiguous
+                                    for i=0,r.GetTrackNumSends(tr,0)-1 do
+                                        if r.GetTrackSendInfo_Value(tr,0,i,"B_MUTE")==0 and (math.floor(r.GetTrackSendInfo_Value(tr,0,i,"I_MIDIFLAGS"))&31)~=31 then
+                                            local d=r.GetTrackSendInfo_Value(tr,0,i,"P_DESTTRACK")
+                                            if d and r.ValidatePtr2(project,d,"MediaTrack*") and r.TrackFX_GetInstrument(d)>=0 then
+                                                if dest and dest~=d then ambiguous=true end
+                                                dest=d
+                                            end
+                                        end
+                                    end
+                                    if dest and not ambiguous then tr=dest;fx=r.TrackFX_GetInstrument(tr) end
+                                end
+                                if fx>=0 then
+                                    r.TrackFX_Show(tr,fx,3)
+                                    local hwnd=r.TrackFX_GetFloatingWindow(tr,fx)
+                                    if hwnd then
+                                        if r.JS_Window_SetZOrder then r.JS_Window_SetZOrder(hwnd,"TOP") end
+                                        if r.JS_Window_SetForeground then r.JS_Window_SetForeground(hwnd) end
+                                        if r.JS_Window_SetFocus then r.JS_Window_SetFocus(hwnd) end
+                                    end
+                                else r.MB("No unique instrument found for "..t.name..".","Numbers2Notes",0) end
+                            end
+                            break
+                        end
+                    end
+                end
+            end
+        end
+    end
+    service_pending_arranger_play(project,now)
+    return raise,mix
+end
+function export.PublishTrackIdentity(force)
+    local r=reaper
+    local now=r.time_precise()
+    local project=r.EnumProjects(-1,"")
+    if not force and project==last_project_tracks and now-identity_last_poll<.5 then return end
+    identity_last_poll,last_project_tracks=now,project
+    r.gmem_attach("N2N_Ecosystem_RSKennedy")
+    tracks,duplicate=scan(project)
+    local slots={}
+    for _,t in ipairs(tracks) do
+        if t.id and t.id>=1 and t.id<=512 and duplicate[t.id]==1 then slots[t.id]=t end
+    end
+    -- Clear stale identities on the first scan and on project/track changes.
+    for id=1,512 do
+        local t=slots[id]
+        local values=t and {t.number,t.r,t.g,t.b} or {0,0,0,0}
+        local base=INFO_BASE+(id-1)*4
+        for j=1,4 do
+            if r.gmem_read(base+j-1)~=values[j] then r.gmem_write(base+j-1,values[j]) end
+        end
+    end
+end
+local groups={
+    {{26,1,"Def",.7,.7,.9,25},{5,4,"V",.5,.7,1,36},{9,4,"P",.5,.7,1,48},{13,4,"C",1,.4,.4,60},{17,4,"B",1,.9,.2,72},{27,1,"U1",.55,.55,.55,27},{75,1,"D",.55,.55,.55,84}},
+    {{77,1,"#",.7,.7,.7,86},{32,4,"V",.5,.7,1,40},{36,4,"P",.5,.7,1,52},{40,4,"C",1,.4,.4,64},{44,4,"S",.2,.8,.3,76},{28,1,"U2",.55,.55,.55,28},{76,1,"X",.55,.55,.55,85}},
+    {{1,4,"I",.2,1,1,11},{59,4,"V",.5,.7,1,44},{63,4,"P",.5,.7,1,56},{67,4,"C",1,.4,.4,68},{71,4,"O",.5,.8,.7,80},{29,1,"U3",.55,.55,.55,29},{78,1,"F",.55,.55,.55,87}}
+}
+local names={{"Default","Verse 1","Pre-Chorus 1","Chorus 1","Bridge","User 1","Drop"},{"Count-In","Verse 2","Pre-Chorus 2","Chorus 2","Solo","User 2","Breakdown"},{"Intro","Verse 3","Pre-Chorus 3","Chorus 3","Outro","User 3","Fadeout"}}
+local function color(r,g,b,a)
+    return reaper.ImGui_ColorConvertDouble4ToU32(r,g,b,a or 1)
+end
+local function open_fx(track,fx)
+    if fx and fx>=0 then reaper.TrackFX_Show(track,fx,3) end
+end
+local function find_free_id()
+    local used={}
+    local i=0
+    while true do
+        local proj=reaper.EnumProjects(i,"")
+        if not proj then break end
+        local _,counts=scan(proj)
+        for id in pairs(counts) do used[id]=true end
+        i=i+1
+    end
+    for id=1,512 do
+        if not used[id] and reaper.gmem_read(REG_BASE+id)==0 then return id end
+    end
+end
+local function find_script(wanted, exact_filename)
+    local r=reaper
+    local function search(dir,depth)
+        if depth>7 then return end
+        local i=0
+        while true do
+            local file=r.EnumerateFiles(dir,i)
+            if not file then break end
+            local name=file:lower():gsub("[%s_%-]","")
+            if exact_filename then
+                if file:lower()==exact_filename:lower() then return dir.."/"..file end
+            elseif name==wanted..".lua" or name==wanted then return dir.."/"..file end
+            i=i+1
+        end
+        i=0
+        while true do
+            local sub=r.EnumerateSubdirectories(dir,i)
+            if not sub then break end
+            local found=search(dir.."/"..sub,depth+1)
+            if found then return found end
+            i=i+1
+        end
+    end
+    return search(r.GetResourcePath().."/Scripts",0)
+end
+-- Shared launcher for the chart, mixer and standalone Topline editor.
+-- ReaImGui scripts use their own focus mailbox, avoiding a JS extension
+-- dependency for those windows. Topline's native gfx window uses JS focus.
+function export.OpenEditor(wanted,title)
+    local r=reaper
+    local sec="N2N_EDITOR_WINDOWS"
+    local heartbeat=tonumber(r.GetExtState(sec,wanted..":heartbeat"))
+    if heartbeat and math.abs(r.time_precise()-heartbeat)<3 then
+        r.SetExtState(sec,wanted..":focus",tostring(r.time_precise()),false)
+        return
+    end
+    if wanted=="n2ntopline" then
+        local top="N2N_TOPLINE_HUB"
+        local hb=tonumber(r.GetExtState(top,"heartbeat"))
+        if hb and math.abs(r.time_precise()-hb)<3 then
+            r.SetExtState(top,"focus",tostring(r.time_precise()),false)
+            if r.JS_Window_Find and r.JS_Window_SetFocus then
+                local hwnd=r.JS_Window_Find(title,true)
+                if hwnd then r.JS_Window_SetFocus(hwnd) end
+            end
+            return
+        end
+    end
+    if r.JS_Window_Find and r.JS_Window_SetFocus then
+        local hwnd=r.JS_Window_Find(title,true)
+        if hwnd then r.JS_Window_SetFocus(hwnd);return end
+    end
+    local path
+    if wanted=="n2ntopline" or wanted=="n2nmix" then
+        local source=debug.getinfo(1,"S").source:gsub("^@",""):gsub("\\","/")
+        local parent=source:match("^(.*)/Notes2Numbers/[^/]+$")
+        if parent then
+            local candidate=parent.."/"..title..".lua"
+            local file=io.open(candidate,"rb")
+            if file then file:close();path=candidate end
+        end
+    end
+    path=path or find_script(wanted)
+    if not path then r.MB("Install "..title..".lua first.","Numbers2Notes",0);return end
+    local cmd=r.AddRemoveReaScript(true,0,path,true)
+    if cmd and cmd>0 then r.Main_OnCommand(cmd,0)
+    else r.MB("Could not launch "..title..".","Numbers2Notes",0) end
+end
+local function launch_cue()
+    local r=reaper
+    local source=debug.getinfo(1,"S").source:gsub("^@",""):gsub("\\","/")
+    local parent=source:match("^(.*)/Notes2Numbers/[^/]+$")
+    local path=parent and (parent.."/N2N Cue.lua")
+    local file=path and io.open(path,"rb")
+    if file then file:close() else path=find_script("n2ncue","N2N Cue.lua") end
+    if not path then
+        local accepted
+        accepted,path=r.GetUserFileNameForRead(r.GetResourcePath().."/Scripts/","Locate installed N2N Cue script",".lua")
+        if not accepted then return end
+        if not path or path:match("([^/\\]+)$")~="N2N Cue.lua" then
+            r.MB("Please select the renamed N2N Cue.lua script, not the old N2NCue.lua.","N2N Tracks",0)
+            return
+        end
+    end
+    local cmd=r.AddRemoveReaScript(true,0,path,true)
+    if cmd and cmd>0 then r.Main_OnCommand(cmd,0) else r.MB("Could not launch N2N Cue.","N2N Tracks",0) end
+end
+-- Topline is region based, rather than a library of repeating A-D patterns.
+local function valid_topline(t)
+    return reaper.ValidatePtr2(reaper.EnumProjects(-1,""),t.track,"MediaTrack*")
+        and reaper.GetTrackGUID(t.track)==t.guid
+end
+local function launch_topline(t,region)
+    local r=reaper
+    if not valid_topline(t) then return end
+    local project=r.EnumProjects(-1,"")
+    local sec="N2N_TOPLINE_HUB"
+    local owner=r.GetExtState(sec,"owner")
+    local heartbeat=tonumber(r.GetExtState(sec,"heartbeat"))
+    local running=owner~="" and heartbeat and math.abs(r.time_precise()-heartbeat)<2
+    if running and owner:match("^[^\t]+")~=tostring(project) then
+        r.MB("Close Topline in the other project before opening this track.","N2N Topline",0)
+        return
+    end
+    local path
+    if not running then
+        if r.JS_Window_Find and r.JS_Window_Find("N2N Topline",true) then
+            r.MB("Close the existing Topline window and reopen it from Tracks to enable navigation.","N2N Topline",0)
+            return
+        end
+        -- Prefer the script beside this package before searching other scripts.
+        local source=debug.getinfo(1,"S").source:sub(2)
+        local dir=source:match("^(.*[/\\])")
+        local sibling=dir and dir.."../N2N Topline.lua"
+        if sibling then local file=io.open(sibling,"rb"); if file then file:close(); path=sibling end end
+        path=path or find_script("n2ntopline")
+        if not path then
+            r.MB("Install N2N Topline.lua first.","N2N Tracks",0)
+            return
+        end
+    end
+    r.GetSetMediaTrackInfo_String(t.track,"P_EXT:N2N:TOPLINE","1",true)
+    r.SetExtState(sec,"request",table.concat({tostring(project),t.guid,tostring(region or -1),tostring(r.time_precise())},"\t"),false)
+    if not running then
+        local cmd=r.AddRemoveReaScript(true,0,path,true)
+        if cmd and cmd>0 then r.Main_OnCommand(cmd,0)
+        else r.DeleteExtState(sec,"request",false); r.MB("Could not launch N2N Topline.","N2N Tracks",0) end
+    end
+end
+local function topline_regions()
+    local r=reaper
+    local list,i={},0
+    while true do
+        local ok,is_region,pos,ending,name,id,native=r.EnumProjectMarkers3(0,i)
+        if ok==0 then break end
+        if is_region and ending>pos then
+            local rr,gg,bb=.45,.52,.62
+            if native and native~=0 then local a,b,c=r.ColorFromNative(native); rr,gg,bb=a/255,b/255,c/255 end
+            list[#list+1]={pos=pos,ending=ending,id=id,name=name~="" and name or "Region "..id,r=rr,g=gg,b=bb}
+        end
+        i=i+1
+    end
+    table.sort(list,function(a,b) return a.pos==b.pos and a.id<b.id or a.pos<b.pos end)
+    return list
+end
+local function playback_glow(ctx,x,y,w,h)
+    local r=reaper
+    local dl=r.ImGui_GetWindowDrawList(ctx)
+    r.ImGui_DrawList_AddRect(dl,x+1,y+1,x+w-1,y+h-1,0xFFFF4055,2,0,4)
+    r.ImGui_DrawList_AddRect(dl,x+1,y+1,x+w-1,y+h-1,0xFFFF40AA,2,0,2)
+    r.ImGui_DrawList_AddRect(dl,x+1,y+1,x+w-1,y+h-1,0xFFFFA0FF,2,0,1)
+end
+local function topline_grid(ctx,t,regions,width,scale,gap)
+    local r=reaper
+    local x=r.ImGui_GetCursorPosX(ctx)
+    local w=math.floor((width-6*gap)/7*.8)
+    local countw=math.min(w,math.max(12,r.ImGui_CalcTextSize(ctx,"#")+8))
+    local used=0
+    local h=math.floor(math.floor(10*scale+.5)*.75+.5)
+    if #regions==0 then
+        r.ImGui_TextDisabled(ctx,"No song regions. Render the song form first.")
+        return
+    end
+    local play_pos=(r.GetPlayState()&5)~=0 and r.GetPlayPosition() or nil
+    for i,sec in ipairs(regions) do
+        local normalized=sec.name:lower():gsub("[%s%-_]","")
+        local countin=normalized=="countin" or normalized=="countoff" or normalized=="#"
+        local bw=countin and countw or w
+        if used>0 and used+gap+bw<=width then
+            r.ImGui_SameLine(ctx); used=used+gap+bw
+        else
+            r.ImGui_SetCursorPosX(ctx,x); used=bw
+        end
+        local label=countin and "#" or sec.name
+        while not countin and #label>0 and r.ImGui_CalcTextSize(ctx,label)>bw-4 do
+            local p=utf8.offset(label,-1); label=label:sub(1,(p or #label)-1)
+        end
+        r.ImGui_PushStyleColor(ctx,r.ImGui_Col_Button(),color(sec.r,sec.g,sec.b))
+        r.ImGui_PushStyleColor(ctx,r.ImGui_Col_ButtonHovered(),color(math.min(1,sec.r+.12),math.min(1,sec.g+.12),math.min(1,sec.b+.12)))
+        r.ImGui_PushStyleColor(ctx,r.ImGui_Col_ButtonActive(),color(sec.r*.85,sec.g*.85,sec.b*.85))
+        r.ImGui_PushStyleColor(ctx,r.ImGui_Col_Text(),(sec.r*.299+sec.g*.587+sec.b*.114)>.55 and 0x101010FF or 0xFFFFFFFF)
+        -- A visible # followed by ## becomes ### in ImGui, hiding the label.
+        -- Scope the ID separately and pass the visible label unchanged.
+        r.ImGui_PushID(ctx,sec.id)
+        local bx,by=r.ImGui_GetCursorScreenPos(ctx)
+        if r.ImGui_Button(ctx,label,bw,h) then launch_topline(t,sec.id) end
+        if play_pos and play_pos>=sec.pos and play_pos<sec.ending then playback_glow(ctx,bx,by,bw,h) end
+        r.ImGui_PopID(ctx)
+        r.ImGui_PopStyleColor(ctx,4)
+        if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx,sec.name.."\nOpen this region in N2N Topline") end
+    end
+end
+-- Fixed Tracks-tab scale. Ignore obsolete saved zoom preferences.
+local TRACK_SCALE_DEFAULT=175
+local track_fonts, track_small_fonts = {}, {}
+-- Header rectangle widths in unscaled pixels, in display order.
+-- The five footer fields show/edit their actual scaled pixel widths.
+-- User-approved widths at 170%; normalize to the zoom reference.
+local header_defaults={278/1.7,91/1.7,91/1.7,44/1.7,44/1.7}
+local HEADER_WIDTH_KEY="TracksHeaderWidthV2"
+local header_widths={}
+for i,default in ipairs(header_defaults) do
+    header_widths[i]=math.max(10,math.min(500,tonumber(reaper.GetExtState("Numbers2Notes",HEADER_WIDTH_KEY..i)) or default))
+end
+function export.InitTrackFonts(ctx, family, normal_size, small_size)
+    local cache = {}
+    local function font_at(size)
+        size=math.max(7,math.floor(size+.5))
+        if not cache[size] then
+            cache[size]=reaper.ImGui_CreateFont(family,size)
+            reaper.ImGui_Attach(ctx,cache[size])
+        end
+        return cache[size]
+    end
+    local percent=TRACK_SCALE_DEFAULT
+    local text_scale=.85+(percent-100)*.002
+    track_fonts[percent]=font_at(normal_size*text_scale)
+    track_small_fonts[percent]=font_at(math.min(12,small_size*(1+(percent-100)*.003)))
+end
+local function pattern_grid(ctx,t,width,scale,gap)
+    local r=reaper
+    local dl=r.ImGui_GetWindowDrawList(ctx)
+    local x,y=r.ImGui_GetCursorScreenPos(ctx)
+    -- Seven section groups separated by the same gap as the header.
+    -- The final two single-button groups each get half a full group.
+    local groupw=(width-6*gap)/6
+    local lastw=groupw/2
+    local h=math.floor(math.floor(10*scale+.5)*.75+.5)
+    local known=t.id>=1 and t.id<=512 and duplicate[t.id]==1 and r.gmem_read(REG_BASE+t.id)>0 and r.TrackFX_GetEnabled(t.track,t.fx) and not r.TrackFX_GetOffline(t.track,t.fx)
+    local bits={}
+    if known then for i=0,3 do bits[i]=math.floor(r.gmem_read(INV_BASE+(t.id-1)*4+i)) end end
+    local mx,my=r.ImGui_GetMousePos(ctx)
+    local hovered
+    -- Read the shared requested song-form location for every track, even
+    -- when its pattern is empty or inherited. Attach explicitly because other
+    -- UI services may have changed the Lua script's current GMEM namespace.
+    local active_tab
+    if (r.GetPlayState()&5)~=0 then
+        r.gmem_attach("N2N_Ecosystem_RSKennedy")
+        local rev=r.gmem_read(FORM_BASE+1)
+        if r.gmem_read(FORM_BASE)==0x4E324631 and rev%2==0 then
+            local q=r.TimeMap2_timeToQN(0,r.GetPlayPosition())
+            local n=math.min(FORM_MAX,math.max(0,math.floor(r.gmem_read(FORM_BASE+2))))
+            for i=0,n-1 do
+                local p=FORM_BASE+1024+i*3
+                if q>=r.gmem_read(p) and q<r.gmem_read(p+1) then active_tab=r.gmem_read(p+2);break end
+            end
+            if r.gmem_read(FORM_BASE+1)~=rev then active_tab=nil end
+        end
+    end
+    for row,gs in ipairs(groups) do
+        for gi,g in ipairs(gs) do
+            local gx=x+(gi<=5 and (gi-1)*(groupw+gap) or 5*(groupw+gap)+(gi-6)*(lastw+gap))
+            local gw=gi<=5 and groupw or lastw
+            local first=g[2]==4 and math.min(15*scale,gw*.4,(gw-3*gap)*.55) or gw
+            local mini=(gw-first-3*gap)/3
+            for v=0,g[2]-1 do
+                local bx=gx+(v==0 and 0 or first+gap+(v-1)*(mini+gap))
+                local bw=v==0 and first or mini
+                local by=y+(row-1)*(h+gap)
+                local bit=t.kind=="DRUM" and g[7]+v or g[1]+v
+                local populated=known and ((bits[bit//32] or 0)&(1<<(bit%32)))~=0
+                local shade=populated and 1 or .4
+                r.ImGui_DrawList_AddRectFilled(dl,bx,by,bx+bw,by+h,color(g[4]*shade,g[5]*shade,g[6]*shade))
+                if populated then r.ImGui_DrawList_AddRect(dl,bx+.5,by+.5,bx+bw-.5,by+h-.5,0xFFFFFFFF) end
+                if v==0 then
+                    local tw,th=r.ImGui_CalcTextSize(ctx,g[3])
+                    if tw<=bw then
+                        local lum=(g[4]*.299+g[5]*.587+g[6]*.114)*shade
+                        r.ImGui_DrawList_AddText(dl,bx+(bw-tw)/2,by+math.floor((h-th)/2+.5)+1,lum>.57 and 0x101010FF or 0xFFFFFFFF,g[3])
+                    end
+                end
+                if active_tab==g[1]+v then playback_glow(ctx,bx,by,bw,h) end
+                if mx>=bx and mx<bx+bw and my>=by and my<by+h then
+                    hovered={tab=g[1]+v,label=names[row][gi]..(g[2]==4 and " "..string.char(65+v) or ""),populated=populated}
+                end
+            end
+        end
+    end
+    r.ImGui_InvisibleButton(ctx,"##pattern_grid",width,3*h+2*gap+math.max(0,math.floor(2*scale+.5)+2*math.floor(scale+.5)-2*gap))
+    if hovered and r.ImGui_IsItemHovered(ctx) then
+        r.ImGui_SetTooltip(ctx,hovered.label..(not known and " (inventory unavailable)" or hovered.populated and " (populated)" or " (empty / inherited)").."\nClick to open pattern for editing")
+        if r.ImGui_IsItemClicked(ctx,0) then
+            local fx=locate(t)
+            if fx then
+                if known then
+                    local base=EDIT_BASE+(t.id-1)*2
+                    r.gmem_write(base,r.gmem_read(REG_BASE+t.id))
+                    r.gmem_write(base+1,hovered.tab+1)
+                end
+                open_fx(t.track,fx)
+            end
+        end
+    end
+end
+export.ToplineFooterLauncher=true
+-- Named factory programs from the Chmaha integration audit, 2026-11-27.
+-- Only channel-specific parameter selectors; no MIDI routing changes.
+local synth_patches={
+    scoring={{0,"Grand Piano"},{1,"Bright Grand Piano"},{2,"Electric Grand Piano"},{3,"Honky-Tonk Piano"},{4,"Tine Electric Piano"},{5,"FM Electric Piano"},{6,"Harpsichord"},{7,"Clavinet"},{8,"Celeste"},{9,"Glockenspiel"},{10,"Music Box"},{11,"Vibraphone"},{12,"Marimba"},{13,"Xylophone"},{14,"Tubular Bells"},{15,"Dulcimer"},{16,"Tonewheel Organ"},{17,"Percussive Organ"},{18,"Rock Organ"},{19,"Pipe Organ"},{20,"Reed Organ"},{21,"Accordion"},{22,"Harmonica"},{23,"Bandoneon"},{24,"Nylon Guitar"},{25,"Steel Guitar"},{26,"Jazz Guitar"},{27,"Clean Guitar"},{28,"Muted Guitar"},{29,"Overdrive Guitar"},{30,"Distortion Guitar"},{31,"Guitar Harmonics"},{32,"Acoustic Bass"},{33,"Finger Bass"},{34,"Pick Bass"},{35,"Fretless Bass"},{36,"Slap Bass 1"},{37,"Slap Bass 2"},{38,"Synth Bass 1"},{39,"Synth Bass 2"},{40,"Violin"},{41,"Viola"},{42,"Cello"},{43,"Double Bass"},{44,"Tremolo Strings"},{45,"Pizzicato Strings"},{46,"Orchestral Harp"},{47,"Timpani"},{48,"Fast Strings"},{49,"Slow Strings"},{50,"Synth Strings 1"},{51,"Synth Strings 2"},{52,"Concert Choir"},{53,"Voice Oohs"},{54,"Synth Voice"},{55,"Orchestra Hit"},{56,"Trumpet"},{57,"Trombone"},{58,"Tuba"},{59,"Muted Trumpet"},{60,"French Horns"},{61,"Brass Section"},{62,"Synth Brass 1"},{63,"Synth Brass 2"},{64,"Soprano Sax"},{65,"Alto Sax"},{66,"Tenor Sax"},{67,"Baritone Sax"},{68,"Oboe"},{69,"English Horn"},{70,"Bassoon"},{71,"Clarinet"},{72,"Piccolo"},{73,"Flute"},{74,"Recorder"},{75,"Pan Flute"},{76,"Bottle Blow"},{77,"Shakuhachi"},{78,"Whistle"},{79,"Ocarina"},{80,"Square Lead"},{81,"Saw Lead"},{82,"Synth Calliope"},{83,"Chiffer Lead"},{84,"Charang"},{85,"Solo Vox"},{86,"5th Saw Wave"},{87,"Bass & Lead"},{88,"Fantasia"},{89,"Warm Pad"},{90,"Polysynth"},{91,"Space Voice"},{92,"Bowed Glass"},{93,"Metal Pad"},{94,"Halo Pad"},{95,"Sweep Pad"},{96,"Ice Rain"},{97,"Soundtrack"},{98,"Crystal"},{99,"Atmosphere"},{100,"Brightness"},{101,"Goblin"},{102,"Echo Drops"},{103,"Star Theme"},{104,"Sitar"},{105,"Banjo"},{106,"Shamisen"},{107,"Koto"},{108,"Kalimba"},{109,"Bagpipes"},{110,"Fiddle"},{111,"Shenai"},{112,"Tinker Bell"},{113,"Agogo"},{114,"Steel Drums"},{115,"Wood Block"},{116,"Taiko Drum"},{117,"Melodic Tom"},{118,"Synth Drum"},{119,"Reverse Cymbal"},{120,"Fret Noise"},{121,"Breath Noise"},{122,"Seashore"},{123,"Birds"},{124,"Telephone 1"},{125,"Helicopter"},{126,"Applause"},{127,"Gun Shot"},{166,"Synth Bass 101"},{172,"Tremolo Strings Mono"},{176,"Fast Strings Mono"},{177,"Slow Strings Mono"},{180,"Concert Choir Mono"},{184,"Trumpet 2"},{185,"Trombone 2"},{188,"Solo French Horn"},{189,"Brass Section Mono"},{208,"Square Wave"},{209,"Saw Wave"},{226,"Synth Mallet"},{248,"Cut Noise"},{249,"Fl. Key Click"},{250,"Rain"},{251,"Dog"},{252,"Telephone 2"},{253,"Car-Engine"},{254,"Laughing"},{255,"Machine Gun"},{358,"Echo Pan"},{376,"String Slap"},{378,"Thunder"},{379,"Horse Gallop"},{380,"Door Creaking"},{381,"Car-Stop"},{382,"Scream"},{383,"Lasergun"},{506,"Wind"},{507,"Bird 2"},{508,"Door"},{509,"Car-Pass"},{510,"Punch"},{511,"Explosion"},{634,"Stream"},{636,"Scratch"},{637,"Car-Crash"},{638,"Heart Beat"},{762,"Bubbles"},{764,"Windchime"},{765,"Siren"},{766,"Footsteps"},{893,"Train"},{1021,"Jet Plane"},{1028,"Chorused Tine EP"},{1029,"Chorused FM EP"},{1030,"Coupled Harpsichord"},{1038,"Church Bells"},{1040,"Detuned Tnwl. Organ"},{1041,"Detuned Perc. Organ"},{1043,"Pipe Organ 2"},{1045,"Italian Accordion"},{1048,"Ukulele"},{1049,"12-String Guitar"},{1050,"Hawaiian Guitar"},{1051,"Chorused Clean Gt."},{1052,"Funk Guitar"},{1054,"Feedback Guitar"},{1055,"Guitar Feedback"},{1062,"Acid Bass"},{1063,"Beef FM Bass"},{1072,"Orchestra Pad"},{1074,"Synth Strings 3"},{1085,"Brass Section 2"},{1086,"Synth Brass 3"},{1087,"Synth Brass 4"},{1104,"Sine Wave"},{1105,"Doctor Solo"},{1131,"Taisho Koto"},{1139,"Castanets"},{1140,"Concert Bass Drum"},{1141,"Melodic Tom 2"},{1142,"808 Tom"},{1149,"Starship"},{1166,"Carillon"},{1277,"Burst Noise"},{1408,"Piano & Str.-Fade"},{1409,"Piano & Str.-Sus"},{1412,"Tine & FM EPs"},{1413,"Piano & FM EP"},{1414,"Harpsichord noVel"},{1416,"Tinkling Bells"},{1419,"Vibraphone No Trem."},{1422,"Bell Tower"},{1424,"Tonewheel Org noVel"},{1425,"Percussive Org noVel"},{1426,"Rock Organ noVel"},{1427,"Pipe Organ noVel"},{1428,"Reed Organ noVel"},{1437,"Wah Guitar (CC21)"},{1446,"Techno Bass"},{1447,"Pulse Bass"},{1457,"Velo Strings"},{1458,"Synth Strings 4"},{1459,"Synth Strings 5"},{1469,"Brass Section 3"},{1486,"Whistlin'"},{1489,"Sawtooth Stab"},{1496,"Harpsi Pad"},{1497,"Solar Wind"},{1504,"Mystery Pad"},{1506,"Synth Chime"},{1508,"Bright Saw Stack"},{1527,"Cymbal Crash"},{1529,"Filter Snap"},{1530,"Howling Winds"},{1535,"Interference"},{1536,"Bell Piano"},{1540,"Bell Tine EP"},{1542,"Coupled Harpsi noVel"},{1546,"Christmas Bells"},{1552,"Detun Tnwl Org noVel"},{1553,"Detun Perc Org noVel"},{1555,"Pipe Organ 2 noVel"},{1563,"Clean Guitar 2"},{1574,"Mean Saw Bass"},{1584,"Full Orchestra"},{1585,"Velo Strings Mono"},{1616,"Square Lead 2"},{1617,"Saw Lead 2"},{1624,"Fantasia 2"},{1625,"Solar Wind 2"},{1655,"Tambourine"},{1658,"White Noise Wave"},{1663,"Shooting Star"},{1712,"Woodwind Choir"},{1744,"Square Lead 3"},{1745,"Saw Lead 3"},{1752,"Night Vision"},{2073,"Mandolin"},{3147,"Tin Whistle"},{3275,"Tin Whistle Nm"},{3403,"Tin Whistle Or"},{15360,"Standard 1 Kit"},{15361,"Standard 2 Kit"},{15362,"Standard 3 Kit"},{15368,"Room Kit"},{15376,"Power Kit"},{15384,"Electronic Kit"},{15385,"808/909 Kit"},{15386,"Dance Kit"},{15392,"Jazz Kit"},{15400,"Brush Kit"},{15408,"Orchestral Kit"},{15416,"SFX Kit"},{15487,"CM-64/32L Kit"},{16384,"Standard 1"},{16385,"Standard 2"},{16386,"Standard 3"},{16392,"Room"},{16400,"Power"},{16408,"Electronic"},{16409,"808/909"},{16410,"Dance"},{16416,"Jazz"},{16424,"Brush"},{16432,"Orchestral"},{16440,"SFX"},{16511,"CM-64/32L"}},
+    sound={{0,"Grand Piano"},{1,"House Piano"},{2,"Electric Grand"},{3,"Honky Tonk"},{4,"Electric Piano 1"},{5,"Electric Piano 2"},{6,"Harpsichord"},{7,"Clav"},{8,"Celesta"},{9,"Glockenspiel"},{10,"Music Box"},{11,"Vibraphone"},{12,"Marimba"},{13,"Xylophone"},{14,"Tubular Bells"},{15,"Dulcimer"},{16,"Drawbar Organ"},{17,"Percussive Organ"},{18,"Rock Organ"},{19,"Church Organ"},{20,"Reed Organ"},{21,"Accordion"},{22,"Harmonica"},{23,"Tango Accordion"},{24,"Nylon Guitar"},{25,"Steel Guitar"},{26,"Jazz Guitar"},{27,"Clean Guitar"},{28,"Muted Guitar"},{29,"Overdrive Guitar"},{30,"Distortion Guitar"},{31,"Guitar Harmonics"},{32,"Acoustic Bass"},{33,"Finger Bass"},{34,"Picked Bass"},{35,"Fretless Bass"},{36,"Slap Bass 1"},{37,"Slap Bass 2"},{38,"Synth Bass 1"},{39,"Synth Bass 2"},{40,"Violin"},{41,"Viola"},{42,"Cello"},{43,"Contrabass"},{44,"Tremolo Strings"},{45,"Pizzicato Strings"},{46,"Harp"},{47,"Timpani"},{48,"String Ensemble 1"},{49,"String Ensemble 2"},{50,"Synth Strings 1"},{51,"Synth Strings 2"},{52,"Choir Aahs"},{53,"Voice Oohs"},{54,"Synth Voice"},{55,"Orchestral Hit"},{56,"Trumpet"},{57,"Trombone"},{58,"Tuba"},{59,"Muted Trumpet"},{60,"French Horn"},{61,"Brass Section"},{62,"Synth Brass 1"},{63,"Synth Brass 2"},{64,"Soprano Sax"},{65,"Alto Sax"},{66,"Tenor Sax"},{67,"Baritone Sax"},{68,"Oboe"},{69,"English Horn"},{70,"Bassoon"},{71,"Clarinet"},{72,"Piccolo"},{73,"Flute"},{74,"Recorder"},{75,"Pan Flute"},{76,"Blown Bottle"},{77,"Shakuhachi"},{78,"Whistle"},{79,"Ocarina"},{80,"Square Wave"},{81,"Saw Wave"},{82,"Calliope Lead"},{83,"Chiff Lead"},{84,"Charang"},{85,"Solo Vox"},{86,"Fifths Lead"},{87,"Bass + Lead"},{88,"New Age"},{89,"Warm Pad"},{90,"Polysynth"},{91,"Space Voice"},{92,"Bowed Glass"},{93,"Metalic Pad"},{94,"Halo"},{95,"Sweep Pad"},{96,"Ice Rain"},{97,"Soundtrack"},{98,"Crystal"},{99,"Atmosphere"},{100,"Brightness"},{101,"Goblins"},{102,"Echoes"},{103,"Sci-Fi"},{104,"Sitar"},{105,"Banjo"},{106,"Shamisen"},{107,"Koto (Guzheng)"},{108,"Kalimba"},{109,"Bagpipe"},{110,"Fiddle"},{111,"Shehnai"},{112,"Tinkle Bells"},{113,"Agogo"},{114,"Steel Drums"},{115,"Woodblock"},{116,"Taiko Drum"},{117,"Melodic Tom"},{118,"Synth Drum"},{119,"Reverse Cymbal"},{120,"Guitar Fret Noise"},{121,"Breath Noise"},{122,"Seashore"},{123,"Bird Tweet"},{124,"Telephone Ring"},{125,"Helicopter"},{126,"Applause"},{127,"Gunshot"},{16384,"Drums"}},
+    major={{0,"Acoustic Grand Piano"},{1,"Bright Acoustic Piano"},{2,"Electric Grand Piano"},{3,"Honky-tonk Piano"},{4,"Electric Piano 1"},{5,"Electric Piano 2"},{6,"Harpsichord"},{7,"Clavi"},{8,"Celesta"},{9,"Glockenspiel"},{10,"Music Box"},{11,"Vibraphone"},{12,"Marimba"},{13,"Xylophone"},{14,"Tubular Bells"},{15,"Dulcimer"},{16,"Drawbar Organ"},{17,"Percussive Organ"},{18,"Rock Organ"},{19,"Church Organ"},{20,"Reed Organ"},{21,"Accordion"},{22,"Harmonica"},{23,"Tango Accordion"},{24,"Acoustic Guitar (nylon)"},{25,"Acoustic Guitar (steel)"},{26,"Electric Guitar (jazz)"},{27,"Electric Guitar (clean)"},{28,"Electric Guitar (muted)"},{29,"Overdriven Guitar"},{30,"Distortion Guitar"},{31,"Guitar Harmonics"},{32,"Acoustic Bass"},{33,"Electric Bass (finger)"},{34,"Electric Bass (pick)"},{35,"Fretless Bass"},{36,"Slap Bass 1"},{37,"Slap Bass 2"},{38,"Synth Bass 1"},{39,"Synth Bass 2"},{40,"Violin"},{41,"Viola"},{42,"Cello"},{43,"Contrabass"},{44,"Tremolo Strings"},{45,"Pizzicato Strings"},{46,"Orchestral Harp"},{47,"Timpani"},{48,"String Ensemble 1"},{49,"String Ensemble 2"},{50,"Synth Strings 1"},{51,"Synth Strings 2"},{52,"Choir Aahs"},{53,"Voice Oohs"},{54,"Synth Voice"},{55,"Orchestra Hit"},{56,"Trumpet"},{57,"Trombone"},{58,"Tuba"},{59,"Muted Trumpet"},{60,"French Horn"},{61,"Brass Section"},{62,"Synth Brass 1"},{63,"Synth Brass 2"},{64,"Soprano Sax"},{65,"Alto Sax"},{66,"Tenor Sax"},{67,"Baritone Sax"},{68,"Oboe"},{69,"English Horn"},{70,"Bassoon"},{71,"Clarinet"},{72,"Piccolo"},{73,"Flute"},{74,"Recorder"},{75,"Pan Flute"},{76,"Blown Bottle"},{77,"Shakuhachi"},{78,"Whistle"},{79,"Ocarina"},{80,"Lead 1 (square)"},{81,"Lead 2 (sawtooth)"},{82,"Lead 3 (calliope)"},{83,"Lead 4 (chiff)"},{84,"Lead 5 (charang)"},{85,"Lead 6 (voice)"},{86,"Lead 7 (fifths)"},{87,"Lead 8 (bass + lead)"},{88,"Pad 1 (new age)"},{89,"Pad 2 (warm)"},{90,"Pad 3 (polysynth)"},{91,"Pad 4 (choir)"},{92,"Pad 5 (bowed)"},{93,"Pad 6 (metallic)"},{94,"Pad 7 (halo)"},{95,"Pad 8 (sweep)"},{96,"FX 1 (rain)"},{97,"FX 2 (soundtrack)"},{98,"FX 3 (crystal)"},{99,"FX 4 (atmosphere)"},{100,"FX 5 (brightness)"},{101,"FX 6 (goblins)"},{102,"FX 7 (echoes)"},{103,"FX 8 (sci-fi)"},{104,"Sitar"},{105,"Banjo"},{106,"Shamisen"},{107,"Koto"},{108,"Kalimba"},{109,"Bag pipe"},{110,"Fiddle"},{111,"Shanai"},{112,"Tinkle Bell"},{113,"Agogo"},{114,"Steel Drums"},{115,"Woodblock"},{116,"Taiko Drum"},{117,"Melodic Tom"},{118,"Synth Drum"},{119,"Reverse Cymbal"},{120,"Guitar Fret Noise"},{121,"Breath Noise"},{122,"Seashore"},{123,"Bird Tweet"},{124,"Telephone Ring"},{125,"Helicopter"},{126,"Applause"},{127,"Gunshot"},{128,"Drum Kit"}},
+}
+function export.SynthPatchFamily(name)
+    name=(name or ""):lower()
+    if name:find("scoring synth",1,true) then return "scoring" end
+    if name:find("sound blasted",1,true) then return "sound" end
+    if name:find("major general midi",1,true) then return "major" end
+end
+-- Build bank indexes once, lazily; no disk scanning or per-frame catalog copies.
+local synth_banks={}
+function export.SynthPatchCatalog(family)
+    if not synth_patches[family] then return end
+    if not synth_banks[family] then
+        local banks,by_number={},{}
+        for _,patch in ipairs(synth_patches[family]) do
+            local n=family=="major" and 0 or math.floor(patch[1]/128)
+            if not by_number[n] then
+                local bank={number=n,patches={}};by_number[n]=bank;banks[#banks+1]=bank
+            end
+            local list=by_number[n].patches;list[#list+1]=patch
+        end
+        synth_banks[family]=banks
+    end
+    return synth_banks[family]
+end
+local function synth_family(track,fx)
+    if not fx or fx<0 then return nil end
+    local r=reaper
+    local ok,name=r.TrackFX_GetFXName(track,fx,"")
+    if not ok then return nil end
+    name=(name or ""):lower()
+    if not name:find("chmaha",1,true) then return nil end
+    if name:find("scoring synth",1,true) then return "scoring" end
+    if name:find("sound blasted",1,true) then return "sound" end
+    if name:find("major general midi",1,true) then return "major" end
+end
+local function synth_channel_param(track,fx,family,ch)
+    local r=reaper
+    local wanted="Channel "..ch..(family=="major" and "" or " Preset (bank x 128 + program)")
+    for i=0,r.TrackFX_GetNumParams(track,fx)-1 do
+        local ok,n=r.TrackFX_GetParamName(track,fx,i,"")
+        if ok and n:lower()==wanted:lower() then return i end
+    end
+end
+export.SynthFXFamily=synth_family
+function export.ApplySynthPatch(track,fx,family,raw,ch)
+    local r=reaper
+    if r.GetPlayState()~=0 then return false,"Stop playback first" end
+    if synth_family(track,fx)~=family then return false,"Instrument mismatch" end
+    local p=synth_channel_param(track,fx,family,ch or 1)
+    if p==nil then return false,"Patch selector not found" end
+    local value,lo,hi=r.TrackFX_GetParam(track,fx,p)
+    if not lo or not hi or raw<lo or raw>hi then return false,"Patch outside parameter range" end
+    if math.abs(value-raw)<.5 then return true end
+    if not r.TrackFX_SetParam(track,fx,p,raw) then return false,"Instrument rejected patch" end
+    r.MarkProjectDirty(0)
+    return true
+end
+local function draw_synth_patch_menu(ctx,track,fx,family)
+    local r=reaper
+    if not family then return end
+    if r.ImGui_BeginPopupContextItem(ctx,"##ChmahaPatch") then
+        r.ImGui_Text(ctx,"Factory patches (MIDI channel 1)")
+        local p=synth_channel_param(track,fx,family,1)
+        if p==nil then
+            r.ImGui_TextDisabled(ctx,"Patch selector not found; use instrument GUI.")
+        elseif r.GetPlayState()~=0 then
+            r.ImGui_TextDisabled(ctx,"Stop playback to change patches.")
+        else
+            local value,lo,hi=r.TrackFX_GetParam(track,fx,p)
+            local current_bank=-1
+            local opened=false
+            for _,patch in ipairs(synth_patches[family]) do
+                local raw,label=patch[1],patch[2]
+                local bank=family=="major" and 0 or math.floor(raw/128)
+                if bank~=current_bank then
+                    if opened then r.ImGui_EndMenu(ctx) end
+                    current_bank=bank
+                    opened=r.ImGui_BeginMenu(ctx,"Bank "..bank)
+                end
+                if opened and raw>=lo and raw<=hi then
+                    if r.ImGui_MenuItem(ctx,label.."##"..raw,nil,math.abs(value-raw)<.5) then
+                        if r.TrackFX_SetParam(track,fx,p,raw) then r.MarkProjectDirty(0)
+                        else r.MB("Instrument rejected the patch.","Factory Patch",0) end
+                    end
+                end
+            end
+            if opened then r.ImGui_EndMenu(ctx) end
+        end
+        r.ImGui_EndPopup(ctx)
+    end
+end
+function export.DrawTracks(ctx,font,open_topline)
+    local r=reaper
+    local percent=TRACK_SCALE_DEFAULT
+    local main_x,main_y=r.ImGui_GetWindowPos(ctx)
+    local main_w,main_h=r.ImGui_GetWindowSize(ctx)
+    local scale=percent/100
+    local normal_font=track_fonts[percent]
+    local small_font=track_small_fonts[percent] or font
+    local function px(n) return math.max(1,math.floor(n*scale+.5)) end
+    export.PublishTrackIdentity(false)
+    -- Match the Render Feedback tab's heading and 592 x 598 content area.
+    local panel_width,panel_height=592,598
+    local footer_height,footer_gap=22,5
+    -- The original Render box is the TOTAL vertical budget, including footer.
+    local list_height=panel_height-footer_height-footer_gap-4
+    r.ImGui_Dummy(ctx,0,0)
+    r.ImGui_TextColored(ctx,0xE6E6E6FF,"Tracks:")
+    r.ImGui_SameLine(ctx)
+    local conflict_count=0
+    for id,n in pairs(duplicate) do if n>1 or id<1 or id>512 then conflict_count=conflict_count+1 end end
+    if conflict_count>0 then
+        r.ImGui_TextColored(ctx,0xFF7777FF,("%d ID conflict(s)"):format(conflict_count))
+    else
+        local visible_count=0
+        for _,t in ipairs(tracks) do if t.kind~="Other" or show_other_mixer_tracks then visible_count=visible_count+1 end end
+        r.ImGui_TextColored(ctx,0xA0E0A0FF,("%d tracks / instances | IDs OK"):format(visible_count))
+    end
+    r.ImGui_SameLine(ctx)
+    r.ImGui_PushStyleVar(ctx,r.ImGui_StyleVar_FramePadding(),2,0)
+    if r.ImGui_SmallButton(ctx,"Refresh") then export.PublishTrackIdentity(true) end
+    r.ImGui_PopStyleVar(ctx)
+    r.ImGui_SameLine(ctx)
+    local changed,show=r.ImGui_Checkbox(ctx,"Other mixer tracks",show_other_mixer_tracks)
+    if changed then
+        show_other_mixer_tracks=show
+        r.SetExtState("Numbers2Notes","TracksShowOtherMixerTracks",show and "1" or "0",true)
+    end
+    local box_x=r.ImGui_GetCursorPosX(ctx)
+    local box_screen_x=r.ImGui_GetCursorScreenPos(ctx)
+    local footer_width=math.min(panel_width,r.ImGui_GetContentRegionAvail(ctx))
+    if normal_font then r.ImGui_PushFont(ctx,normal_font) end
+    -- Four pixels at 170%: old two-pixel vertical gap plus two.
+    -- All intra-track gaps, including between variants, are identical.
+    local track_gap=math.max(1,math.floor(4*percent/170+.5))
+    r.ImGui_PushStyleVar(ctx,r.ImGui_StyleVar_ItemSpacing(),track_gap,track_gap)
+    r.ImGui_PushStyleVar(ctx,r.ImGui_StyleVar_FramePadding(),px(2),0)
+    -- The monospace font's visible glyphs sit above its line-box center.
+    r.ImGui_PushStyleVar(ctx,r.ImGui_StyleVar_ButtonTextAlign(),.5,.85)
+    r.ImGui_PushStyleVar(ctx,r.ImGui_StyleVar_WindowPadding(),4,4)
+    r.ImGui_PushStyleColor(ctx,r.ImGui_Col_ChildBg(),0x000000FF)
+    local row_height=math.floor(px(14)*.75+.5)
+    local actual_widths={}
+    local max_header_width=0
+    local border_flag=r.ImGui_ChildFlags_Borders and r.ImGui_ChildFlags_Borders()
+        or r.ImGui_ChildFlags_Border and r.ImGui_ChildFlags_Border() or true
+    local visible=r.ImGui_BeginChild(ctx,"##N2NTrackScroll",panel_width,list_height,border_flag,r.ImGui_WindowFlags_AlwaysVerticalScrollbar())
+    if visible then
+        -- Measure once at the child's starting cursor, not after the previous
+        -- track's buttons or separator. All tracks share one fixed geometry.
+        local row_x=r.ImGui_GetCursorPosX(ctx)
+        local available=r.ImGui_GetContentRegionAvail(ctx)
+        max_header_width=math.floor(available-4*track_gap)
+        local total=0
+        for i,v in ipairs(header_widths) do actual_widths[i]=px(v); total=total+actual_widths[i] end
+        -- Fit a narrower host viewport without letting the header overflow.
+        if total>max_header_width then
+            local overflow=total-max_header_width
+            for i=1,5 do
+                local reduction=math.min(overflow,math.max(0,actual_widths[i]-px(10)))
+                actual_widths[i]=actual_widths[i]-reduction
+                overflow=overflow-reduction
+            end
+        end
+        local namew,arpw,instw,idw,fxw=table.unpack(actual_widths)
+        local width=namew+arpw+instw+idw+fxw+4*track_gap
+        -- Avoid shrinking the pattern buttons to an unusable width when
+        -- experimenting with exceptionally narrow header fields.
+        local pattern_width=math.min(available,math.max(width,px(200)))
+        local regions
+        for _,t in ipairs(tracks) do
+            local top=t.kind=="Topline"
+            local other=t.kind=="Other"
+            local sustained=t.kind=="Sustained" or other
+            local plain=top or sustained
+            local fx=not plain and locate(t)
+            if (not other or show_other_mixer_tracks) and ((plain and valid_topline(t)) or fx) then
+                if not plain then t.fx=fx end
+                r.ImGui_SetCursorPosX(ctx,row_x)
+                r.ImGui_PushID(ctx,t.guid)
+                local label=("%d. %s"):format(t.number,t.name)
+                if r.ImGui_CalcTextSize(ctx,label)>namew-px(4) then
+                    while #label>0 and r.ImGui_CalcTextSize(ctx,label.."…")>namew-px(4) do
+                        local pos=utf8.offset(label,-1)
+                        label=label:sub(1,(pos or #label)-1)
+                    end
+                    label=label.."…"
+                end
+                local lum=t.r*.299+t.g*.587+t.b*.114
+                -- Entire header uses the track's color, including hover/press.
+                r.ImGui_PushStyleColor(ctx,r.ImGui_Col_Button(),color(t.r,t.g,t.b))
+                r.ImGui_PushStyleColor(ctx,r.ImGui_Col_ButtonHovered(),color(math.min(1,t.r+.12),math.min(1,t.g+.12),math.min(1,t.b+.12)))
+                r.ImGui_PushStyleColor(ctx,r.ImGui_Col_ButtonActive(),color(t.r*.85,t.g*.85,t.b*.85))
+                r.ImGui_PushStyleColor(ctx,r.ImGui_Col_Text(),lum>.55 and 0x101010FF or 0xFFFFFFFF)
+                r.ImGui_PushStyleVar(ctx,r.ImGui_StyleVar_ButtonTextAlign(),0,.85)
+                if r.ImGui_Button(ctx,label,namew,row_height) then
+                    r.SetOnlyTrackSelected(t.track)
+                    r.TrackList_AdjustWindows(false)
+                end
+                r.ImGui_PopStyleVar(ctx)
+                if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx,t.name) end
+                r.ImGui_SameLine(ctx)
+                if sustained then
+                    r.ImGui_Dummy(ctx,arpw,row_height)
+                elseif r.ImGui_Button(ctx,t.kind,arpw,row_height) then
+                    if top then launch_topline(t) else open_fx(t.track,fx) end
+                end
+                r.ImGui_SameLine(ctx)
+                if not plain then
+                local bad=(duplicate[t.id] or 0)>1 or t.id<1 or t.id>512
+                if bad then
+                    r.ImGui_PushStyleVar(ctx,r.ImGui_StyleVar_FrameBorderSize(),2)
+                    r.ImGui_PushStyleColor(ctx,r.ImGui_Col_Border(),0xFF3333FF)
+                end
+                if r.ImGui_Button(ctx,"ID "..t.id,idw,row_height) then id_popup=t; id_popup_open=true; id_suggestion=find_free_id() end
+                if bad then
+                    r.ImGui_PopStyleColor(ctx)
+                    r.ImGui_PopStyleVar(ctx)
+                    if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx,"Instance ID conflict") end
+                end
+                else
+                    local dl=r.ImGui_GetWindowDrawList(ctx)
+                    local x,y=r.ImGui_GetCursorScreenPos(ctx)
+                    r.ImGui_DrawList_AddRectFilled(dl,x,y,x+idw,y+row_height,0x000000FF)
+                    r.ImGui_Dummy(ctx,idw,row_height)
+                end
+                r.ImGui_SameLine(ctx)
+                local inst=r.TrackFX_GetInstrument(t.track)
+                if inst<0 or inst==fx then r.ImGui_BeginDisabled(ctx) end
+                if r.ImGui_Button(ctx,"Instrument",instw,row_height) then open_fx(t.track,inst) end
+                if inst>=0 and inst~=fx and not (t.kind=="DRUM") then
+                    local family=synth_family(t.track,inst)
+                    if family then
+                        if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx,"Left click: instrument. Right click: factory patches (channel 1).") end
+                        draw_synth_patch_menu(ctx,t.track,inst,family)
+                    end
+                end
+                if inst<0 or inst==fx then r.ImGui_EndDisabled(ctx) end
+                r.ImGui_SameLine(ctx)
+                -- Hover alone opens the interactive flyout. There is no click-open menu.
+                r.ImGui_Button(ctx,"FX",fxw,row_height)
+                if r.ImGui_IsItemHovered(ctx) then
+                    local left,button_top=r.ImGui_GetItemRectMin(ctx)
+                    local _,button_bottom=r.ImGui_GetItemRectMax(ctx)
+                    hover_pos={left,button_top,button_bottom}
+                    fx_hover=t
+                    hover_until=r.time_precise()+.5
+                end
+                r.ImGui_PopStyleColor(ctx,4)
+                if not sustained then
+                    r.ImGui_SetCursorPosX(ctx,row_x)
+                    if small_font then r.ImGui_PushFont(ctx,small_font) end
+                    if top then
+                        regions=regions or topline_regions()
+                        topline_grid(ctx,t,regions,pattern_width,scale,track_gap)
+                    else pattern_grid(ctx,t,pattern_width,scale,track_gap) end
+                    if small_font then r.ImGui_PopFont(ctx) end
+                    r.ImGui_SetCursorPosX(ctx,row_x)
+                    r.ImGui_Separator(ctx)
+                end
+                r.ImGui_PopID(ctx)
+            end
+        end
+        r.ImGui_EndChild(ctx)
+    end
+    r.ImGui_PopStyleColor(ctx)
+    r.ImGui_PopStyleVar(ctx,4)
+    if normal_font then r.ImGui_PopFont(ctx) end
+    -- Two launchers, aligned with the left and right edges of the panel.
+    local launcher_width=196
+    local topline_width=math.max(220,r.ImGui_CalcTextSize(ctx,"Open N2N Topline Editor")+12)
+    r.ImGui_PushStyleVar(ctx,r.ImGui_StyleVar_ItemSpacing(),3,1)
+    r.ImGui_PushStyleVar(ctx,r.ImGui_StyleVar_FramePadding(),2,2)
+    r.ImGui_SetCursorPosY(ctx,r.ImGui_GetCursorPosY(ctx)+footer_gap)
+    r.ImGui_SetCursorPosX(ctx,box_x)
+    if r.ImGui_Button(ctx,"N2N Advanced Cueing",launcher_width,footer_height) then launch_cue() end
+    if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx,"Open N2N Cue for manual cue placement and live cueing") end
+    -- SameLine's absolute offset is relative to the current group in ImGui.
+    -- Position in screen coordinates instead to avoid double-counting the right panel.
+    r.ImGui_SameLine(ctx)
+    local next_x,next_y=r.ImGui_GetCursorScreenPos(ctx)
+    local right_x=box_screen_x+footer_width-topline_width
+    if right_x>next_x then r.ImGui_SetCursorScreenPos(ctx,right_x,next_y) end
+    if r.ImGui_Button(ctx,"Open N2N Topline Editor",topline_width,footer_height) then
+        if open_topline then open_topline() else export.OpenEditor("n2ntopline","N2N Topline") end
+    end
+    r.ImGui_PopStyleVar(ctx,2)
+    if id_popup then
+        if id_popup_open then r.ImGui_OpenPopup(ctx,"N2N Instance ID"); id_popup_open=false end
+        if r.ImGui_BeginPopupModal(ctx,"N2N Instance ID",nil,r.ImGui_WindowFlags_AlwaysAutoResize()) then
+            local t=id_popup
+            local fx=locate(t)
+            r.ImGui_Text(ctx,t.name.." | "..t.kind.." | ID "..t.id)
+            for _,other in ipairs(tracks) do
+                if other.id==t.id and other.guid~=t.guid then r.ImGui_TextColored(ctx,0xFF7777FF,"Conflict: "..other.name.." ("..other.kind..")") end
+            end
+            r.ImGui_TextWrapped(ctx,"Assign a free ID while transport is stopped. Existing patterns are preserved.")
+            local free=id_suggestion
+            local disabled=not fx or not free or r.GetPlayState()~=0
+            if disabled then r.ImGui_BeginDisabled(ctx) end
+            if r.ImGui_Button(ctx,free and ("Assign ID "..free) or "No free registered ID") then
+                local now_free=find_free_id()
+                if now_free==free then
+                    r.Undo_BeginBlock()
+                    local ok=r.TrackFX_SetParam(t.track,fx,4,free)
+                    r.Undo_EndBlock("N2N: Reassign arranger instance ID",-1)
+                    export.PublishTrackIdentity(true)
+                    if ok then id_popup=nil; r.ImGui_CloseCurrentPopup(ctx)
+                    else r.MB("The instance rejected the ID change.","N2N Tracks",0) end
+                else id_suggestion=now_free end
+            end
+            if disabled then r.ImGui_EndDisabled(ctx) end
+            r.ImGui_SameLine(ctx)
+            if r.ImGui_Button(ctx,"Close") then id_popup=nil; r.ImGui_CloseCurrentPopup(ctx) end
+            r.ImGui_EndPopup(ctx)
+        else id_popup=nil end
+    end
+    -- Use an input-capable floating window, rather than a menu or a
+    -- standard tooltip (which cannot receive clicks reliably).
+    if id_popup then fx_hover=nil end
+    if fx_hover and r.time_precise()<=hover_until and
+        (((fx_hover.kind=="Topline" or fx_hover.kind=="Sustained" or fx_hover.kind=="Other") and valid_topline(fx_hover)) or locate(fx_hover)) then
+        local t=fx_hover
+        local n=r.TrackFX_GetCount(t.track)
+        local width=math.max(200,r.ImGui_CalcTextSize(ctx,t.name.." FX")+28,
+            r.ImGui_CalcTextSize(ctx,"Click: Open   Shift+Click: Bypass")+28)
+        for fx=0,n-1 do
+            local _,name=r.TrackFX_GetFXName(t.track,fx,"")
+            -- Reserve space for state prefixes so bypassing does not move the flyout.
+            width=math.max(width,r.ImGui_CalcTextSize(ctx,"[Bypassed] "..(name or ""))+36)
+        end
+        local line=r.ImGui_GetTextLineHeightWithSpacing(ctx)
+        local height=math.max(68,(n+2)*line+30)
+        local inset=4
+        local left=main_x+inset
+        local upper=main_y+inset
+        local lower=main_y+main_h-inset
+        width=math.min(width,math.max(80,hover_pos[1]-left-2))
+        height=math.min(height,math.max(60,lower-upper))
+        local x=math.max(left,hover_pos[1]-width-2)
+        local y=hover_pos[2]
+        if y+height>lower then y=hover_pos[3]-height end
+        y=math.max(upper,math.min(y,lower-height))
+        r.ImGui_SetNextWindowPos(ctx,x,y)
+        r.ImGui_SetNextWindowSize(ctx,width,height)
+        local flags=r.ImGui_WindowFlags_NoTitleBar()|r.ImGui_WindowFlags_NoSavedSettings()|r.ImGui_WindowFlags_NoFocusOnAppearing()|r.ImGui_WindowFlags_NoMove()|r.ImGui_WindowFlags_NoResize()|r.ImGui_WindowFlags_HorizontalScrollbar()
+        local vis=r.ImGui_Begin(ctx,"##N2NHoverFX",nil,flags)
+        if vis then
+            -- Keep the flyout alive as the mouse travels from the FX
+            -- button into the window or interacts with its rows.
+            if r.ImGui_IsWindowHovered(ctx) then hover_until=r.time_precise()+.5 end
+            r.ImGui_Text(ctx,t.name.." FX")
+            r.ImGui_Separator(ctx)
+            for fx=0,n-1 do
+                local _,name=r.TrackFX_GetFXName(t.track,fx,"")
+                local enabled=r.TrackFX_GetEnabled(t.track,fx)
+                local offline=r.TrackFX_GetOffline(t.track,fx)
+                r.ImGui_PushID(ctx,fx)
+                r.ImGui_PushStyleColor(ctx,r.ImGui_Col_Text(),offline and 0xFF6666FF or enabled and 0xFFFFFFFF or 0x888888FF)
+                if r.ImGui_Selectable(ctx,(offline and "[Offline] " or enabled and "" or "[Bypassed] ")..name,false) then
+                    if (r.ImGui_GetKeyMods(ctx)&r.ImGui_Mod_Shift())~=0 then
+                        if not offline then
+                            r.Undo_BeginBlock()
+                            r.TrackFX_SetEnabled(t.track,fx,not enabled)
+                            r.Undo_EndBlock("N2N: Toggle FX bypass",-1)
+                        end
+                    else open_fx(t.track,fx) end
+                    hover_until=r.time_precise()+.5
+                end
+                r.ImGui_PopStyleColor(ctx)
+                r.ImGui_PopID(ctx)
+            end
+            r.ImGui_Separator(ctx)
+            r.ImGui_TextDisabled(ctx,"Click: Open   Shift+Click: Bypass")
+            r.ImGui_End(ctx)
+        end
+    else fx_hover=nil end
+end
+
+
+-- =========================================================
+-- Manual drum pattern-set transfer.
+-- No REAPER FX presets, state-chunk replacement, or executable serialization.
+-- =========================================================
+local drum_bank={base=6600000,data=6604096,maxvalues=65544,poll=0,serial=0}
+local DB=drum_bank
+DB.setsig="N2N_DRUM_SET 1\n"
+function DB.slot(id) return DB.base+32+(id-1)*4 end
+function DB.status(id,value) reaper.gmem_write(DB.base+2080+id,value) end
+function DB.safe_id(value)
+    local v=tostring(value or ""):gsub("[^%w%-]","")
+    if v=="" then error("Missing project, track or FX identity",0) end
+    return v
+end
+function DB.kit(t)
+    local fx=locate(t)
+    if fx==nil then error("Drum Arranger no longer exists",0) end
+    local _,name=reaper.TrackFX_GetFormattedParamValue(t.track,fx,9,"")
+    return name or ""
+end
+-- Resolve the saved kit against the actual host file-slider choices. Never
+-- guess from directory ordering, which may differ across installations.
+function DB.find_kit(t,name)
+    local r=reaper
+    local fx=locate(t)
+    if fx==nil or not r.TrackFX_FormatParamValue or name=="" then return nil end
+    local _,lo,hi=r.TrackFX_GetParam(t.track,fx,9)
+    if not lo or not hi or lo<0 or hi<lo or hi-lo>10000 then return nil end
+    local found,canonical,ambiguous
+    for v=math.ceil(lo),math.floor(hi) do
+        local ok,label=r.TrackFX_FormatParamValue(t.track,fx,9,v,"")
+        if ok and label==name then
+            if found~=nil then return nil end
+            found=v
+        elseif ok and export.CanonicalDrumMapName and
+            export.CanonicalDrumMapName(label):lower()==export.CanonicalDrumMapName(name):lower() then
+            if canonical~=nil then ambiguous=true end
+            canonical=v
+        end
+    end
+    if found~=nil then return found end
+    return not ambiguous and canonical or nil
+end
+function DB.read(path,limit)
+    local f,err=io.open(path,"rb")
+    if not f then error(err or ("Cannot open "..path),0) end
+    local data=f:read(limit+1);f:close()
+    if not data or #data>limit then error("Invalid or oversized drum set file: "..path,0) end
+    return data
+end
+function DB.write_new(path,data)
+    local tmp=path..".tmp"
+    local f,err=io.open(tmp,"wb")
+    if not f then error(err or "Cannot write pattern set",0) end
+    local ok,why=f:write(data);local closed,cerr=f:close()
+    if not ok or not closed then os.remove(tmp);error(why or cerr or "Incomplete pattern set",0) end
+    local renamed,msg=os.rename(tmp,path)
+    if not renamed then os.remove(tmp);error(msg or "Cannot finalize pattern set",0) end
+end
+function DB.write_manual(path,data)
+    local f=io.open(path,"rb")
+    if not f then DB.write_new(path,data);return end
+    f:close()
+    -- Preserve the previous file even on Windows, where rename does not
+    -- replace an existing destination. User already confirmed overwrite.
+    local old=path..".old_"..DB.safe_id(reaper.genGuid())
+    local moved,err=os.rename(path,old)
+    if not moved then error(err or "Cannot protect previous pattern set",0) end
+    local ok,why=pcall(DB.write_new,path,data)
+    if not ok then os.rename(old,path);error(why,0) end
+    os.remove(old)
+end
+function DB.values(data,record)
+    if type(data)~="string" or #data%8~=0 or #data>DB.maxvalues*8 then error("Invalid drum record size",0) end
+    local a={}
+    for i=1,#data,8 do
+        local v=string.unpack("<d",data,i)
+        if not valid_number(v,-1000000,1000000) then error("Invalid number in drum record",0) end
+        a[#a+1]=v
+    end
+    local function integer(v,lo,hi) return valid_number(v,lo,hi) and v%1==0 end
+    if record==-1 then
+        if #a<1417 or #a>35000 then error("Invalid drum settings record",0) end
+        local ranges={{1,127},{0,25},{0,4},{1,4},{0,100},{1,128},{0,128},{0,1},{10,30}}
+        for i,v in ipairs(ranges) do if not valid_number(a[i],v[1],v[2]) then error("Invalid drum global setting",0) end end
+        for row=1,128 do
+            if not integer(a[9+256+row],-1,127) or not integer(a[9+384+row],1,16) then error("Invalid drum row map",0) end
+        end
+        local pos=1290
+        for row=1,128 do
+            local n=a[pos]
+            if not integer(n,0,255) or pos+n>#a then error("Invalid drum row name",0) end
+            for j=1,n do if not integer(a[pos+j],0,255) then error("Invalid drum row name byte",0) end end
+            pos=pos+n+1
+        end
+        if pos~=#a+1 then error("Invalid trailing row settings",0) end
+    else
+        if #a<7 or not integer(a[7],0,16384) or #a~=7+a[7]*4 then error("Invalid drum section record",0) end
+        if not integer(a[1],0,4) or not integer(a[2],-1,4) or not valid_number(a[3],-1,25)
+            or not valid_number(a[4],-1,100) or not integer(a[5],0,1) or not integer(a[6],0,3) then error("Invalid section settings",0) end
+        local last=-1
+        for i=8,#a,4 do
+            if not integer(a[i],0,16383) or a[i]<=last or not valid_number(a[i+1],0,127)
+                or not valid_number(a[i+2],0,127) or not valid_number(a[i+3],0,1000000) then error("Invalid drum step",0) end
+            last=a[i]
+        end
+    end
+    return a
+end
+function DB.pack_set(snapshot)
+    local out={DB.setsig,string.pack("<s4",snapshot.kit)}
+    for i=1,81 do out[#out+1]=string.pack("<s4",snapshot.records[i]) end
+    return table.concat(out)
+end
+function DB.unpack_set(data)
+    if data:sub(1,#DB.setsig)~=DB.setsig then error("Not an N2N drum pattern set",0) end
+    local kit,pos=string.unpack("<s4",data,#DB.setsig+1)
+    if #kit>4096 then error("Invalid kit name",0) end
+    local snapshot={kit=kit,records={}}
+    for i=1,81 do
+        local blob;blob,pos=string.unpack("<s4",data,pos)
+        DB.values(blob,i-2)
+        snapshot.records[i]=blob
+    end
+    if pos~=#data+1 then error("Unexpected data in drum pattern set",0) end
+    return snapshot
+end
+-- For a different kit, preserve the destination's row map and kit-specific
+-- settings. Match used source rows by MIDI note/channel, not row order.
+-- Unmatched rows may use truly unassigned destination map slots.
+function DB.remap_set(target,current)
+    local src=DB.values(target.records[1],-1)
+    local dst=DB.values(current.records[1],-1)
+    local function names(a)
+        local out,pos={},1290
+        for row=1,128 do
+            local n=a[pos]
+            local bytes={}
+            for i=0,n do bytes[#bytes+1]=a[pos+i] end
+            out[row]=bytes
+            pos=pos+n+1
+        end
+        return out
+    end
+    local sn,dn=names(src),names(dst)
+    local function slot(group,row) return 9+group*128+row end
+    local function pack(a)
+        local out={}
+        for i,v in ipairs(a) do out[i]=string.pack("<d",v) end
+        return table.concat(out)
+    end
+    local sections,used={},{}
+    for i=2,81 do
+        local a=DB.values(target.records[i],i-2)
+        sections[i]=a
+        for p=8,#a,4 do used[math.floor(a[p]/128)+1]=true end
+    end
+    local mapping,taken={},{}
+    -- Reserve all existing matches before allocating any new rows.
+    for row=1,128 do
+        if used[row] and src[slot(2,row)]>=0 then
+            for d=1,128 do
+                if not taken[d] and dst[slot(2,d)]==src[slot(2,row)] and dst[slot(3,d)]==src[slot(3,row)] then
+                    mapping[row]=d;taken[d]=true;break
+                end
+            end
+        end
+    end
+    for row=1,128 do
+        if used[row] and not mapping[row] then
+            local free
+            for d=1,128 do
+                if not taken[d] and dst[slot(2,d)]==-1 and dn[d][1]==0 then free=d;break end
+            end
+            if not free then
+                error("Not enough unused drum rows to preserve every note/channel in this pattern set. The current arrangement and kit were not changed.",0)
+            end
+            mapping[row]=free;taken[free]=true
+            for group=0,9 do dst[slot(group,free)]=src[slot(group,row)] end
+            dn[free]=sn[row]
+            if dn[free][1]==0 and src[slot(2,row)]>=0 then
+                local name="Drum "..math.floor(src[slot(2,row)])
+                dn[free]={#name}
+                for p=1,#name do dn[free][#dn[free]+1]=name:byte(p) end
+            end
+        end
+    end
+    -- Preserve destination display and existing row settings, but restore
+    -- the pattern set's inherited musical defaults.
+    for i=1,5 do dst[i]=src[i] end
+    dst[8]=src[8]
+    local meta={}
+    for i=1,1289 do meta[i]=dst[i] end
+    for row=1,128 do for _,v in ipairs(dn[row]) do meta[#meta+1]=v end end
+    local out={kit=current.kit,records={pack(meta)}}
+    DB.values(out.records[1],-1)
+    for i=2,81 do
+        local a=sections[i]
+        local steps={}
+        for p=8,#a,4 do
+            local row=math.floor(a[p]/128)+1
+            steps[#steps+1]={(mapping[row]-1)*128+a[p]%128,a[p+1],a[p+2],a[p+3]}
+        end
+        table.sort(steps,function(x,y) return x[1]<y[1] end)
+        local vals={}
+        for p=1,7 do vals[p]=a[p] end
+        for _,step in ipairs(steps) do for _,v in ipairs(step) do vals[#vals+1]=v end end
+        out.records[i]=pack(vals)
+        DB.values(out.records[i],i-2)
+    end
+    return out
+end
+function DB.send(session,op,record,blob)
+    local r=reaper
+    if r.gmem_read(DB.base)~=0 then error("Drum-set transfer mailbox is occupied",0) end
+    local values=blob and DB.values(blob,record) or nil
+    if values then for i,v in ipairs(values) do r.gmem_write(DB.data+i-1,v) end end
+    r.gmem_write(DB.base+1,session.id);r.gmem_write(DB.base+2,session.key)
+    r.gmem_write(DB.base+3,record or -1);r.gmem_write(DB.base+4,values and #values or 0)
+    r.gmem_write(DB.base+5,0);r.gmem_write(DB.base+6,session.token)
+    r.gmem_write(DB.base+7,op==6 and session.switch_kit~=nil and session.switch_kit+1 or 0)
+    session.pending=op;session.deadline=r.time_precise()+4
+    r.gmem_write(DB.base,op)
+end
+function DB.live(session)
+    local r=reaper
+    if r.EnumProjects(-1,"")~=session.project or r.gmem_read(REG_BASE+session.id)~=session.key then return false end
+    local fx=locate(session.t)
+    if fx==nil or math.floor(r.TrackFX_GetParam(session.t.track,fx,4)+.5)~=session.id then return false end
+    local addr=DB.slot(session.id)
+    return r.gmem_read(addr)==session.key and math.abs(r.time_precise()-r.gmem_read(addr+1))<4
+end
+function DB.abort(message)
+    local r=reaper
+    local s=DB.active
+    if not s then return end
+    if r.gmem_read(DB.base+6)==s.token then r.gmem_write(DB.base,0) end
+    DB.status(s.id,0)
+    DB.active=nil
+    r.MB(tostring(message),"Drum Pattern Set",0)
+end
+function DB.finish(session)
+    DB.status(session.id,0)
+    DB.active=nil
+end
+function DB.manual_choice(session,cmd)
+    local r=reaper
+    local dir=r.GetResourcePath().."/Data/AHS_Music_Tech/DrumArranger/Pattern Sets"
+    r.RecursiveCreateDirectory(dir,0)
+    if cmd==1 then
+        local accepted,name=r.GetUserInputs("Save Drum Pattern Set",1,"Set name:","My Arrangement")
+        if not accepted then return false end
+        name=name:match("^%s*(.-)%s*$")
+        if name=="" or name=="." or name==".." or name:find("[/\\:*?\"<>|%c]") then error("Invalid pattern set name",0) end
+        if name:sub(-10):lower()~=".n2drumset" then name=name..".n2drumset" end
+        session.savepath=dir.."/"..name
+        local f=io.open(session.savepath,"rb")
+        if f then f:close();if r.MB("Replace the existing pattern set?","Save Pattern Set",4)~=6 then return false end end
+    else
+        if r.GetPlayStateEx(session.project)~=0 then error("Stop playback before loading or restoring a drum pattern set.",0) end
+            local accepted,path=browse_pattern_file(dir,"Load Drum Pattern Set",".n2drumset")
+            if not accepted then return false end
+            session.target=DB.unpack_set(DB.read(path,45000000))
+        if session.target.kit~=session.kit then
+            local answer=r.MB("Saved kit: "..session.target.kit.."\nCurrent kit: "..session.kit.."\n\nYES: Switch to the saved kit and load all patterns.\nNO: Keep the current kit and load all patterns.\nCANCEL: Do not load.\n\nSave your project first if you want to keep the current arrangement.","Different Drum Kit",3)
+            if answer==2 then return false end
+            if answer==6 then
+                local supported=r.gmem_read(DB.base+3120+session.id)==session.key
+                local index=supported and DB.find_kit(session.t,session.target.kit) or nil
+                if index~=nil then session.switch_kit=index
+                else
+                    local why=supported and "The saved kit could not be uniquely located on this system." or "Update Drum Arranger to enable automatic kit switching."
+                    if r.MB(why.."\n\nLoad with the current kit instead?\nChoose No to cancel and select the saved kit manually.","Saved Kit Unavailable",4)~=6 then return false end
+                end
+            elseif answer~=7 then return false end
+        elseif r.MB("Replace all section patterns and row settings? Save your project first if you want to keep the current arrangement.","Load Drum Pattern Set",4)~=6 then return false end
+    end
+    return true
+end
+function DB.begin(project,t,cmd,key)
+    local r=reaper
+    DB.serial=(DB.serial%1000000000)+1
+    local token=math.floor(r.time_precise()*1000)%1000000000+DB.serial
+    local session={project=project,t=t,id=t.id,key=key,token=token,manual=cmd>0,
+        duekey=tostring(project)..":"..t.guid,phase="capture",record=-1,records={}}
+    DB.active=session
+    session.kit=DB.kit(t)
+    if not DB.manual_choice(session,cmd) then DB.active=nil;return end
+    session.prior_status=r.gmem_read(DB.base+2080+t.id)
+    DB.status(t.id,2)
+    DB.send(session,1,-1)
+end
+function DB.advance(session)
+    local r=reaper
+    if not DB.live(session) then error("Drum Arranger became unavailable during transfer.",0) end
+    local op=r.gmem_read(DB.base)
+    if r.gmem_read(DB.base+6)~=session.token then error("Drum-set transfer ownership changed.",0) end
+    if op==-1 then error("Drum Arranger rejected the pattern-set operation; no staged load was committed.",0) end
+    local expected=session.pending==1 and 2 or session.pending==6 and 7 or 5
+    if op~=expected then
+        if r.time_precise()>session.deadline then error("Drum-set transfer timed out. Enable FX processing while stopped and retry.",0) end
+        return
+    end
+    if session.phase=="capture" then
+        local n=r.gmem_read(DB.base+4)
+        local epoch=r.gmem_read(DB.base+5)
+        if not valid_number(n,1,DB.maxvalues) or n%1~=0 then error("Invalid drum transfer size",0) end
+        if session.epoch~=nil and session.epoch~=epoch then error("Drum state changed during transfer; retry manually.",0) end
+        session.epoch=epoch
+        local parts={}
+        for i=0,n-1 do parts[i+1]=string.pack("<d",r.gmem_read(DB.data+i)) end
+        local blob=table.concat(parts)
+        DB.values(blob,session.record)
+        session.records[session.record+2]=blob
+        r.gmem_write(DB.base,0)
+        if session.record<79 then
+            session.record=session.record+1;DB.send(session,1,session.record);return
+        end
+        if DB.kit(session.t)~=session.kit then error("Drum map changed during transfer; retry manually.",0) end
+        -- A manual Save All is independent of automatic recovery storage.
+        if session.savepath then DB.write_manual(session.savepath,DB.pack_set(session)) end
+        if not session.target then DB.finish(session);return end
+        if session.target.kit~=session.kit and session.switch_kit==nil then
+            session.target=DB.remap_set(session.target,session)
+        end
+        -- Begin staged load after validated capture for kit remapping.
+        if r.GetPlayStateEx(session.project)~=0 then error("Transport started; pattern set was not loaded.",0) end
+        session.phase="stage";session.record=-1
+        DB.send(session,3,-1);return
+    end
+    r.gmem_write(DB.base,0)
+    if session.pending==6 then
+        r.MarkProjectDirty(session.project)
+        DB.finish(session);return
+    end
+    if session.pending==3 then
+        if r.gmem_read(DB.base+5)~=session.epoch then error("Drum state changed before load; no patterns were changed.",0) end
+        session.record=-1
+    else session.record=session.record+1 end
+    if r.GetPlayStateEx(session.project)~=0 or DB.kit(session.t)~=session.kit then error("Transport or kit changed during load; no staged load was committed.",0) end
+    if session.record<=79 then DB.send(session,4,session.record,session.target.records[session.record+2])
+    else
+        if session.switch_kit~=nil and DB.find_kit(session.t,session.target.kit)~=session.switch_kit then
+            error("The saved kit is no longer available. No staged load was committed.",0)
+        end
+        DB.send(session,6,-1)
+    end
+end
+function DB.tick()
+    local r=reaper
+    r.gmem_attach("N2N_Ecosystem_RSKennedy")
+    local now=r.time_precise()
+    r.gmem_write(DB.base+8,now)
+    local project=r.EnumProjects(-1,"")
+    if DB.project~=project then
+        if DB.active then DB.abort("Project changed; transfer cancelled.") end
+        DB.project=project;DB.poll=0;r.gmem_write(DB.base,0)
+    end
+    if DB.active then DB.advance(DB.active);return end
+    if now<DB.poll then return end
+    DB.poll=now+.25
+    local inventory,counts=scan(project)
+    for _,t in ipairs(inventory) do
+        if t.kind=="DRUM" and t.id>=1 and t.id<=512 and counts[t.id]==1 then
+            local addr=DB.slot(t.id)
+            local key=r.gmem_read(REG_BASE+t.id)
+            if key>0 and key==r.gmem_read(addr) and math.abs(now-r.gmem_read(addr+1))<3 then
+                local cmd=r.gmem_read(addr+2)
+                if cmd>=1 and cmd<=2 then
+                    r.gmem_write(addr+2,0)
+                    if math.abs(now-r.gmem_read(addr+3))<30 then DB.begin(project,t,cmd,key);return end
+                end
+            end
+        end
+    end
+end
+-- Arp full sets are independent of drum sets and retain the target's MIDI routing.
+-- 128 internal slots, including empty/inherited slots and explicit silence.
+local AB={base=6700000,data=6704096,sig="N2N_ARP_SET 1\n",poll=0,serial=0}
+function AB.slot(id) return AB.base+32+(id-1)*4 end
+function AB.mode(t)
+    local fx=locate(t)
+    if fx==nil then error("Arp no longer exists",0) end
+    local mode=math.floor(reaper.TrackFX_GetParam(t.track,fx,13)+.5)
+    if not ARP_MODES[mode] then error("Invalid Arp mode",0) end
+    return mode
+end
+function AB.values(blob,record)
+    if record~=-1 then return DB.values(blob,record) end
+    if #blob~=777*8 then error("Invalid Arp global record size",0) end
+    local a={}
+    for i=1,#blob,8 do
+        local v=string.unpack("<d",blob,i)
+        if not valid_number(v,-1000000,1000000) then error("Invalid Arp setting",0) end
+        a[#a+1]=v
+    end
+    local ranges={{1,127},{0,25},{0,4},{1,4},{0,100},{0,1},{1,127},{0,100},{0,2}}
+    for i,range in ipairs(ranges) do
+        if not valid_number(a[i],range[1],range[2]) then error("Invalid Arp global setting",0) end
+    end
+    if a[3]%1~=0 or a[4]%1~=0 or a[6]%1~=0 or a[9]%1~=0 then error("Invalid Arp discrete setting",0) end
+    for row=1,128 do
+        local function v(group) return a[9+group*128+row] end
+        if not valid_number(v(0),0,1) or not valid_number(v(1),0,1)
+            or not valid_number(v(2),-1,100) or not valid_number(v(3),-1,100)
+            or not valid_number(v(4),-1,127) then error("Invalid Arp row setting",0) end
+    end
+    return a
+end
+function AB.pack(records)
+    local out={AB.sig}
+    for i=1,129 do out[#out+1]=string.pack("<s4",records[i]) end
+    return table.concat(out)
+end
+function AB.unpack(data)
+    if data:sub(1,#AB.sig)~=AB.sig then error("Not an N2N Arp pattern set",0) end
+    local records,pos={},#AB.sig+1
+    for i=1,129 do
+        local blob;blob,pos=string.unpack("<s4",data,pos)
+        AB.values(blob,i-2)
+        records[i]=blob
+    end
+    if pos~=#data+1 then error("Unexpected data in Arp pattern set",0) end
+    return records
+end
+function AB.send(s,op,record,blob)
+    local r=reaper
+    if r.gmem_read(AB.base)~=0 then error("Arp-set transfer mailbox is occupied",0) end
+    local a=blob and AB.values(blob,record)
+    if a then for i,v in ipairs(a) do r.gmem_write(AB.data+i-1,v) end end
+    r.gmem_write(AB.base+1,s.id);r.gmem_write(AB.base+2,s.key)
+    r.gmem_write(AB.base+3,record);r.gmem_write(AB.base+4,a and #a or 0)
+    r.gmem_write(AB.base+5,0);r.gmem_write(AB.base+6,s.token)
+    s.pending=op;s.deadline=r.time_precise()+5
+    r.gmem_write(AB.base,op)
+end
+function AB.abort(message)
+    local r=reaper
+    local s=AB.active
+    if s and r.gmem_read(AB.base+6)==s.token then r.gmem_write(AB.base,0) end
+    AB.active=nil
+    if s then r.MB(tostring(message),"Arp Pattern Set",0) end
+end
+function AB.begin(project,t,key,cmd)
+    local r=reaper
+    AB.serial=AB.serial+1
+    local s={project=project,t=t,id=t.id,key=key,token=math.floor(r.time_precise()*1000)%1000000000+AB.serial,
+        phase="capture",record=-1,records={},mode=AB.mode(t)}
+    AB.active=s
+    if r.GetPlayStateEx(project)~=0 then error("Stop playback before saving or loading an entire Arp pattern set.",0) end
+    local root=r.GetResourcePath().."/Data/AHS_Music_Tech/Arp/Pattern Sets"
+    local dir=root.."/"..ARP_MODES[s.mode]
+    r.RecursiveCreateDirectory(dir,0)
+    if cmd==1 then
+        local ok,name=r.GetUserInputs("Save All Arp Patterns",1,"Set name:","My Arrangement")
+        if not ok then AB.active=nil;return end
+        name=name:match("^%s*(.-)%s*$")
+        if name=="" or name=="." or name==".." or name:find("[/\\:*?\"<>|%c]") then error("Invalid Arp set name",0) end
+        if name:sub(-9):lower()~=".n2arpset" then name=name..".n2arpset" end
+        s.path=dir.."/"..name
+        local f=io.open(s.path,"rb")
+        if f then f:close();if r.MB("Replace the existing Arp set?","Save All Arp Patterns",4)~=6 then AB.active=nil;return end end
+    else
+        local ok,path=browse_pattern_file(dir,"Load All Arp Patterns",".n2arpset")
+        if not ok then AB.active=nil;return end
+        s.target=AB.unpack(DB.read(path,70000000))
+        local targetmode=AB.values(s.target[1],-1)[9]
+        local prompt="Replace all Arp patterns and musical settings? Save your project first if you want to keep the current arrangement."
+        if targetmode~=s.mode then
+            prompt="Saved mode: "..ARP_MODES[targetmode].."\nCurrent mode: "..ARP_MODES[s.mode].."\n\nSwitch to the saved mode and load all patterns? Save your project first if you want to keep the current arrangement."
+        end
+        if r.MB(prompt,"Load All Arp Patterns",4)~=6 then AB.active=nil;return end
+    end
+    if r.GetPlayStateEx(project)~=0 or AB.mode(t)~=s.mode then error("Transport or mode changed before Arp transfer.",0) end
+    AB.send(s,1,-1)
+end
+function AB.advance(s)
+    local r=reaper
+    local fx=locate(s.t)
+    local a=AB.slot(s.id)
+    if r.EnumProjects(-1,"")~=s.project or fx==nil or r.gmem_read(REG_BASE+s.id)~=s.key
+        or math.floor(r.TrackFX_GetParam(s.t.track,fx,4)+.5)~=s.id
+        or r.gmem_read(a)~=s.key or math.abs(r.time_precise()-r.gmem_read(a+1))>4 then error("Arp became unavailable during transfer.",0) end
+    local op=r.gmem_read(AB.base)
+    if r.gmem_read(AB.base+6)~=s.token then error("Arp-set transfer ownership changed.",0) end
+    if op==-1 then error("Arp rejected the pattern-set operation; no staged load was committed.",0) end
+    local expected=s.pending==1 and 2 or s.pending==6 and 7 or 5
+    if op~=expected then
+        if r.time_precise()>s.deadline then error("Arp-set transfer timed out. Enable FX processing while stopped and retry.",0) end
+        return
+    end
+    if s.pending==6 then
+        r.gmem_write(AB.base,0);r.MarkProjectDirty(s.project);AB.active=nil;return
+    end
+    if r.GetPlayStateEx(s.project)~=0 or AB.mode(s.t)~=s.mode then error("Transport or mode changed during Arp transfer; operation cancelled.",0) end
+    if s.phase=="capture" then
+        local n,epoch=r.gmem_read(AB.base+4),r.gmem_read(AB.base+5)
+        if not valid_number(n,1,65543) or n%1~=0 then error("Invalid Arp transfer size",0) end
+        if s.epoch and epoch~=s.epoch then error("Arp state changed during capture; operation cancelled.",0) end
+        s.epoch=epoch
+        local parts={}
+        for i=0,n-1 do parts[i+1]=string.pack("<d",r.gmem_read(AB.data+i)) end
+        local blob=table.concat(parts)
+        AB.values(blob,s.record)
+        s.records[s.record+2]=blob
+        r.gmem_write(AB.base,0)
+        if s.record<127 then s.record=s.record+1;AB.send(s,1,s.record);return end
+        if s.path then DB.write_manual(s.path,AB.pack(s.records));AB.active=nil;return end
+        s.phase="stage";s.record=-1;AB.send(s,3,-1);return
+    end
+    r.gmem_write(AB.base,0)
+    if s.pending==3 then
+        if r.gmem_read(AB.base+5)~=s.epoch then error("Arp state changed before load; no patterns changed.",0) end
+        s.record=-1
+    else s.record=s.record+1 end
+    if s.record<=127 then AB.send(s,4,s.record,s.target[s.record+2])
+    else AB.send(s,6,-1) end
+end
+function AB.tick()
+    local r=reaper
+    local now=r.time_precise()
+    local project=r.EnumProjects(-1,"")
+    if AB.active then AB.advance(AB.active);return end
+    if DB.active then return end
+    if now<AB.poll then return end
+    AB.poll=now+.1
+    -- Fast idle path: look only at pending request slots, scan tracks on demand.
+    for id=1,512 do
+        local a=AB.slot(id)
+        local cmd=r.gmem_read(a+2)
+        if cmd==1 or cmd==2 then
+            local key=r.gmem_read(a)
+            r.gmem_write(a+2,0)
+            if key>0 and key==r.gmem_read(REG_BASE+id) and math.abs(now-r.gmem_read(a+1))<4 and math.abs(now-r.gmem_read(a+3))<30 then
+                local inventory,counts=scan(project)
+                if counts[id]==1 then
+                    for _,t in ipairs(inventory) do
+                        if t.kind=="ARP" and t.id==id and locate(t)~=nil then AB.begin(project,t,key,cmd);return end
+                    end
+                end
+            end
+        end
+    end
+end
+function export.ServiceDrumPatternSets()
+    local r=reaper
+    r.gmem_attach("N2N_Ecosystem_RSKennedy")
+    r.gmem_write(AB.base+8,r.time_precise())
+    -- Serialize the two bulk transfers. Both heartbeats remain live.
+    if AB.active then
+        r.gmem_write(DB.base+8,r.time_precise())
+    else
+        local ok,err=pcall(DB.tick)
+        if not ok then
+            if DB.active then DB.abort(err)
+            else DB.poll=r.time_precise()+1 end
+        end
+    end
+    local ok,err=pcall(AB.tick)
+    if not ok then
+        if AB.active then AB.abort(err)
+        else AB.poll=r.time_precise()+1 end
+    end
+end
+
+
+-- Drum map is authoritative. Do not monitor instrument preset changes or
+-- set a Drum Arranger FX preset: that could replace all serialized patterns.
+local kit_sync={poll=0,seen={},project=nil,pending={}}
+function kit_sync.map_name(track,fx)
+    local ok,name=reaper.TrackFX_GetFormattedParamValue(track,fx,9,"")
+    if not ok then return "" end
+    return (name or ""):gsub("\\","/"):match("([^/]+)$") or ""
+end
+-- Canonical, version-independent drum families used by imports and both selectors.
+local drum={alias={},families={},installed=nil,choices={},association_section="N2N_DrumMapAssociations"}
+for _,f in ipairs({
+ {"MONSTER Drums","monsterdrums","monsterdrum"},{"Drum8","drum8"},{"Drumtastic","drumtastic"},
+ {"Dum Drums","dumdrums","dumdrum","dd101","saikedumdrums","saikedumdrum","saikedrums","saikedumdrumsdd101","saikedumdrumdd101","dumdrumsdd101","dd101dumdrums"},
+ {"MT-PowerDrumKit","mtpowerdrumkit","mtpowerdrumkit2","mtpowerdrumkit3"},
+ {"EZDrummer","ezdrummer","ezdrummer2","ezdrummer3"},{"Pro Punk Drums","propunkdrums"},
+ {"SSD5","ssd5","stevenslatedrums5"},{"Roland SRX","rolandsrx"},{"Spitfire LABS","spitfirelabs","labs"},
+ {"AVL Drumkits","avldrumkits","avldrumkit"},{"Busk Stop","buskstop","buskstopbychmaha"},
+ {"Captain's Kit","captainskit","captainskitbychmaha"},{"Goldibops","goldibops","goldibop","goldibopsbychmaha"},{"Led Head","ledhead","ledheadbychmaha"},
+ {"Kick Back","kickback"},{"Dr. Nine","drnine","dr9","drninedrum","drninedrumsynthesizer"},
+ {"Scoring Synth","scoringsynth"},{"Tukan PADS","tukanpads","pads","padstukan","padstukanstudios"},{"General","general"}
+}) do
+ drum.families[#drum.families+1]=f[1]
+ for i=2,#f do drum.alias[f[i]]=f[1] end
+end
+function drum.display_name(s)
+ -- REAPER appends the JSFX source path in square brackets. Strip only a
+ -- trailing JSFX path, not bracketed text that belongs to an instrument name.
+ return (s or ""):gsub("%s*%[[^%]]-%.[Jj][Ss][Ff][Xx]%]%s*$","")
+end
+function drum.clean(s)
+ s=drum.display_name(s):lower():gsub("^%s+",""):gsub("%s+$","")
+ s=s:gsub("^vst3i?%s*:%s*",""):gsub("^vst2i?%s*:%s*",""):gsub("^vsti?%s*:%s*","")
+    :gsub("^clapi?%s*:%s*",""):gsub("^aui?%s*:%s*",""):gsub("^js%s*:%s*","")
+ s=s:gsub("%b()",""):gsub("%s+by%s+chmaha%s*$",""):gsub("%.jsfx%s*$",""):gsub("%s+$","")
+ -- JS effects sometimes expose a repository-relative path as their display name.
+ s=s:gsub("\\","/"):match("([^/]+)$") or s
+ s=s:gsub("[%s_%-]+version[%.%s]*%d+[%d%.]*%s*$",""):gsub("[%s_%-]+v[%.%s]*%d+[%d%.]*%s*$",""):gsub("%s+%d+[%d%.]*%s*$","")
+ return (s:gsub("[^%w]",""))
+end
+function drum.one_edit(a,b)
+ if math.abs(#a-#b)>1 then return false end
+ local i,j,e=1,1,0
+ while i<=#a and j<=#b do
+  if a:sub(i,i)==b:sub(j,j) then i=i+1;j=j+1
+  else e=e+1;if e>1 then return false end
+   if #a>=#b then i=i+1 end;if #b>=#a then j=j+1 end
+  end
+ end
+ return e+(#a-i+1)+(#b-j+1)==1
+end
+function drum.family(s,fuzzy)
+ local k=drum.clean(s);local f=drum.alias[k]
+ if not f and (k:find("saikedrums",1,true) or k:find("saikedumdrums",1,true) or k:find("dumdrumsdd101",1,true)) then f="Dum Drums" end
+ if not f and k~="" then
+  local remembered=reaper.GetExtState(drum.association_section,"family:"..k)
+  if remembered~="" then f=remembered end
+ end
+ if f or not fuzzy then return f end
+ -- Accept a known family followed by a version without whitespace, e.g. MonsterDrumsV3.
+ local stripped=k:gsub("v%d+$","")
+ if stripped~=k and drum.alias[stripped] then return drum.alias[stripped] end
+ if #k<7 then return nil end
+ for a,v in pairs(drum.alias) do
+  if v~="General" and #a>=7 and drum.one_edit(k,a) then
+   if f and f~=v then return nil end;f=v
+  end
+ end
+ return f
+end
+-- Search the instrument's main text, independent of host decorations.
+-- Keep map-prefix parsing exact; this relaxed search is for plugin names only.
+function drum.plugin_family(s)
+ local exact=drum.family(s)
+ if exact and exact~="AVL Drumkits" then return exact end
+ local raw=(s or ""):lower()
+ local compact=raw:gsub("[^%w]","")
+ local found
+ for _,f in ipairs(drum.families) do
+  if f~="General" and f~="AVL Drumkits" then
+   local key=f:lower():gsub("[^%w]","")
+   if raw:find(f:lower(),1,true) or compact:find(key,1,true) then
+    if found and found~=f then return nil end
+    found=f
+   end
+  end
+ end
+ if found then return found end
+ if exact then return exact end
+ -- Distinctive aliases cover alternative spelling and file identifiers.
+ for key,f in pairs(drum.alias) do
+  if #key>=7 and f~="General" and f~="AVL Drumkits" and compact:find(key,1,true) then
+   if found and found~=f then return nil end
+   found=f
+  end
+ end
+ return found or drum.family(s,true)
+end
+function drum.stem(s)
+ return ((s or ""):gsub("\\","/"):match("([^/]+)$") or ""):gsub("%.[Tt][Xx][Tt]$","")
+end
+function drum.split(s)
+ local n=drum.stem(s)
+ -- Chmaha AVL is a display grouping, not the name of an instrument.
+ local grouped=n:match("^[Cc][Hh][Mm][Aa][Hh][Aa]%s+[Aa][Vv][Ll]%s+%-%s+(.+)$")
+ if not grouped then
+  local rest=n:match("^[Gg][Ee][Nn][Ee][Rr][Aa][Ll]%s+%-%s+(.+)$")
+  if rest then grouped=rest:match("^[Cc][Hh][Mm][Aa][Hh][Aa]%s+[Aa][Vv][Ll]%s+%-%s+(.+)$") end
+ end
+ if grouped then
+  local instrument,kit=grouped:match("^(.-) %- (.+)$")
+  local f=drum.family(instrument or grouped)
+  if f=="Busk Stop" or f=="Captain's Kit" or f=="Goldibops" or f=="Led Head" then
+   return f,kit or "Default"
+  end
+ end
+ local p,k=n:match("^(.-) %- (.+)$")
+ local f=p and drum.family(p)
+ if f=="General" and k then
+  -- Recover maps previously imported as General when the entire name is
+  -- actually a recognized instrument, without guessing at generic maps.
+  local bare=drum.family(k)
+  if bare and bare~="General" then return bare,"Default" end
+ end
+ if f then
+  -- Normalize legacy repeated prefixes, including General - Monster Drums V3.
+  while true do
+   local nextp,nextk=k:match("^(.-) %- (.+)$")
+   local nextf=nextp and drum.family(nextp)
+   if not nextf or (f~="General" and nextf~=f) then break end
+   f=nextf;k=nextk
+  end
+  return f,k
+ end
+ local bare=drum.family(n)
+ if bare and bare~="General" then return bare,"Default" end
+ if n:match("^%[[^%]]+%]%s+%d%d%s+") then return "MONSTER Drums",n end
+end
+function drum.map_name(s)
+ local n=drum.stem(s);local f,k=drum.split(n)
+ if f then return f.." - "..k..".txt" end
+ if n:lower()=="nashville copy" then return "General - Nashville Numbers.txt" end
+ if n:lower()=="ssd5 frees" then return "SSD5 - Frees.txt" end
+ f=drum.family(n)
+ if f and f~="General" then return f.." - Default.txt" end
+ if drum.clean(n):match("^ezdrummer") then return "EZDrummer - "..n..".txt" end
+ -- Unknown imports are manual General maps. Recognized prefixes were handled above.
+ return "General - "..n..".txt"
+end
+function drum.dir() return reaper.GetResourcePath().."/Data/AHS_Music_Tech/DrumArranger/MIDINoteNames" end
+-- The selected display name is kept readable; known product families retain
+-- their canonical spellings. No host type, developer/output labels or versions.
+function drum.short_instrument(name)
+ local f=drum.plugin_family(name)
+ if f and f~="General" then return f end
+ local n=drum.display_name(name):gsub("^%s*[%w]+:%s*","")
+ n=n:gsub("\\","/"):match("([^/]+)$") or n
+ n=n:gsub("%b()",""):gsub("%s+[Bb][Yy]%s+[Cc][Hh][Mm][Aa][Hh][Aa]%s*$",""):gsub("%.[Jj][Ss][Ff][Xx]$","")
+ n=n:gsub("[%s_%-]+[Vv][Ee][Rr][Ss][Ii][Oo][Nn][%.%s]*%d+[%d%.]*%s*$","")
+ n=n:gsub("[%s_%-]+[Vv][%.%s]*%d+[%d%.]*%s*$","")
+ n=n:gsub('[<>:"/\\|%?%*]',' '):gsub("%s+"," "):gsub("^%s+",""):gsub("[%s%.]+$","")
+ return n
+end
+function drum.association(map)
+ return reaper.GetExtState(drum.association_section,"map:"..drum.stem(map):lower())
+end
+function drum.remember_association(map,plugin)
+ local r=reaper
+ local family=drum.short_instrument(plugin)
+ if family=="" then return false,"Could not derive a usable instrument name." end
+ local old=drum.stem(map)
+ local _,kit=old:match("^(.-) %- (.+)$")
+ kit=kit or old
+ if kit=="" then return false,"No map name is available." end
+ local target=family.." - "..kit..".txt"
+ local oldfile=old..".txt"
+ local src=io.open(drum.dir().."/"..oldfile,"rb")
+ if not src then return false,"Cannot read the original MIDI map: "..oldfile end
+ local data=src:read("*a");src:close()
+ if not data then return false,"Could not read the original MIDI map." end
+ -- Never overwrite a different existing kit or remove a file referenced by
+ -- existing REAPER presets/projects. Keep the old name as a compatibility alias.
+ if target:lower()~=oldfile:lower() then
+  local existing=io.open(drum.dir().."/"..target,"rb")
+  if existing then
+   local prior=existing:read("*a");existing:close()
+   if prior~=data then
+    local base=family.." - "..kit
+    local i=2
+    repeat
+     target=base.." ("..i..").txt";i=i+1
+     existing=io.open(drum.dir().."/"..target,"rb")
+     if existing then
+      prior=existing:read("*a");existing:close()
+      if prior==data then break end
+     end
+    until not existing
+    if not existing then prior=nil end
+   end
+   if prior==data then existing=true else existing=nil end
+  end
+  if not existing then
+   local out,err=io.open(drum.dir().."/"..target,"wb")
+   if not out then return false,err or "Cannot create associated map." end
+   local ok=out:write(data);local closed=out:close()
+   if not ok or not closed then os.remove(drum.dir().."/"..target);return false,"Could not write associated map." end
+  end
+ end
+ r.SetExtState(drum.association_section,"family:"..drum.clean(family),family,true)
+ r.SetExtState(drum.association_section,"map:"..old:lower(),target,true)
+ r.SetExtState(drum.association_section,"map:"..drum.stem(target):lower(),target,true)
+ if export.StartDrumCatalog then export.StartDrumCatalog() end
+ return true,target
+end
+function drum.files(dir,ext)
+ local out={}
+ for i=0,math.huge do local n=reaper.EnumerateFiles(dir,i);if not n or n=="" then break end
+  if n:lower():sub(-#ext)==ext then out[#out+1]=n end
+ end
+ return out
+end
+function export.ImportDrumNoteNames(checkpoint)
+ local r=reaper;local dest=drum.dir();r.RecursiveCreateDirectory(dest,0)
+ local exists={}
+ for _,n in ipairs(drum.files(dest,".txt")) do exists[drum.map_name(n):lower()]=true;exists[n:lower()]=true end
+ local count=0
+ -- Root maps win over native maps when both are new; never overwrite migrated maps.
+ for _,src in ipairs({r.GetResourcePath().."/Data/AHS_Music_Tech/DrumArranger",r.GetResourcePath().."/MIDINoteNames"}) do
+  for _,n in ipairs(drum.files(src,".txt")) do
+   if checkpoint then checkpoint() end
+   if n:lower()~="read_me_for_kit_info.txt" then
+    local target=drum.map_name(n)
+    if not exists[target:lower()] then
+     local f=io.open(src.."/"..n,"rb")
+     if f then local body=f:read("*a");f:close()
+      local out=body and io.open(dest.."/"..target,"wb")
+      if out then local ok=out:write(body);local closed=out:close()
+       if ok and closed then exists[target:lower()]=true;count=count+1 else os.remove(dest.."/"..target) end
+      end
+     end
+    end
+   end
+  end
+ end
+ return count
+end
+function drum.rank(s)
+ local p=s:lower():match("^%s*([^:]+):") or ""
+ if p=="clap" or p=="clapi" then return 1 end
+ if p=="vst3" or p=="vst3i" then return 2 end
+ if p=="vst" or p=="vsti" or p=="vst2" or p=="vst2i" then return 3 end
+ if p=="au" or p=="aui" then return 4 end
+ return 5
+end
+function drum.version(s)
+ local n=s:lower():gsub("%b()",""):gsub("%s+$","")
+ local v=n:match("[%s_%-]+v%s*(%d+[%d%.]*)$") or n:match("[%s_%-]+version%s*(%d+[%d%.]*)$") or n:match("%s+(%d+[%d%.]*)$") or ""
+ local t={};for x in v:gmatch("%d+") do t[#t+1]=tonumber(x) end;return t
+end
+function drum.newer(a,b)
+ for i=1,math.max(#a,#b) do local x,y=a[i] or 0,b[i] or 0;if x~=y then return x>y end end
+ return false
+end
+function drum.refresh_installed(checkpoint)
+ local best,all={},{}
+ for i=0,math.huge do
+  local ok,name,ident=reaper.EnumInstalledFX(i);if not ok then break end
+  if checkpoint then checkpoint() end
+  all[#all+1]={name=name,ident=ident}
+  local f=drum.plugin_family(name) or drum.plugin_family(ident)
+  local exact=f and (drum.family(name)==f or drum.family(ident)==f)
+  if f and f~="General" then
+   local x={name=name,rank=drum.rank(name),version=drum.version(name),exact=exact==true};local o=best[f]
+   if not o or x.rank<o.rank or (x.rank==o.rank and (drum.newer(x.version,o.version) or (not drum.newer(o.version,x.version) and x.exact and not o.exact))) then best[f]=x end
+  end
+ end
+ drum.installed=best;drum.all_installed=all;return best
+end
+function export.DrumInstrumentFamily(s) return drum.plugin_family(s) end
+function export.CanonicalDrumMapName(s) return drum.map_name(s) end
+function export.BestDrumInstrument(s)
+ local f=drum.plugin_family(s);local best=drum.installed or {}
+ return f and best[f] and best[f].name or nil
+end
+local function installed_drum_replacement(f)
+ local r=reaper
+ local saved=r.GetExtState("N2N_DrumInstrumentReplacements",f)
+ if saved=="" then return nil end
+ for i=0,math.huge do local ok,n=r.EnumInstalledFX(i);if not ok then break end
+  if n==saved then return n end
+ end
+end
+-- Search the complete filename against installed FX names first.
+function drum.find_filename(map,entries)
+ local needle=drum.stem(map):lower()
+ if needle=="" then return nil end
+ local best
+ local function consider(name)
+  if not name then return end
+  local fmt=name:lower():match("^%s*([^:]+):")
+  local instrument=fmt=="vsti" or fmt=="vst3i" or fmt=="vst2i" or fmt=="clapi" or fmt=="aui" or fmt=="lv2i" or fmt=="js" or fmt=="clap"
+  if not instrument then return end
+  local display=drum.display_name(name):lower()
+  if display:find("n2n ",1,true) or display:find("numbers2notes",1,true) then return end
+  if not display:find(needle,1,true) then return end
+  if not best or drum.rank(name)<drum.rank(best) or
+     (drum.rank(name)==drum.rank(best) and drum.newer(drum.version(name),drum.version(best))) then best=name end
+ end
+ if entries then
+  for _,entry in ipairs(entries) do consider(entry.name) end
+ else
+  for i=0,math.huge do local ok,name=reaper.EnumInstalledFX(i);if not ok then break end;consider(name) end
+ end
+ return best
+end
+local function sync_family(map)
+ local f,k=drum.split(map)
+ if f then return f,k end
+ -- A deliberately prefixed map from a newer library can identify a family
+ -- even before it has been added to the built-in alias table.
+ local p,kit=drum.stem(map):match("^(.-) %- (.+)$")
+ if p and p:lower()~="general" then return p,kit end
+end
+local function is_same_plugin(a,b)
+ return (a or ""):lower()==(b or ""):lower() or
+  (drum.rank(a or "")==drum.rank(b or "") and drum.clean(a)==drum.clean(b))
+end
+local function installed_family(f)
+ local r=reaper
+ local n=export.BestDrumInstrument(f)
+ if not n and not drum.installed and not drum.job then drum.refresh_installed();n=export.BestDrumInstrument(f) end
+ if n then return n end
+ -- Exact normalized matching for a newly introduced instrument family.
+ local best
+ local wanted=drum.clean(f)
+ for i=0,math.huge do local ok,name,ident=r.EnumInstalledFX(i);if not ok then break end
+   local known=drum.plugin_family(name) or drum.plugin_family(ident)
+  local main=(name or ""):lower()
+  local id=(ident or ""):lower()
+  local match=known==f or (not known and wanted~="" and
+   (main:find(f:lower(),1,true) or id:find(f:lower(),1,true) or drum.clean(name)==wanted or drum.clean(ident)==wanted))
+  if match and (not best or drum.rank(name)<drum.rank(best) or
+   (drum.rank(name)==drum.rank(best) and drum.newer(drum.version(name),drum.version(best)))) then best=name end
+ end
+ return best
+end
+-- Compact, non-executable disk cache. The huge REAPER preset INIs are never
+-- rewritten or loaded in full, and are scanned only by a time-sliced job.
+drum.revision=0
+drum.options={}
+drum.cache_ready=false
+function drum.cache_path() return drum.dir().."/../DrumLibraryCache-v6.tsv" end
+function drum.pack(s)
+ return (tostring(s or ""):gsub("%%","%%25"):gsub("\t","%%09"):gsub("\r","%%0D"):gsub("\n","%%0A"))
+end
+function drum.unpack(s)
+ return (s:gsub("%%(%x%x)",function(x)return string.char(tonumber(x,16)) end))
+end
+function drum.publish(best,lists)
+ local options={};local added={}
+ for _,f in ipairs(drum.families) do
+  if f~="General" and best[f] then
+   options[#options+1]={selection_label=f,search=best[f].name,family=f,preset="",pluginsources=0};added[f]=true
+  end
+ end
+ for f in pairs(lists) do
+  if f~="General" and not added[f] and best[f] then
+   options[#options+1]={selection_label=f,search=best[f].name,family=f,preset="",pluginsources=0}
+  end
+ end
+ options[#options+1]={selection_label="Select Other...",search="",preset="",pluginsources=0}
+ drum.installed=best;drum.choices=lists;drum.options=options
+ drum.cache_ready=true;drum.revision=drum.revision+1
+end
+function drum.load_cache()
+ local file=io.open(drum.cache_path(),"rb")
+ if not file then return end
+ if file:read("*l")~="N2N_DRUM_CACHE_V1" then file:close();return end
+ local best,lists={},{}
+ for line in file:lines() do
+  local kind,a,b,c,d=line:match("^([IP])\t([^\t]*)\t([^\t]*)\t?([^\t]*)\t?(.*)$")
+  if kind then
+   a,b,c,d=drum.unpack(a),drum.unpack(b),drum.unpack(c),drum.unpack(d)
+   if kind=="I" and a~="" and b~="" then best[a]={name=b}
+   elseif kind=="P" and a~="" and b~="" then
+    lists[a]=lists[a] or {}
+    lists[a][#lists[a]+1]={preset=b,map=c~="" and c or nil,selection_label=d}
+   end
+  end
+ end
+ file:close();drum.publish(best,lists)
+end
+function drum.save_cache(best,lists)
+ local path=drum.cache_path();local tmp=path..".tmp"
+ local f=io.open(tmp,"wb");if not f then return end
+ local ok=f:write("N2N_DRUM_CACHE_V1\n")
+ for family,x in pairs(best) do
+  if ok then ok=f:write("I\t",drum.pack(family),"\t",drum.pack(x.name),"\t\t\n") end
+ end
+ for family,list in pairs(lists) do
+  for _,x in ipairs(list) do
+   if ok then ok=f:write("P\t",drum.pack(family),"\t",drum.pack(x.preset),"\t",drum.pack(x.map),"\t",drum.pack(x.selection_label),"\n") end
+  end
+ end
+ local closed=f:close()
+ if not ok or not closed then os.remove(tmp);return end
+ if not os.rename(tmp,path) then os.remove(path);if not os.rename(tmp,path) then os.remove(tmp) end end
+end
+-- Scan bounded blocks instead of reading giant Data= lines using file:lines().
+-- Preserve only short lines beginning Name=; never assemble serialized data.
+function drum.scan_names(path,add,checkpoint)
+ local file=io.open(path,"rb");if not file then return end
+ local partial,skip="",false
+ while true do
+  local block=file:read(65536);if not block then break end
+  local p=1
+  while p<=#block do
+   local e=block:find("\n",p,true)
+   local last=e and e-1 or #block
+   if not skip then
+    local len=last-p+1
+    if #partial+len<=4096 then partial=partial..block:sub(p,last) else partial="";skip=true end
+   end
+   if e then
+    if not skip and partial:sub(1,5)=="Name=" then add(partial:sub(6):gsub("\r$","")) end
+    partial="";skip=false;p=e+1
+   else break end
+  end
+  checkpoint()
+ end
+ if not skip and partial:sub(1,5)=="Name=" then add(partial:sub(6):gsub("\r$","")) end
+ file:close()
+end
+function drum.build_catalog()
+ local deadline=reaper.time_precise()+.003
+ local function checkpoint()
+  if reaper.time_precise()>=deadline then coroutine.yield();deadline=reaper.time_precise()+.003 end
+ end
+ export.ImportDrumNoteNames(checkpoint)
+ local best=drum.refresh_installed(checkpoint);local lists,seen={},{}
+ local function add(f,n,map,kit)
+  if not f then return end
+  local key=f.."\0"..n:lower();if seen[key] then return end;seen[key]=true
+  local list=lists[f] or {};lists[f]=list
+  list[#list+1]={selection_label=kit,preset=n,map=map}
+ end
+ for _,n in ipairs(drum.files(drum.dir(),".txt")) do
+  local associated=drum.association(n)
+  if associated=="" or drum.stem(associated):lower()==drum.stem(n):lower() then
+   local f,k=drum.split(n)
+   if not f or f=="General" then
+    local direct=drum.find_filename(n,drum.all_installed)
+    if not direct and f=="General" then direct=drum.find_filename(k,drum.all_installed) end
+    if direct then
+     f=drum.plugin_family(direct) or drum.stem(n)
+     k="Default"
+     if not best[f] then best[f]={name=direct,rank=drum.rank(direct),version=drum.version(direct)} end
+    end
+   end
+   if f then add(f,drum.stem(n),n,k) end
+  end
+  checkpoint()
+ end
+ -- Publish installed instruments and maps immediately; user presets follow.
+ for _,list in pairs(lists) do table.sort(list,function(a,b)return a.selection_label:lower()<b.selection_label:lower() end) end
+ if not drum.cache_ready then
+  local snapshot={}
+  for f,list in pairs(lists) do snapshot[f]={table.unpack(list)} end
+  drum.publish(best,snapshot)
+ end
+ for _,n in ipairs(drum.files(reaper.GetResourcePath().."/presets",".ini")) do
+  if n:lower():match("^js%-") and n:lower():find("n2n drum arranger",1,true) then
+   drum.scan_names(reaper.GetResourcePath().."/presets/"..n,function(name)
+    local associated=drum.association(name)
+    local f,k=drum.split(associated~="" and associated or name)
+    if f then
+     if associated~="" and drum.stem(associated):lower()~=drum.stem(name):lower() then k=k.." (saved preset)" end
+     add(f,name,nil,k)
+    end
+   end,checkpoint)
+  end
+ end
+ for _,list in pairs(lists) do table.sort(list,function(a,b)return a.selection_label:lower()<b.selection_label:lower() end) end
+ drum.publish(best,lists);drum.save_cache(best,lists)
+end
+function export.StartDrumCatalog()
+ if not drum.started then drum.started=true;drum.load_cache() end
+ if drum.job then drum.refresh_requested=true;return end
+ drum.job=coroutine.create(drum.build_catalog)
+end
+function export.ServiceDrumCatalog()
+ if not drum.job then return end
+ local ok,why=coroutine.resume(drum.job)
+ if not ok or coroutine.status(drum.job)=="dead" then
+  drum.job=nil
+  if not ok then reaper.ShowConsoleMsg("N2N drum catalog: "..tostring(why).."\n") end
+  if drum.refresh_requested then drum.refresh_requested=false;export.StartDrumCatalog() end
+ end
+end
+function export.RefreshDrumChoices()
+ return drum.options,drum.revision,drum.job~=nil,drum.cache_ready
+end
+function export.FilterDrumChoices(choice,current)
+ local f=choice and (choice.family or drum.plugin_family(choice.search))
+ local options=drum.choices[f or "General"] or {}
+ if #options==0 then options={{selection_label="No matching presets",preset=""}} end
+ for _,o in ipairs(options) do if current and o.preset==current.preset then return options,o end end
+ return options,options[1]
+end
+function export.SelectDrumMap(track,fx,map)
+ if not map or not reaper.TrackFX_FormatParamValue then return false end
+ local _,lo,hi=reaper.TrackFX_GetParam(track,fx,9)
+ if not lo or not hi then return false end
+ local canonical,ambiguous
+ for v=math.ceil(lo),math.floor(hi) do
+  local ok,label=reaper.TrackFX_FormatParamValue(track,fx,9,v,"")
+  if ok then
+   if drum.stem(label):lower()==drum.stem(map):lower() then return reaper.TrackFX_SetParam(track,fx,9,v) end
+   if drum.map_name(label):lower()==drum.map_name(map):lower() then
+    if canonical~=nil then ambiguous=true else canonical=v end
+   end
+  end
+ end
+ if canonical~=nil and not ambiguous then return reaper.TrackFX_SetParam(track,fx,9,canonical) end
+ return false
+end
+function kit_sync.find_on(track,f,replacement)
+ local r=reaper;local first
+ for fx=0,r.TrackFX_GetCount(track)-1 do
+  local ok,n=r.TrackFX_GetFXName(track,fx,"")
+  local matches=ok and ((replacement and is_same_plugin(n,replacement)) or
+   (not replacement and (drum.plugin_family(n)==f or drum.clean(n)==drum.clean(f))))
+  if matches then
+   if r.TrackFX_GetEnabled(track,fx) then return fx end
+   first=first or fx
+  end
+ end
+ return first
+end
+function kit_sync.instrument(project,track,f,arranger,replacement,direct)
+ local r=reaper;local target=replacement or direct
+ local fx=kit_sync.find_on(track,f,target)
+ if not fx and direct and not replacement and drum.family(f) then fx=kit_sync.find_on(track,f) end
+ if fx then return track,fx end
+ local dest,dfx
+ for i=0,r.GetTrackNumSends(track,0)-1 do
+  if r.GetTrackSendInfo_Value(track,0,i,"B_MUTE")==0 and (math.floor(r.GetTrackSendInfo_Value(track,0,i,"I_MIDIFLAGS"))&31)~=31 then
+   local d=r.GetTrackSendInfo_Value(track,0,i,"P_DESTTRACK")
+   if d and r.ValidatePtr2(project,d,"MediaTrack*") then
+    local x=kit_sync.find_on(d,f,target)
+     if not x and direct and not replacement and drum.family(f) then x=kit_sync.find_on(d,f) end
+    if x then if dest and dest~=d then return nil,nil,"Multiple matching MIDI destinations" end;dest,dfx=d,x end
+   end
+  end
+ end
+ if dest then return dest,dfx end
+ local name=target or installed_family(f)
+ if not name then return nil,nil,"Instrument not installed: "..f end
+ -- Place it before downstream audio effects, without replacing arranger state.
+ fx=r.TrackFX_AddByName(track,name,false,-1000-(arranger+1))
+ if fx<0 then return nil,nil,"Could not load "..name end
+ return track,fx,nil,true
+end
+local function ensure_drum_audio(track,fx)
+ local r=reaper
+ -- Do not shrink existing track channel counts or remove the downmix.
+ if r.TrackFX_GetIOSize then
+  local _,_,outputs=r.TrackFX_GetIOSize(track,fx)
+  if outputs and outputs>2 and outputs<=64 then
+   local needed=math.min(64,math.ceil(outputs/2)*2)
+   if r.GetMediaTrackInfo_Value(track,"I_NCHAN")<needed then
+    r.SetMediaTrackInfo_Value(track,"I_NCHAN",needed)
+   end
+  end
+ end
+end
+local function avl_param(track,fx,name,value)
+ local r=reaper
+ for i=0,r.TrackFX_GetNumParams(track,fx)-1 do
+  local ok,label=r.TrackFX_GetParamName(track,fx,i,"")
+  if ok and label:lower()==name:lower() then
+   return r.TrackFX_SetParam(track,fx,i,value)
+  end
+ end
+ return false
+end
+local function switch_drum(project,track,arranger,f,preset,replacement,direct)
+ local r=reaper
+ local dest,fx,why,added=kit_sync.instrument(project,track,f,arranger,replacement,direct)
+ if not dest then return false,why end
+ local guid=r.TrackFX_GetFXGUID(dest,fx)
+ -- Configure the replacement before deleting any old instrument.
+ local avl=f=="Busk Stop" or f=="Captain's Kit" or f=="Goldibops" or f=="Led Head"
+ if f=="Dr. Nine" and not replacement and (not preset or preset:lower()=="default" or preset:lower()=="general midi" or preset:lower()=="chromatic from c1") then
+  local mode=preset and preset:lower()=="chromatic from c1" and 1 or 0
+  if not avl_param(dest,fx,"Note Map",mode) or not avl_param(dest,fx,"MIDI Channel",0) then
+   if added then r.TrackFX_Delete(dest,fx) end
+   return false,"Could not initialize Dr. Nine. Previous instrument retained."
+  end
+ elseif avl and not replacement then
+  if not avl_param(dest,fx,"MIDI Channel",0) or (f=="Goldibops" and preset and
+    (preset:lower()=="sticks" or preset:lower()=="hot rods") and
+    not avl_param(dest,fx,"Kit",preset:lower()=="hot rods" and 1 or 0)) then
+   if added then r.TrackFX_Delete(dest,fx) end
+   return false,"Could not initialize "..f..". Previous instrument retained."
+  end
+ elseif not replacement and preset and preset:lower()~="default" then
+  local _,current=r.TrackFX_GetPreset(dest,fx,"")
+  if current~=preset and not r.TrackFX_SetPreset(dest,fx,preset) then
+   if added then r.TrackFX_Delete(dest,fx) end
+   return false,"Native preset not found: "..f.." - "..preset..". Previous instrument retained."
+  end
+ end
+ ensure_drum_audio(dest,fx)
+ r.TrackFX_SetEnabled(dest,fx,true)
+ if dest==track then
+  local _,previous=r.GetSetMediaTrackInfo_String(track,"P_EXT:N2N_ACTIVE_DRUM_FX","",false)
+  local remove,unknown={},{}
+  for i=arranger+1,r.TrackFX_GetCount(track)-1 do
+   if i~=fx then
+    local ok,n=r.TrackFX_GetFXName(track,i,"");local family=ok and drum.plugin_family(n)
+    local fmt=ok and n:lower():match("^%s*([^:]+):")
+    local instrument=fmt=="vsti" or fmt=="vst3i" or fmt=="vst2i" or fmt=="clapi" or fmt=="aui" or fmt=="lv2i"
+    if (family and family~="General") or (previous and previous~="" and r.TrackFX_GetFXGUID(track,i)==previous) then
+     remove[#remove+1]=i
+    elseif instrument and r.TrackFX_GetEnabled(track,i) then unknown[#unknown+1]=i end
+   end
+  end
+  -- Leave unrelated effects and ambiguous instruments alone.
+  if #remove==0 and #unknown==1 then remove[1]=unknown[1] end
+  -- Preserve floating editor visibility across instrument swaps.
+  local reopen=false
+  for _,i in ipairs(remove) do
+   local hwnd=r.TrackFX_GetFloatingWindow(track,i)
+   if hwnd and (not r.JS_Window_IsVisible or r.JS_Window_IsVisible(hwnd)) then reopen=true end
+  end
+  table.sort(remove,function(x,y)return x>y end)
+  for _,i in ipairs(remove) do
+   if not r.TrackFX_Delete(track,i) then
+    r.ShowConsoleMsg("N2N Drum Kit Sync: Could not remove previous instrument.\n")
+    r.TrackFX_SetEnabled(track,i,false)
+   end
+  end
+  r.GetSetMediaTrackInfo_String(track,"P_EXT:N2N_ACTIVE_DRUM_FX",guid,true)
+  if reopen then
+   -- Deleting previous FX may shift the replacement index; resolve its GUID.
+   for i=0,r.TrackFX_GetCount(track)-1 do
+    if r.TrackFX_GetFXGUID(track,i)==guid then r.TrackFX_Show(track,i,3);break end
+   end
+  end
+ end
+ r.MarkProjectDirty(project)
+ return true
+end
+function export.SyncDrumInstrument(project,track,arranger)
+ local r=reaper
+ if project==0 then project=r.EnumProjects(-1,"") end
+ local map=kit_sync.map_name(track,arranger)
+ local associated=drum.association(map)
+ local source=associated~="" and associated or map
+ local direct=drum.find_filename(source,drum.all_installed)
+ if not direct then
+  -- Older imports may have prepended General to a standalone filename.
+  local bare=drum.stem(source):match("^[Gg][Ee][Nn][Ee][Rr][Aa][Ll]%s+%-%s+(.+)$")
+  if bare then direct=drum.find_filename(bare,drum.all_installed) end
+ end
+ local f,preset
+ if direct then
+  f=drum.plugin_family(direct) or drum.stem(source)
+  preset="Default"
+ else
+  f,preset=sync_family(source)
+  if not f then f,preset="General",drum.stem(map) end
+ end
+ local guid=r.TrackFX_GetFXGUID(track,arranger)
+ for _,q in ipairs(kit_sync.pending) do
+  if q.project==project and q.guid==guid and q.map==map then return true end
+ end
+ local q={project=project,track=track,guid=guid,map=map,family=f,preset=preset,direct=direct,filter="",mode=0}
+ if f~="General" then
+  local existing=kit_sync.find_on(track,f)
+  if not direct and not existing and not installed_family(f) then q.replacement=installed_drum_replacement(f) end
+  if associated~="" then q.preset=nil end
+  q.loading=true;q.automatic=true
+ end
+ kit_sync.pending[#kit_sync.pending+1]=q
+ return true
+end
+local function pending_arranger(q)
+ local r=reaper
+ if r.EnumProjects(-1,"")~=q.project or not r.ValidatePtr2(q.project,q.track,"MediaTrack*") then return nil end
+ for i=0,r.TrackFX_GetCount(q.track)-1 do
+  if r.TrackFX_GetFXGUID(q.track,i)==q.guid and kit_sync.map_name(q.track,i)==q.map then return i end
+ end
+end
+local function replacement_list()
+ local r=reaper;local out={}
+ for i=0,math.huge do
+  local ok,n=r.EnumInstalledFX(i);if not ok then break end
+  local p=n:lower():match("^%s*([^:]+):")
+  if p=="vsti" or p=="vst3i" or p=="vst2i" or p=="clapi" or p=="clap" or p=="aui" or p=="lv2i" or p=="js" then
+   out[#out+1]=n
+  end
+ end
+ table.sort(out,function(a,b)return a:lower()<b:lower() end)
+ return out
+end
+function export.DrawDrumInstrumentFallback(ctx)
+ local r=reaper;local q=kit_sync.pending[1]
+ if not q then return end
+ local fx=pending_arranger(q)
+ if fx==nil then
+  if not q.opened then table.remove(kit_sync.pending,1);return end
+  q.invalid=true
+ end
+ if not q.opened then
+  q.opened=true
+  r.ImGui_OpenPopup(ctx,"Drum instrument##N2NDrumInstrument")
+  -- Resolve this exact FX instance, not a title shared by multiple arrangers.
+  local hwnd=fx~=nil and r.TrackFX_GetFloatingWindow(q.track,fx)
+  if hwnd and r.JS_Window_GetRect and (not r.JS_Window_IsVisible or r.JS_Window_IsVisible(hwnd)) then
+   local ok,left,top,right,bottom=r.JS_Window_GetRect(hwnd)
+   if ok and right>left and math.abs(bottom-top)>0 then
+    q.cx,q.cy=(left+right)/2,(top+bottom)/2
+    if r.ImGui_PointConvertNative then q.cx,q.cy=r.ImGui_PointConvertNative(ctx,q.cx,q.cy,false) end
+   end
+  end
+  if not q.cx then
+   local x,y=r.ImGui_GetWindowPos(ctx)
+   local w,h=r.ImGui_GetWindowSize(ctx)
+   q.cx,q.cy=x+w/2,y+h/2
+  end
+  r.ImGui_SetNextWindowFocus(ctx)
+ end
+ -- Use a center pivot even as the dialog expands to the instrument picker.
+ if q.cx then r.ImGui_SetNextWindowPos(ctx,q.cx,q.cy,r.ImGui_Cond_Always(),.5,.5) end
+ local flags=r.ImGui_WindowFlags_AlwaysAutoResize()|r.ImGui_WindowFlags_NoSavedSettings()
+ if r.ImGui_WindowFlags_TopMost then flags=flags|r.ImGui_WindowFlags_TopMost() end
+ local shown=r.ImGui_BeginPopupModal(ctx,"Drum instrument##N2NDrumInstrument",nil,flags)
+ if not shown then q.opened=false;return end
+ local function finish()
+  table.remove(kit_sync.pending,1);r.ImGui_CloseCurrentPopup(ctx)
+ end
+ if q.invalid then
+  r.ImGui_Text(ctx,"The drum map or project changed.")
+  if r.ImGui_Button(ctx,"Close") then finish() end
+ elseif q.loading then
+  local name=q.selected or q.replacement or q.direct or q.family
+  r.ImGui_Text(ctx,"Loading drum instrument...")
+  r.ImGui_TextWrapped(ctx,name)
+  if q.preset and not q.selected and not q.replacement then r.ImGui_TextWrapped(ctx,"Kit: "..q.preset) end
+  r.ImGui_TextWrapped(ctx,"Please wait. Loading an instrument or kit can take a moment.")
+  r.ImGui_TextWrapped(ctx,"The previous instrument is retained until the replacement is configured.")
+  local now=r.time_precise()
+  q.notice_frames=(q.notice_frames or 0)+1
+  q.notice_at=q.notice_at or now
+  if q.notice_frames>=3 and now-q.notice_at>=.2 and (r.GetPlayStateEx(q.project)&4)==0 then
+   r.Undo_BeginBlock2(q.project)
+   local called,ok,why=pcall(switch_drum,q.project,q.track,fx,q.family,q.preset,q.selected or q.replacement,q.direct)
+   r.Undo_EndBlock2(q.project,"N2N: Switch drum instrument",-1)
+   if not called then why=ok;ok=false end
+   q.loading=false;q.notice_frames=nil;q.notice_at=nil
+   local id=math.floor(r.TrackFX_GetParam(q.track,fx,4)+.5)
+   if id>=1 and id<=512 then r.gmem_write(6602600+id,ok and 1 or -1) end
+   if ok then
+    if q.mode==2 then
+     local saved,target=drum.remember_association(q.map,q.selected)
+     if not saved then q.error="Instrument loaded, but map association was not saved: "..tostring(target)
+     else
+      if export.SelectDrumMap(q.track,fx,target) then
+       local state=kit_sync.seen[q.guid];if state then state.last=target end
+       r.SetProjExtState(q.project,"N2N_DrumKitSync","map:"..q.guid,target)
+      end
+      finish()
+     end
+    else finish() end
+   elseif q.automatic then
+    q.automatic=false
+    if why and (tostring(why):find("Instrument not installed:",1,true) or tostring(why):find("Could not load ",1,true)) then q.mode=0
+    else q.failure=tostring(why) end
+   else q.error=tostring(why) end
+  elseif (r.GetPlayStateEx(q.project)&4)~=0 then
+   r.ImGui_TextWrapped(ctx,"Waiting for recording to stop.")
+  end
+ elseif q.failure then
+  r.ImGui_TextWrapped(ctx,q.failure)
+  if r.ImGui_Button(ctx,"Close") then finish() end
+ elseif q.mode==0 then
+  r.ImGui_Text(ctx,q.family=="General" and "No instrument associated with this map" or "No match found for "..q.family)
+  r.ImGui_TextWrapped(ctx,"Map: "..q.map)
+  if r.ImGui_Button(ctx,"Keep the current instrument",490,0) then finish()
+  elseif r.ImGui_Button(ctx,"Load a replacement instrument",490,0) then q.mode=1;q.list=replacement_list()
+  elseif r.ImGui_Button(ctx,"Load a replacement instrument and use it from now on",490,0) then q.mode=2;q.list=replacement_list() end
+ else
+  r.ImGui_Text(ctx,q.mode==2 and "Choose an instrument to associate with this map" or "Choose a replacement for this track")
+  if q.mode==2 and q.selected then
+   local _,kit=drum.stem(q.map):match("^(.-) %- (.+)$")
+   r.ImGui_TextWrapped(ctx,drum.short_instrument(q.selected).." - "..(kit or drum.stem(q.map))..".txt")
+  end
+  r.ImGui_SetNextItemWidth(ctx,460)
+  local changed;q.filter=q.filter or "";changed,q.filter=r.ImGui_InputText(ctx,"##drumreplacementfilter",q.filter)
+  if r.ImGui_BeginChild(ctx,"##drumreplacementlist",460,300,0) then
+   local filter=q.filter:lower()
+   for _,n in ipairs(q.list) do
+    if n:lower():find(filter,1,true) and r.ImGui_Selectable(ctx,n,q.selected==n) then q.selected=n end
+   end
+   r.ImGui_EndChild(ctx)
+  end
+  if q.error then r.ImGui_TextWrapped(ctx,q.error) end
+  if q.selected and r.ImGui_Button(ctx,"Load selected instrument") then
+   if (r.GetPlayStateEx(q.project)&4)~=0 then q.error="Stop recording before changing instruments."
+   else q.loading=true;q.automatic=false;q.error=nil;q.notice_frames=nil;q.notice_at=nil end
+  end
+  r.ImGui_SameLine(ctx)
+  if r.ImGui_Button(ctx,"Back") then q.mode=0;q.error=nil end
+ end
+ r.ImGui_EndPopup(ctx)
+end
+function kit_sync.apply(project,t,map)
+ local fx=locate(t);if fx==nil then return true end
+ return export.SyncDrumInstrument(project,t.track,fx)
+end
+function export.ServiceDrumKitSync()
+    local r=reaper
+    r.gmem_attach("N2N_Ecosystem_RSKennedy")
+    local now=r.time_precise()
+    -- Also informs the optional Launchpad companion that the hub owns preset changes.
+    r.gmem_write(6600009,now)
+    if now<kit_sync.poll then return end
+    kit_sync.poll=now+.1
+    local project=r.EnumProjects(-1,"")
+    if kit_sync.project~=project then kit_sync.project=project;kit_sync.seen={} end
+    local inventory,counts=scan(project)
+    local alive={}
+    for _,t in ipairs(inventory) do
+        if t.kind=="DRUM" and t.id>=1 and t.id<=512 and counts[t.id]==1 then
+            local fx=locate(t)
+            if fx~=nil then
+                local map=kit_sync.map_name(t.track,fx)
+                local guid=t.guid
+                local key="map:"..guid
+                local state=kit_sync.seen[guid]
+                alive[guid]=true
+                if not state then
+                    local ok,last=r.GetProjExtState(project,"N2N_DrumKitSync",key)
+                    -- First encounter establishes a baseline instead of overriding
+                    -- a user's existing instrument preset on project open.
+                    state={last=ok>0 and last or map}
+                    kit_sync.seen[guid]=state
+                    if ok==0 and map~="" then
+                        r.SetProjExtState(project,"N2N_DrumKitSync",key,map)
+                        r.MarkProjectDirty(project)
+                    end
+                end
+                -- Debounce the file selector itself, not the transport. A stable
+                -- selection is eligible after half a second, including playback.
+                if map~=state.candidate then state.candidate=map;state.changed_at=now end
+                if map~="" and map~=state.last and now-(state.changed_at or now)>=.5 and (r.GetPlayStateEx(project)&4)==0 then
+                    -- Migration/format-only renames are not a deliberate kit change.
+                    local same=state.last~="" and drum.map_name(state.last):lower()==drum.map_name(map):lower()
+                    local ok,why=true,nil
+                    if not same then ok,why=kit_sync.apply(project,t,map) end
+                    -- One attempt per deliberate selection: a missing preset must
+                    -- not loop or replace an unrelated instrument.
+                    state.last=map
+                    r.SetProjExtState(project,"N2N_DrumKitSync",key,map)
+                    r.MarkProjectDirty(project)
+                    r.gmem_write(6602600+t.id,ok and 1 or -1)
+                    if not ok then r.ShowConsoleMsg("N2N Drum Kit Sync: "..tostring(why).."\n") end
+                end
+            end
+        end
+    end
+    for guid in pairs(kit_sync.seen) do if not alive[guid] then kit_sync.seen[guid]=nil end end
 end
 
 return export
