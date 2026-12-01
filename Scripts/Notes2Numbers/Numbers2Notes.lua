@@ -1,5 +1,5 @@
 -- @description Numbers2Notes
--- @version 2.0.4-dev.75
+-- @version 2.0.4-dev.76
 -- @author Rock Kennedy
 -- @about
 --   # Numbers2Notes 2.0.3
@@ -16,6 +16,7 @@
 --   numbers2notes_spectrum.lua
 
 -- @changelog
+--   + Persist complete Setup and Render recipe per project, including added rows and instrument/patch choices.
 --   + Select installed compatible TickleWhale, N2N Dynamics or Dynamics Lite for new track builds.
 --   + Confirm explicit instrument replacements on reused tracks; preserve chain order and apply requested patch safely.
 --   + Contextual factory patches in track builder and help/export wording updates.
@@ -184,16 +185,6 @@ the_itemOM = ""
 -- GLOBAL RENDER SETTINGS
 G_render_mode = 0 -- 0 = Relative (Default), 1 = Absolute
 
-local rv4, recipe_state = reaper.GetProjExtState(0, "N2N", "RecipeState")
-if rv4 > 0 and recipe_state ~= "" then
-    local idx = 1
-    for state in string.gmatch(recipe_state, "(%d)") do
-        if config.track_recipe[idx] then
-            config.track_recipe[idx].active = (state == "1")
-        end
-        idx = idx + 1
-    end
-end
 
 G_DRUM_CUE_PLACEMENT = "Every 4 Bars"
 G_ARP_CUE_PLACEMENT = "Every Section"
@@ -214,13 +205,134 @@ if rv3 > 0 and saved_arp_cue ~= "" then
     G_ARP_CUE_PLACEMENT = saved_arp_cue
 end
 
--- Keep legacy recipe positions for compatibility, but retire automatic cues.
+-- Builder persistence: store selected values, not the potentially large dynamic catalogs.
+-- A versioned, hex-escaped scalar format avoids executing project-supplied Lua.
 do
-    local _, saved = reaper.GetProjExtState(0, "N2N", "ManualCueTrackState")
-    for i, tr in ipairs(config.track_recipe) do
-        tr.manual_cue = saved:sub(i,i) == "1"
-        if tr.type == 32 or tr.type == 33 then tr.active = false end
+    local defaults = config.track_recipe
+    local fields = {"active","manual_cue","mode","vsti_choice","vst_choice",
+        "audio_choice","preset_choice","patch_pending","drum_arp_mode"}
+    local allowed = {}
+    for _, k in ipairs(fields) do allowed[k] = true end
+    local project, last_saved
+    local function copy(t)
+        if type(t) ~= "table" then return t end
+        local out = {}
+        for k,v in pairs(t) do out[k] = copy(v) end
+        return out
     end
+    local function hex(s)
+        return (s:gsub(".", function(c) return string.format("%02x", c:byte()) end))
+    end
+    local function unhex(s)
+        assert(#s % 2 == 0 and not s:find("[^0-9a-f]"))
+        return (s:gsub("..",function(c) return string.char(tonumber(c,16)) end))
+    end
+    local function encode(v)
+        local t = type(v)
+        if t == "boolean" then return v and "b1" or "b0" end
+        if t == "number" then return "n"..tostring(v) end
+        if t == "string" then return "s"..hex(v) end
+        if t == "nil" then return "z" end
+        if t == "table" then
+            local entries = {}
+            for k,val in pairs(v) do
+                if type(k) == "string" and type(val) ~= "table" then
+                    entries[#entries+1] = hex(k)..":"..encode(val)
+                end
+            end
+            table.sort(entries)
+            return "t"..hex(table.concat(entries,","))
+        end
+        return "z"
+    end
+    local function decode(s)
+        local tag, data = s:sub(1,1), s:sub(2)
+        if tag == "z" then return nil end
+        if tag == "b" then assert(data=="0" or data=="1"); return data=="1" end
+        if tag == "n" then return assert(tonumber(data)) end
+        if tag == "s" then return unhex(data) end
+        if tag == "t" then
+            local out = {}
+            for entry in unhex(data):gmatch("[^,]+") do
+                local k,v = entry:match("^([0-9a-f]+):(.+)$")
+                assert(k and v and v:sub(1,1)~="t")
+                out[unhex(k)] = decode(v)
+            end
+            return out
+        end
+        error("Invalid builder value")
+    end
+    local function snapshot()
+        local rows, base = {"N2N_BUILDER_1"},0
+        for _,tr in ipairs(config.track_recipe) do
+            if not tr.is_clone then base = base+1 end
+            local row = {tostring(base),tostring(tr.type),tr.is_clone and "1" or "0"}
+            for _,k in ipairs(fields) do row[#row+1] = k.."="..encode(tr[k]) end
+            rows[#rows+1] = table.concat(row,"|")
+        end
+        return table.concat(rows,"\n")
+    end
+    local function restore(saved)
+        assert(#saved < 2000000)
+        local rows, base = {},0
+        local header, body = saved:match("^([^\n]+)\n(.+)$")
+        assert(header=="N2N_BUILDER_1")
+        for line in body:gmatch("[^\n]+") do
+            local idx,kind,clone,values = line:match("^(%d+)|(%d+)|([01])|(.+)$")
+            idx,kind = tonumber(idx),tonumber(kind)
+            local template = defaults[idx]
+            assert(template and template.type==kind)
+            if clone=="0" then assert(idx==base+1); base=idx
+            else assert(idx==base and not template.single) end
+            local tr = copy(template)
+            if clone=="1" then
+                tr.is_clone=true; tr.divider_before=false; tr.Tr_divider_before=false
+            end
+            local seen = {}
+            for part in values:gmatch("[^|]+") do
+                local k,v = part:match("^(%w[%w_]*)=(.+)$")
+                assert(k and allowed[k] and not seen[k])
+                seen[k]=true
+                tr[k]=decode(v)
+            end
+            for _,k in ipairs(fields) do assert(seen[k]) end
+            if tr.type==32 or tr.type==33 then tr.active=false end
+            rows[#rows+1]=tr
+        end
+        assert(base==#defaults)
+        return rows
+    end
+    function config.LoadBuilderForProject()
+        local current = reaper.EnumProjects(-1,"")
+        if project == current then return false end
+        project = current
+        local _, saved = reaper.GetProjExtState(project,"N2N","BuilderRecipeV1")
+        local ok, rows = pcall(restore,saved or "")
+        if ok then
+            config.track_recipe=rows
+        else
+            config.track_recipe=copy(defaults)
+            local _, legacy = reaper.GetProjExtState(project,"N2N","RecipeState")
+            local _, cues = reaper.GetProjExtState(project,"N2N","ManualCueTrackState")
+            -- Legacy positions cannot be trusted if added rows changed the row count.
+            for i,tr in ipairs(config.track_recipe) do
+                if #legacy==#defaults then tr.active=legacy:sub(i,i)=="1" end
+                tr.manual_cue=#cues==#defaults and cues:sub(i,i)=="1"
+                if tr.type==32 or tr.type==33 then tr.active=false end
+            end
+        end
+        last_saved=snapshot()
+        return true
+    end
+    function config.SaveBuilderForProject(force)
+        if project~=reaper.EnumProjects(-1,"") then return end
+        local saved=snapshot()
+        if force or saved~=last_saved then
+            reaper.SetProjExtState(project,"N2N","BuilderRecipeV1",saved)
+            last_saved=saved
+        end
+    end
+    config.LoadBuilderForProject()
 end
 
 -- GROOVE VARIABLES
@@ -1158,6 +1270,7 @@ local drum_catalog_scanning = false
 local drum_catalog_ready = false
 
 function Draw_Track_Builder_Modal()
+    if is_track_builder_open and config.LoadBuilderForProject() then drum_catalog_revision=-1 end
     -- Consume a small in-memory snapshot; never scan preset INIs from the modal.
     if is_track_builder_open and gmem_export.RefreshDrumChoices then
         local instruments,revision,scanning,ready = gmem_export.RefreshDrumChoices()
@@ -1421,15 +1534,7 @@ function Draw_Track_Builder_Modal()
             if drum_catalog_scanning and not drum_catalog_ready then
                 reaper.ShowMessageBox("The initial drum library listing is still being prepared. Please try Build Tracks & Render again after the listing is ready.","Numbers2Notes",0)
             else
-            -- Save the checkbox states to the project file!
-            local state_str = ""
-            for _, tr in ipairs(config.track_recipe) do
-                state_str = state_str .. (tr.active and "1" or "0")
-            end
-            reaper.SetProjExtState(0, "N2N", "RecipeState", state_str)
-            local manual_state = {}
-            for i, tr in ipairs(config.track_recipe) do manual_state[i] = tr.manual_cue and "1" or "0" end
-            reaper.SetProjExtState(0, "N2N", "ManualCueTrackState", table.concat(manual_state))
+            config.SaveBuilderForProject(true)
 
             is_track_builder_open = false
             reaper.ImGui_CloseCurrentPopup(ctx)
@@ -1450,6 +1555,7 @@ function Draw_Track_Builder_Modal()
         end
 
         FXChooser_Draw()
+        config.SaveBuilderForProject()
         reaper.ImGui_EndPopup(ctx)
     else
         is_track_builder_open = false
@@ -1728,6 +1834,7 @@ function Action_SetupAndRender()
 end
 
 function Action_Update()
+    config.LoadBuilderForProject()
     if charting_tab_mode == 7 then
         local cur_key = set_the_key(header_area)
         chord_charting_area = letters_to_numbers(cur_key, chord_charting_area_letters)
@@ -4648,7 +4755,7 @@ function Build_Single_Track(tr)
                 end
             end
         end
-        if done then tr.patch_recipe.patch_pending=false
+        if done then tr.patch_recipe.patch_pending=false; config.SaveBuilderForProject()
         elseif why then r.ShowConsoleMsg("N2N instrument selection for "..tr[1]..": "..why.."\n") end
     end
 
@@ -7320,6 +7427,7 @@ render_status_msg = ""
 G_DYNAMIC_TABLE = {}
 
 function Start_Render_Coroutine()
+    config.LoadBuilderForProject()
     modal_on = true
     render_status_msg = "Preparing Project..."
     reaper.Undo_BeginBlock()  
@@ -9745,6 +9853,7 @@ end
 -- _______________________________________________________________________ MAIN FUNCTION  ____________________
 --Initialize_Track_Setup()
 reaper.atexit(function()
+    config.SaveBuilderForProject()
     reaper.DeleteExtState("N2N_EDITOR_WINDOWS","numbers2notes:heartbeat",false)
     reaper.DeleteExtState("N2N_EDITOR_WINDOWS","numbers2notes:focus",false)
 end)
