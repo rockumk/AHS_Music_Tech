@@ -1,3 +1,4 @@
+# @noindex
 cmake_minimum_required(VERSION 3.14)
 project(N2NMixStageSmoke LANGUAGES C CXX ASM)
 set(YSFX_PLUGIN OFF CACHE BOOL "" FORCE)

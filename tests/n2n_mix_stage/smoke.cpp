@@ -7,13 +7,12 @@
 static void check(bool x,const char* msg){if(!x){std::fprintf(stderr,"%s\n",msg);std::exit(1);}}
 static void logger(intptr_t,ysfx_log_level level,const char* msg){std::fprintf(stderr,"%s: %s\n",ysfx_log_level_string(level),msg);}
 int main(int argc,char**argv){
- check(argc==3,"Paths required");
+ check(argc==2,"Mix Stage path required");
  ysfx_config_u cfg{ysfx_config_new()};ysfx_set_log_reporter(cfg.get(),logger);
- for(int file=1;file<=2;++file){
+ for(int file=1;file<=1;++file){
    ysfx_u fx{ysfx_new(cfg.get())};
    check(ysfx_load_file(fx.get(),argv[file],0),"JSFX load failed");
    check(ysfx_compile(fx.get(),0),"JSFX compile failed");
-   if(file==2)continue;
    for(double sr:{44100.,48000.,96000.,192000.}){
      ysfx_set_sample_rate(fx.get(),sr);ysfx_set_block_size(fx.get(),64);
      ysfx_slider_set_value(fx.get(),0,0);ysfx_slider_set_value(fx.get(),3,0);

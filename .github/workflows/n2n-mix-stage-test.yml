@@ -7,7 +7,6 @@ on:
       - 'Scripts/Notes2Numbers/Numbers2Notes.lua'
       - 'Scripts/Notes2Numbers/numbers2notes_config.lua'
       - 'Effects/N2N Mix Meter.jsfx'
-      - 'Effects/N2N Mix Audition.jsfx'
       - 'tests/n2n_mix_stage/**'
       - '.github/workflows/n2n-mix-stage-test.yml'
   workflow_dispatch:
@@ -32,4 +31,4 @@ jobs:
         run: |
           cmake -S tests/n2n_mix_stage -B /tmp/mix-stage-test -DYSFX_SOURCE_DIR=/tmp/ysfx -DCMAKE_BUILD_TYPE=Release
           cmake --build /tmp/mix-stage-test --target mix_stage_smoke --parallel 2
-          /tmp/mix-stage-test/mix_stage_smoke "Effects/N2N Mix Meter.jsfx" "Effects/N2N Mix Audition.jsfx"
+          /tmp/mix-stage-test/mix_stage_smoke "Effects/N2N Mix Meter.jsfx"

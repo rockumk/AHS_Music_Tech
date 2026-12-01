@@ -1336,7 +1336,7 @@ function ui.master_config(mode,mix,v,drive_override)
     if weights[3]>0 then a[7]=1;a[8]=ceiling-0.25 end
     a[1]=1
   end
-  a[10]=120
+  if a[4]>0 or a[5]>0 or a[7]>0 then a[10]=120 end
   return a
 end
 function ui.master_result(lufs,peak,tp)
@@ -3186,7 +3186,7 @@ function ui.enh_controls()
   if r.ImGui_Button(ctx,"Verify current##enh") then
     local ok,e=pcall(ui.start_enhancement,true);if not ok then if job then fail(e) else status=tostring(e) end end
   end
-  if not ui.enh_ready(mix) then
+  if not ui.enh_ready(mix) or get(ui.master_key(mix,mm),"")=="" then
     r.ImGui_SameLine(ctx);r.ImGui_Text(ctx,"Analysis needed")
   end
   r.ImGui_TextWrapped(ctx,string.format("Delivery target: %s / %.1f LUFS. Higher settings allow more processing, but do not necessarily make the finished recording louder.",presets[preset][1],master_target()))

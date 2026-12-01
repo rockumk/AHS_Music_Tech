@@ -1,3 +1,4 @@
+-- @noindex
 local root=arg[1] or "."
 for _,path in ipairs({"Scripts/N2N Mix.lua","Scripts/Notes2Numbers/Numbers2Notes.lua","Scripts/Notes2Numbers/numbers2notes_config.lua"}) do
     assert(loadfile(root.."/"..path));print("Syntax OK: "..path)
@@ -23,4 +24,24 @@ assert(u.enh_candidate(pad,v,2)[4]==0 and u.enh_candidate(pad,v,2)[5]==0)
 assert(u.enh_candidate(drums,{lufs=-12,peak=-10,tp=-10},3)[1]==0)
 eq(u.master_config(0,0,{-18,-2,-2}),u.enh_off())
 eq(u.master_config(2,1,{-18,-2,-2}),u.master_config(4,1,{-18,-2,-2}))
-print("Enhancement policy assertions passed")
+local ample={-20,-12,-11.7}
+for mode=0,4 do
+  local a=u.master_config(mode,2,ample)
+  assert(math.abs(a[2]-6)<1e-9 and a[4]==0 and a[5]==0 and a[7]==0)
+end
+local tight={-18,-2,-1.9}
+local gain=u.master_config(0,2,tight)
+assert(gain[2]<0 and gain[7]==0)
+local nat=u.master_config(1,2,tight)
+local bal=u.master_config(2,2,tight)
+local dense=u.master_config(3,2,tight)
+assert(nat[2]<bal[2] and bal[2]<dense[2] and nat[7]==1)
+assert(dense[2]<=4-0.35+1e-9)
+local measured=u.master_result(-14,-1.7,-1.5)
+assert(measured[5]==0 and not u.master_safe(measured))
+local correction=u.master_next(3,2,tight,dense,measured,1)
+assert(correction and correction[2]<dense[2])
+assert(u.master_next(3,2,tight,dense,measured,4)==nil)
+assert(u.master_result(-14.1,-2.2,-2.05)[5]==1)
+assert(u.master_result(-16,-2.2,-2.05)[5]==0)
+print("Enhancement and bounded mastering policy assertions passed")
