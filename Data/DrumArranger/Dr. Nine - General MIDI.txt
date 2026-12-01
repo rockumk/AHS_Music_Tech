@@ -1,0 +1,21 @@
+// @version 1.0
+// @author Rock Kennedy
+
+// N2N MIDI Note Names
+// Chmaha audit: DrNine.jsfx; General MIDI
+35 BASS DRUM // Red
+36 BASS DRUM // Red
+37 RIM SHOT // Amber
+38 SNARE DRUM // Sky
+39 HAND CLAP // Orange
+40 SNARE DRUM // Sky
+41 LOW TOM // Rose
+42 CLOSED HAT // Indigo
+43 HI TOM // Violet
+45 LOW TOM // Rose
+46 OPEN HAT // Yellow
+47 MID TOM // Green
+48 MID TOM // Green
+49 CRASH // Yellow
+50 HI TOM // Violet
+51 RIDE // Cyan

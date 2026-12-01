@@ -1,0 +1,32 @@
+// @version 1.0
+// @author Rock Kennedy
+
+// N2N MIDI Note Names
+// Chmaha audit: Goldibops.jsfx; Sticks
+35 Stick Click // Amber
+36 Kick Drum // Red
+37 Snare Side-Stick // Amber
+38 Snare Center // Sky
+39 Hand Clap // Orange
+40 Snare Edge // Sky
+41 Floor Tom Center // Rose
+42 Closed Hi-Hat // Indigo
+43 Floor Tom Edge // Rose
+44 Pedal Hi-Hat // Indigo
+45 Tom Center // Violet
+46 Semi-Open Hi-Hat // Yellow
+47 Tom Edge // Violet
+48 Swish Hi-Hat // Yellow
+49 Crash 1 // Yellow
+50 Crash 1 Choked // Yellow
+51 Ride Tip // Cyan
+52 Ride Choked // Cyan
+53 Ride Bell // Cyan
+54 Tambourine // Mint
+55 Splash // Yellow
+56 Cowbell // Purple
+57 Crash 2 // Yellow
+58 Crash 2 Choked // Yellow
+59 Ride Shank // Cyan
+60 China // Yellow
+61 Shaker // Mint

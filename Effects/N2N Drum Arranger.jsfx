@@ -1,9 +1,30 @@
 desc: N2N Drum Arranger
-version: 7.8.0
+version: 7.8.1
 author: Rock Kennedy
 about:
-  # N2N Drum Arranger v7.8.0 -
+  # N2N Drum Arranger v7.8.1 -
   GMEM song-form following, independent power switch, and pattern library.
+provides:[data] ../Data/DrumArranger/Busk Stop - Default.txt > AHS_Music_Tech/DrumArranger/Busk Stop - Default.txt
+provides:[data] ../Data/DrumArranger/Captain's Kit - Default.txt > AHS_Music_Tech/DrumArranger/Captain's Kit - Default.txt
+provides:[data] ../Data/DrumArranger/Dr. Nine - Chromatic from C1.txt > AHS_Music_Tech/DrumArranger/Dr. Nine - Chromatic from C1.txt
+provides:[data] ../Data/DrumArranger/Dr. Nine - General MIDI.txt > AHS_Music_Tech/DrumArranger/Dr. Nine - General MIDI.txt
+provides:[data] ../Data/DrumArranger/Goldibops - Hot Rods.txt > AHS_Music_Tech/DrumArranger/Goldibops - Hot Rods.txt
+provides:[data] ../Data/DrumArranger/Goldibops - Sticks.txt > AHS_Music_Tech/DrumArranger/Goldibops - Sticks.txt
+provides:[data] ../Data/DrumArranger/Kick Back - CR-78 (1978).txt > AHS_Music_Tech/DrumArranger/Kick Back - CR-78 (1978).txt
+provides:[data] ../Data/DrumArranger/Kick Back - Mini Pops 7 (1966).txt > AHS_Music_Tech/DrumArranger/Kick Back - Mini Pops 7 (1966).txt
+provides:[data] ../Data/DrumArranger/Kick Back - TR-808 (1980).txt > AHS_Music_Tech/DrumArranger/Kick Back - TR-808 (1980).txt
+provides:[data] ../Data/DrumArranger/Led Head - Default.txt > AHS_Music_Tech/DrumArranger/Led Head - Default.txt
+provides:[data] ../Data/DrumArranger/Tukan PADS - Default.txt > AHS_Music_Tech/DrumArranger/Tukan PADS - Default.txt
+provides:[data] ../Data/DrumArranger/Scoring Synth - 808-909.txt > AHS_Music_Tech/DrumArranger/Scoring Synth - 808-909.txt
+provides:[data] ../Data/DrumArranger/Scoring Synth - Brush.txt > AHS_Music_Tech/DrumArranger/Scoring Synth - Brush.txt
+provides:[data] ../Data/DrumArranger/Scoring Synth - Dance.txt > AHS_Music_Tech/DrumArranger/Scoring Synth - Dance.txt
+provides:[data] ../Data/DrumArranger/Scoring Synth - Electronic.txt > AHS_Music_Tech/DrumArranger/Scoring Synth - Electronic.txt
+provides:[data] ../Data/DrumArranger/Scoring Synth - Jazz.txt > AHS_Music_Tech/DrumArranger/Scoring Synth - Jazz.txt
+provides:[data] ../Data/DrumArranger/Scoring Synth - Power.txt > AHS_Music_Tech/DrumArranger/Scoring Synth - Power.txt
+provides:[data] ../Data/DrumArranger/Scoring Synth - Room.txt > AHS_Music_Tech/DrumArranger/Scoring Synth - Room.txt
+provides:[data] ../Data/DrumArranger/Scoring Synth - Standard 1.txt > AHS_Music_Tech/DrumArranger/Scoring Synth - Standard 1.txt
+provides:[data] ../Data/DrumArranger/Scoring Synth - Standard 2.txt > AHS_Music_Tech/DrumArranger/Scoring Synth - Standard 2.txt
+provides:[data] ../Data/DrumArranger/Scoring Synth - Standard 3.txt > AHS_Music_Tech/DrumArranger/Scoring Synth - Standard 3.txt
 provides:[data] ../Data/DrumArranger/[8-BIT] 01 Game Over.txt > AHS_Music_Tech/DrumArranger/[8-BIT] 01 Game Over.txt
 provides:[data] ../Data/DrumArranger/[8-BIT] 02 Krusty Kit.txt > AHS_Music_Tech/DrumArranger/[8-BIT] 02 Krusty Kit.txt
 provides:[data] ../Data/DrumArranger/[BEATBOX] 01 Street Jam.txt > AHS_Music_Tech/DrumArranger/[BEATBOX] 01 Street Jam.txt

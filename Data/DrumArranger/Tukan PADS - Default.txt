@@ -1,0 +1,17 @@
+// @version 1.0
+// @author Rock Kennedy
+
+// N2N MIDI Note Names
+// Tukan audit: Pads (Tukan), source-initialized layout
+36 Synth Kick // Red
+37 Synth Snare // Sky
+38 Synth Clap // Orange
+39 Synth Cymbal // Yellow
+40 Synth Hihat // Indigo
+41 Synth Open HH // Yellow
+42 Synth L-Tom // Rose
+43 Synth M-Tom // Green
+44 Synth H-Tom // Violet
+45 Synth Rim // Amber
+46 Synth Cowbell // Purple
+47 Synth Shaker // Mint

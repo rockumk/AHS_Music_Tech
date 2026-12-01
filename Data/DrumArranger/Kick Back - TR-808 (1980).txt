@@ -1,0 +1,30 @@
+// @version 1.0
+// @author Rock Kennedy
+
+// N2N MIDI Note Names
+// Chmaha audit: KickBack.jsfx; TR-808 (1980)
+35 Bass Drum // Red
+36 Bass Drum // Red
+37 Rim Shot // Amber
+38 Snare Drum // Sky
+39 Hand Clap // Orange
+40 Snare Drum // Sky
+41 Low Tom // Rose
+42 Closed Hihat // Indigo
+43 Low Tom // Rose
+44 Closed Hihat // Indigo
+45 Low Tom // Rose
+46 Open Hihat // Yellow
+47 Mid Tom // Green
+48 Mid Tom // Green
+49 Cymbal // Yellow
+50 Hi Tom // Violet
+52 Cymbal // Yellow
+55 Cymbal // Yellow
+56 Cow Bell // Purple
+57 Cymbal // Yellow
+62 Hi Conga // Green
+63 Mid Conga // Green
+64 Low Conga // Green
+70 Maracas // Mint
+75 Claves // Amber

@@ -1,0 +1,26 @@
+// @version 1.0
+// @author Rock Kennedy
+
+// N2N MIDI Note Names
+// Chmaha audit: Busk Stop.jsfx; Default
+35 Stick Click // Amber
+36 Cajon Thump // Red
+37 Finger Snaps // Orange
+38 Cajon Slap Left // Sky
+39 Hand Claps // Orange
+40 Cajon Slap Right // Sky
+41 Large Conga Left // Green
+42 Shakers // Mint
+43 Large Conga Right // Green
+44 Shake Tambourine // Mint
+45 Small Conga Left // Green
+46 Bump Tambourine // Mint
+47 Small Conga Right // Green
+48 Claves // Amber
+49 Cymbal // Yellow
+50 Cymbal Bell // Yellow
+51 Cowbell // Purple
+52 Foot Stomp // Red
+53 Bucket // Green
+54 Bell Tree Down // Purple
+55 Bell Tree Up // Purple

@@ -1,0 +1,31 @@
+// @version 1.0
+// @author Rock Kennedy
+
+// N2N MIDI Note Names
+// Chmaha audit: KickBack.jsfx; Mini Pops 7 (1966)
+35 Bass Drum // Red
+36 Bass Drum // Red
+37 Rim Shot // Amber
+38 Snare 1 // Sky
+39 Snare 2 // Sky
+40 Snare 2 // Sky
+42 Hi-Hat // Indigo
+44 Hi-Hat // Indigo
+46 Cymbal 1 // Yellow
+49 Cymbal 2 // Yellow
+51 Cymbal 2 // Yellow
+52 Cymbal 2 // Yellow
+54 Tambourine // Mint
+55 Cymbal 2 // Yellow
+56 Cow Bell // Purple
+57 Cymbal 2 // Yellow
+58 Quijada // Mint
+59 Cymbal 2 // Yellow
+60 Bongo (600 Hz) // Green
+61 Bongo (400 Hz) // Green
+62 Conga // Green
+63 Conga // Green
+64 Conga // Green
+73 Guiro // Mint
+74 Guiro // Mint
+75 Claves // Amber

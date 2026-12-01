@@ -1,0 +1,67 @@
+// @version 1.0
+// @author Rock Kennedy
+
+// N2N MIDI Note Names
+// Chmaha audit: ScoringSynth.jsfx; Power
+// 1
+27 High Q // White
+28 Slap // White
+29 Scratch Push // White
+30 Scratch Pull // White
+31 Sticks // Amber
+32 Square Click // White
+33 Metronome Click // White
+34 Metronome Bell // Purple
+35 Acoustic Bass Drum // Red
+36 Bass Drum 1 // Red
+37 Side Stick // Amber
+38 Acoustic Snare // Sky
+39 Hand Clap // Orange
+40 Electric Snare // Sky
+41 Low Floor Tom // Rose
+42 Closed Hi-Hat // Indigo
+43 High Floor Tom // Rose
+44 Pedal Hi-Hat // Indigo
+45 Low Tom // Rose
+46 Open Hi-Hat // Yellow
+47 Low-Mid Tom // Rose
+48 Hi-Mid Tom // Green
+49 Crash Cymbal 1 // Yellow
+50 High Tom // Violet
+51 Ride Cymbal 1 // Cyan
+52 Chinese Cymbal // Yellow
+53 Ride Bell // Cyan
+54 Tambourine // Mint
+55 Splash Cymbal // Yellow
+56 Cowbell // Purple
+57 Crash Cymbal 2 // Yellow
+58 Vibraslap // White
+59 Ride Cymbal 2 // Cyan
+60 Hi Bongo // Green
+61 Low Bongo // Green
+62 Mute Hi Conga // Green
+63 Open Hi Conga // Green
+64 Low Conga // Green
+65 High Timbale // Green
+66 Low Timbale // Green
+67 High Agogo // Purple
+68 Low Agogo // Purple
+69 Cabasa // Mint
+70 Maracas // Mint
+71 Short Whistle // White
+72 Long Whistle // White
+73 Short Guiro // Mint
+74 Long Guiro // Mint
+75 Claves // Amber
+76 Hi Wood Block // Amber
+77 Low Wood Block // Amber
+78 Mute Cuica // White
+79 Open Cuica // White
+80 Mute Triangle // Purple
+81 Open Triangle // Purple
+82 Shaker // Mint
+83 Jingle Bell // Purple
+84 Bell Tree // Purple
+85 Castanets // White
+86 Mute Surdo // Red
+87 Open Surdo // Red
