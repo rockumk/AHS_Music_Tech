@@ -1,5 +1,5 @@
 -- @description N2N Mix
--- @version 0.2.30
+-- @version 0.2.31
 -- @noindex
 -- First functional test. Requires the unchanged N2N Mix Meter.jsfx and ReaImGui.
 local r=reaper
@@ -125,7 +125,23 @@ local function new_ramp()
   local id=num("ramp_serial",0)+1;put("ramp_serial",id);return id
 end
 local function attach() r.gmem_attach(NS) end
-local function valid(t) return r.ValidatePtr2(proj,t,"MediaTrack*") end
+-- A closed project may leave a stale ReaProject pointer. Check enumeration
+-- before any project-specific API, and distinguish a replaced project in the
+-- same tab by its master track GUID.
+ui.project_master_guid=r.GetTrackGUID(r.GetMasterTrack(proj))
+function ui.project_alive()
+  local i=0
+  while true do
+    local p=r.EnumProjects(i,"")
+    if not p then return false end
+    if p==proj then
+      local m=r.GetMasterTrack(p)
+      return m~=nil and r.GetTrackGUID(m)==ui.project_master_guid
+    end
+    i=i+1
+  end
+end
+local function valid(t) return t~=nil and r.ValidatePtr2(proj,t,"MediaTrack*") end
 local function stopped() return r.EnumProjects(-1,"")==proj and r.GetPlayStateEx(proj)==0 end
 local function track_key(t) return r.GetTrackGUID(t) end
 local function fx_index(t)
@@ -1122,6 +1138,11 @@ local function cleanup()
 end
 local function finish(msg)
   if not job then return end
+  if not ui.project_alive() then
+    -- No restoration or Undo call may target a closed/replaced project.
+    attach();r.gmem_write(0,0);job=nil;pass=nil
+    return
+  end
   cleanup()
   note(msg..string.format(" (%d dry runs)",job.renders or 0))
   ui.select_mode("report")
@@ -3006,7 +3027,20 @@ edit_mode=get("edit_mode","levels")
 if edit_mode~="levels" and edit_mode~="pan" and edit_mode~="targets" and edit_mode~="report" then edit_mode="levels" end
 refresh()
 local function loop()
+  if not ui.project_alive() then
+    if job then attach();r.gmem_write(0,0);job=nil;pass=nil end
+    return
+  end
   if r.EnumProjects(-1,"")~=proj then if job then fail("Project changed") end;return end
+  -- Never draw stale track pointers, even during the layout refresh interval.
+  local stale=master and not valid(master.track)
+  if not stale then
+    for _,t in ipairs(rows) do if not valid(t.track) then stale=true;break end end
+  end
+  if stale then
+    if job then fail("Track layout changed");return end
+    if not stopped() or not refresh() then r.defer(loop);return end
+  end
   r.SetExtState("N2N_EDITOR_WINDOWS","n2nmix:heartbeat",tostring(r.time_precise()),false)
   ui.service_panic()
   if not job and not stroke and not transition_start and not ui.pan_start and not ui.pan_stroke and not next(dirty) and not next(pan_dirty) and not master_dirty and r.time_precise()>=refresh_at and stopped() then
@@ -3064,6 +3098,9 @@ end
 r.atexit(function()
   r.DeleteExtState("N2N_EDITOR_WINDOWS","n2nmix:heartbeat",false)
   r.DeleteExtState("N2N_EDITOR_WINDOWS","n2nmix:focus",false)
-  if job then finish("Closed. Undo to revert partial changes.") end
+  if job then
+    if ui.project_alive() then finish("Closed. Undo to revert partial changes.")
+    else attach();r.gmem_write(0,0);job=nil;pass=nil end
+  end
 end)
 loop()
