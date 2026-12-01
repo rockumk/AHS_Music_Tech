@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<index version="1" name="AHS_Music_Tech" commit="76a0d841759bef5cbb933f34ad75e69700fda069">
+<index version="1" name="AHS_Music_Tech" commit="27e37030597351e3fbd0d74ad2f6598973fce3be">
   <category name="Data/DrumArranger">
     <reapack name="[8-BIT] 01 Game Over.txt" type="midinotenames">
       <version name="1.2" author="Rock Kennedy" time="2026-03-31T03:52:35Z">
@@ -441,9 +441,29 @@
         <source>https://github.com/rockumk/AHS_Music_Tech/raw/02e7e1004833cbd147817430c8e594cb71b94e88/Data/DrumArranger/%5BSYNWAV%5D%2003%20Midnight%20Glow.txt</source>
       </version>
     </reapack>
+    <reapack name="Busk Stop - Default.txt" type="midinotenames">
+      <version name="1.0" author="Rock Kennedy" time="2026-12-01T23:29:21Z">
+        <source>https://github.com/rockumk/AHS_Music_Tech/raw/27e37030597351e3fbd0d74ad2f6598973fce3be/Data/DrumArranger/Busk%20Stop%20-%20Default.txt</source>
+      </version>
+    </reapack>
+    <reapack name="Captain's Kit - Default.txt" type="midinotenames">
+      <version name="1.0" author="Rock Kennedy" time="2026-12-01T23:29:21Z">
+        <source>https://github.com/rockumk/AHS_Music_Tech/raw/27e37030597351e3fbd0d74ad2f6598973fce3be/Data/DrumArranger/Captain's%20Kit%20-%20Default.txt</source>
+      </version>
+    </reapack>
     <reapack name="Clear All.txt" type="midinotenames">
       <version name="1.2" author="Rock Kennedy" time="2026-03-31T03:52:35Z">
         <source>https://github.com/rockumk/AHS_Music_Tech/raw/02e7e1004833cbd147817430c8e594cb71b94e88/Data/DrumArranger/Clear%20All.txt</source>
+      </version>
+    </reapack>
+    <reapack name="Dr. Nine - Chromatic from C1.txt" type="midinotenames">
+      <version name="1.0" author="Rock Kennedy" time="2026-12-01T23:29:21Z">
+        <source>https://github.com/rockumk/AHS_Music_Tech/raw/27e37030597351e3fbd0d74ad2f6598973fce3be/Data/DrumArranger/Dr.%20Nine%20-%20Chromatic%20from%20C1.txt</source>
+      </version>
+    </reapack>
+    <reapack name="Dr. Nine - General MIDI.txt" type="midinotenames">
+      <version name="1.0" author="Rock Kennedy" time="2026-12-01T23:29:21Z">
+        <source>https://github.com/rockumk/AHS_Music_Tech/raw/27e37030597351e3fbd0d74ad2f6598973fce3be/Data/DrumArranger/Dr.%20Nine%20-%20General%20MIDI.txt</source>
       </version>
     </reapack>
     <reapack name="Drum8.txt" type="midinotenames">
@@ -501,9 +521,94 @@
         <source>https://github.com/rockumk/AHS_Music_Tech/raw/02e7e1004833cbd147817430c8e594cb71b94e88/Data/DrumArranger/GMajor.txt</source>
       </version>
     </reapack>
+    <reapack name="Goldibops - Hot Rods.txt" type="midinotenames">
+      <version name="1.0" author="Rock Kennedy" time="2026-12-01T23:29:21Z">
+        <source>https://github.com/rockumk/AHS_Music_Tech/raw/27e37030597351e3fbd0d74ad2f6598973fce3be/Data/DrumArranger/Goldibops%20-%20Hot%20Rods.txt</source>
+      </version>
+    </reapack>
+    <reapack name="Goldibops - Sticks.txt" type="midinotenames">
+      <version name="1.0" author="Rock Kennedy" time="2026-12-01T23:29:21Z">
+        <source>https://github.com/rockumk/AHS_Music_Tech/raw/27e37030597351e3fbd0d74ad2f6598973fce3be/Data/DrumArranger/Goldibops%20-%20Sticks.txt</source>
+      </version>
+    </reapack>
+    <reapack name="Kick Back - CR-78 (1978).txt" type="midinotenames">
+      <version name="1.0" author="Rock Kennedy" time="2026-12-01T23:29:21Z">
+        <source>https://github.com/rockumk/AHS_Music_Tech/raw/27e37030597351e3fbd0d74ad2f6598973fce3be/Data/DrumArranger/Kick%20Back%20-%20CR-78%20(1978).txt</source>
+      </version>
+    </reapack>
+    <reapack name="Kick Back - Mini Pops 7 (1966).txt" type="midinotenames">
+      <version name="1.0" author="Rock Kennedy" time="2026-12-01T23:29:21Z">
+        <source>https://github.com/rockumk/AHS_Music_Tech/raw/27e37030597351e3fbd0d74ad2f6598973fce3be/Data/DrumArranger/Kick%20Back%20-%20Mini%20Pops%207%20(1966).txt</source>
+      </version>
+    </reapack>
+    <reapack name="Kick Back - TR-808 (1980).txt" type="midinotenames">
+      <version name="1.0" author="Rock Kennedy" time="2026-12-01T23:29:21Z">
+        <source>https://github.com/rockumk/AHS_Music_Tech/raw/27e37030597351e3fbd0d74ad2f6598973fce3be/Data/DrumArranger/Kick%20Back%20-%20TR-808%20(1980).txt</source>
+      </version>
+    </reapack>
+    <reapack name="Led Head - Default.txt" type="midinotenames">
+      <version name="1.0" author="Rock Kennedy" time="2026-12-01T23:29:21Z">
+        <source>https://github.com/rockumk/AHS_Music_Tech/raw/27e37030597351e3fbd0d74ad2f6598973fce3be/Data/DrumArranger/Led%20Head%20-%20Default.txt</source>
+      </version>
+    </reapack>
     <reapack name="Pro Punk Drums.txt" type="midinotenames">
       <version name="1.2" author="Rock Kennedy" time="2026-04-22T00:36:29Z">
         <source>https://github.com/rockumk/AHS_Music_Tech/raw/31a7bb1c4067630697155a876d2d30605d36f999/Data/DrumArranger/Pro%20Punk%20Drums.txt</source>
+      </version>
+    </reapack>
+    <reapack name="Scoring Synth - 808-909.txt" type="midinotenames">
+      <version name="1.0" author="Rock Kennedy" time="2026-12-01T23:29:21Z">
+        <source>https://github.com/rockumk/AHS_Music_Tech/raw/27e37030597351e3fbd0d74ad2f6598973fce3be/Data/DrumArranger/Scoring%20Synth%20-%20808-909.txt</source>
+      </version>
+    </reapack>
+    <reapack name="Scoring Synth - Brush.txt" type="midinotenames">
+      <version name="1.0" author="Rock Kennedy" time="2026-12-01T23:29:21Z">
+        <source>https://github.com/rockumk/AHS_Music_Tech/raw/27e37030597351e3fbd0d74ad2f6598973fce3be/Data/DrumArranger/Scoring%20Synth%20-%20Brush.txt</source>
+      </version>
+    </reapack>
+    <reapack name="Scoring Synth - Dance.txt" type="midinotenames">
+      <version name="1.0" author="Rock Kennedy" time="2026-12-01T23:29:21Z">
+        <source>https://github.com/rockumk/AHS_Music_Tech/raw/27e37030597351e3fbd0d74ad2f6598973fce3be/Data/DrumArranger/Scoring%20Synth%20-%20Dance.txt</source>
+      </version>
+    </reapack>
+    <reapack name="Scoring Synth - Electronic.txt" type="midinotenames">
+      <version name="1.0" author="Rock Kennedy" time="2026-12-01T23:29:21Z">
+        <source>https://github.com/rockumk/AHS_Music_Tech/raw/27e37030597351e3fbd0d74ad2f6598973fce3be/Data/DrumArranger/Scoring%20Synth%20-%20Electronic.txt</source>
+      </version>
+    </reapack>
+    <reapack name="Scoring Synth - Jazz.txt" type="midinotenames">
+      <version name="1.0" author="Rock Kennedy" time="2026-12-01T23:29:21Z">
+        <source>https://github.com/rockumk/AHS_Music_Tech/raw/27e37030597351e3fbd0d74ad2f6598973fce3be/Data/DrumArranger/Scoring%20Synth%20-%20Jazz.txt</source>
+      </version>
+    </reapack>
+    <reapack name="Scoring Synth - Power.txt" type="midinotenames">
+      <version name="1.0" author="Rock Kennedy" time="2026-12-01T23:29:21Z">
+        <source>https://github.com/rockumk/AHS_Music_Tech/raw/27e37030597351e3fbd0d74ad2f6598973fce3be/Data/DrumArranger/Scoring%20Synth%20-%20Power.txt</source>
+      </version>
+    </reapack>
+    <reapack name="Scoring Synth - Room.txt" type="midinotenames">
+      <version name="1.0" author="Rock Kennedy" time="2026-12-01T23:29:21Z">
+        <source>https://github.com/rockumk/AHS_Music_Tech/raw/27e37030597351e3fbd0d74ad2f6598973fce3be/Data/DrumArranger/Scoring%20Synth%20-%20Room.txt</source>
+      </version>
+    </reapack>
+    <reapack name="Scoring Synth - Standard 1.txt" type="midinotenames">
+      <version name="1.0" author="Rock Kennedy" time="2026-12-01T23:29:21Z">
+        <source>https://github.com/rockumk/AHS_Music_Tech/raw/27e37030597351e3fbd0d74ad2f6598973fce3be/Data/DrumArranger/Scoring%20Synth%20-%20Standard%201.txt</source>
+      </version>
+    </reapack>
+    <reapack name="Scoring Synth - Standard 2.txt" type="midinotenames">
+      <version name="1.0" author="Rock Kennedy" time="2026-12-01T23:29:21Z">
+        <source>https://github.com/rockumk/AHS_Music_Tech/raw/27e37030597351e3fbd0d74ad2f6598973fce3be/Data/DrumArranger/Scoring%20Synth%20-%20Standard%202.txt</source>
+      </version>
+    </reapack>
+    <reapack name="Scoring Synth - Standard 3.txt" type="midinotenames">
+      <version name="1.0" author="Rock Kennedy" time="2026-12-01T23:29:21Z">
+        <source>https://github.com/rockumk/AHS_Music_Tech/raw/27e37030597351e3fbd0d74ad2f6598973fce3be/Data/DrumArranger/Scoring%20Synth%20-%20Standard%203.txt</source>
+      </version>
+    </reapack>
+    <reapack name="Tukan PADS - Default.txt" type="midinotenames">
+      <version name="1.0" author="Rock Kennedy" time="2026-12-01T23:29:21Z">
+        <source>https://github.com/rockumk/AHS_Music_Tech/raw/27e37030597351e3fbd0d74ad2f6598973fce3be/Data/DrumArranger/Tukan%20PADS%20-%20Default.txt</source>
       </version>
     </reapack>
     <reapack name="Zero Based MIDI.txt" type="midinotenames">
@@ -793,7 +898,7 @@
 {\colortbl;\red255\green0\blue0;\red0\green0\blue255;}
 \widowctrl\hyphauto
 
-{\pard \ql \f0 \sa180 \li0 \fi0 \outlinelevel0 \b \fs36 N2N Drum Arranger v7.8.0 -\par}
+{\pard \ql \f0 \sa180 \li0 \fi0 \outlinelevel0 \b \fs36 N2N Drum Arranger v7.8.1 -\par}
 {\pard \ql \f0 \sa180 \li0 \fi0 GMEM song-form following, independent power switch, and pattern library.\par}
 }
 ]]></description>
@@ -1111,6 +1216,10 @@
       <version name="7.8.0" author="Rock Kennedy" time="2026-12-01T04:06:25Z">
         <source>https://github.com/rockumk/AHS_Music_Tech/raw/76a0d841759bef5cbb933f34ad75e69700fda069/Effects/N2N%20Drum%20Arranger.jsfx</source>
         <source type="data" file="AHS_Music_Tech/DrumArranger/Zero Based MIDI.txt">https://github.com/rockumk/AHS_Music_Tech/raw/76a0d841759bef5cbb933f34ad75e69700fda069/Data/DrumArranger/Zero%20Based%20MIDI.txt</source>
+      </version>
+      <version name="7.8.1" author="Rock Kennedy" time="2026-12-01T23:29:21Z">
+        <source>https://github.com/rockumk/AHS_Music_Tech/raw/27e37030597351e3fbd0d74ad2f6598973fce3be/Effects/N2N%20Drum%20Arranger.jsfx</source>
+        <source type="data" file="AHS_Music_Tech/DrumArranger/Zero Based MIDI.txt">https://github.com/rockumk/AHS_Music_Tech/raw/27e37030597351e3fbd0d74ad2f6598973fce3be/Data/DrumArranger/Zero%20Based%20MIDI.txt</source>
       </version>
     </reapack>
     <reapack name="N2N Dynamics Lite.jsfx" type="effect" desc="N2N Dynamics Lite">
@@ -1962,7 +2071,7 @@
 {\colortbl;\red255\green0\blue0;\red0\green0\blue255;}
 \widowctrl\hyphauto
 
-{\pard \ql \f0 \sa180 \li0 \fi0 \outlinelevel0 \b \fs36 Numbers2Notes 2.0.4\par}
+{\pard \ql \f0 \sa180 \li0 \fi0 \outlinelevel0 \b \fs36 Numbers2Notes 2.0.5\par}
 {\pard \ql \f0 \sa180 \li0 \fi0 Nashville Number System Style Chord Charting for Reaper. Now includes automated setup wizard and non-destructive track handling.\par}
 }
 ]]></description>
@@ -2449,6 +2558,17 @@ Auto Reload of Last Numbers2Notes Session]]></changelog>
         <source file="numbers2notes_musictheory.lua">https://github.com/rockumk/AHS_Music_Tech/raw/76a0d841759bef5cbb933f34ad75e69700fda069/Scripts/Notes2Numbers/numbers2notes_musictheory.lua</source>
         <source file="numbers2notes_songs.lua">https://github.com/rockumk/AHS_Music_Tech/raw/76a0d841759bef5cbb933f34ad75e69700fda069/Scripts/Notes2Numbers/numbers2notes_songs.lua</source>
         <source file="numbers2notes_spectrum.lua">https://github.com/rockumk/AHS_Music_Tech/raw/76a0d841759bef5cbb933f34ad75e69700fda069/Scripts/Notes2Numbers/numbers2notes_spectrum.lua</source>
+      </version>
+      <version name="2.0.5" author="Rock Kennedy" time="2026-12-01T23:28:12Z">
+        <source main="main">https://github.com/rockumk/AHS_Music_Tech/raw/e881753137bda8458ff0705182918dae06d13260/Scripts/Notes2Numbers/Numbers2Notes.lua</source>
+        <source file="numbers2notes_advanced_user_setup.lua">https://github.com/rockumk/AHS_Music_Tech/raw/e881753137bda8458ff0705182918dae06d13260/Scripts/Notes2Numbers/numbers2notes_advanced_user_setup.lua</source>
+        <source file="numbers2notes_config.lua">https://github.com/rockumk/AHS_Music_Tech/raw/e881753137bda8458ff0705182918dae06d13260/Scripts/Notes2Numbers/numbers2notes_config.lua</source>
+        <source file="numbers2notes_form.lua">https://github.com/rockumk/AHS_Music_Tech/raw/e881753137bda8458ff0705182918dae06d13260/Scripts/Notes2Numbers/numbers2notes_form.lua</source>
+        <source file="numbers2notes_gmem.lua">https://github.com/rockumk/AHS_Music_Tech/raw/e881753137bda8458ff0705182918dae06d13260/Scripts/Notes2Numbers/numbers2notes_gmem.lua</source>
+        <source file="numbers2notes_help.lua">https://github.com/rockumk/AHS_Music_Tech/raw/e881753137bda8458ff0705182918dae06d13260/Scripts/Notes2Numbers/numbers2notes_help.lua</source>
+        <source file="numbers2notes_musictheory.lua">https://github.com/rockumk/AHS_Music_Tech/raw/e881753137bda8458ff0705182918dae06d13260/Scripts/Notes2Numbers/numbers2notes_musictheory.lua</source>
+        <source file="numbers2notes_songs.lua">https://github.com/rockumk/AHS_Music_Tech/raw/e881753137bda8458ff0705182918dae06d13260/Scripts/Notes2Numbers/numbers2notes_songs.lua</source>
+        <source file="numbers2notes_spectrum.lua">https://github.com/rockumk/AHS_Music_Tech/raw/e881753137bda8458ff0705182918dae06d13260/Scripts/Notes2Numbers/numbers2notes_spectrum.lua</source>
       </version>
     </reapack>
   </category>
