@@ -1,7 +1,7 @@
 -- @description N2N Mix
--- @version 0.2.36
+-- @version 0.2.37
 -- @noindex
--- Optional role-aware Mix Stage enhancement and measured mastering; legacy gain-only AutoMix retained.
+-- Live estimated Track/Master Squash; Auto Mix measures only the selected settings.
 local r=reaper
 local proj=r.EnumProjects(-1,"")
 local NS="N2N_Mix_Analysis_v1"
@@ -1013,6 +1013,7 @@ local function apply_row(t)
   end
   -- Split only at the musical intensity breakpoints; master handles below Soft.
   local result={}
+  t.squash_gain={}
   for _,b in ipairs(bars) do
     local cuts={0,1}
     local pp=t.perfplan and t.perfplan[b.j][b.bar]
@@ -1033,7 +1034,16 @@ local function apply_row(t)
     end
     for k=2,#cuts do
       local a,z=cuts[k-1],cuts[k]
-      if z-a>1e-9 then result[#result+1]={a=b.a+(b.b-b.a)*a,b=b.a+(b.b-b.a)*z,g0=value(a),g1=value(z)} end
+      if z-a>1e-9 then
+        local ga,gz=value(a),value(z)
+        result[#result+1]={a=b.a+(b.b-b.a)*a,b=b.a+(b.b-b.a)*z,g0=ga,g1=gz}
+        local q=t.squash_gain[b.j] or {energy=0,duration=0,peak=-60}
+        local dt=(b.b-b.a)*(z-a)
+        local ea,ez=10^(ga/10),10^(gz/10)
+        local e=math.abs(ga-gz)<0.00001 and ea or (ez-ea)/((gz-ga)*math.log(10)/10)
+        q.energy=q.energy+dt*e;q.duration=q.duration+dt;q.peak=math.max(q.peak,ga,gz)
+        t.squash_gain[b.j]=q
+      end
     end
   end
   local pts=contour_points(result,t.initial or 0)
@@ -1103,7 +1113,7 @@ local function action_id()
     if n=="Calculate loudness of master mix within time selection via dry run render" then return cmd end
   end
 end
-function ui.is_enh_measure(p) return p and (p.kind=="enh_pre" or p.kind=="enh_post") end
+function ui.is_enh_measure(p) return p and p.kind=="squash_check" end
 local function poll()
   if not pass or (pass.kind~="track" and not ui.is_enh_measure(pass)) then return 0,0 end
   attach()
@@ -1152,42 +1162,42 @@ local function finish(msg)
     return
   end
   cleanup()
-  if job.enh then ui.finish_enhancement(msg) end
   note(msg..string.format(" (%d dry runs)",job.renders or 0))
   ui.select_mode("report")
-  if not job.enh then put("run_outcome",msg:match("^Auto Mix complete") and "complete" or "incomplete") end
+  local complete=msg:match("^Auto Mix complete")~=nil
+  put("run_outcome",complete and "complete" or "incomplete")
+  put("enh:valid",complete and job.master_verified and 1 or 0)
+  if not complete then ui.preview_pending=false end
   ui.save_report()
   r.Undo_EndBlock2(proj,"N2N Mix: "..job.kind,-1)
   job=nil;pass=nil
   if msg:match("^Auto Mix complete") or msg:match("^Enhancement complete") or msg:match("^Verification complete") then alert_text="Processing done.";alert_until=r.time_precise()+1.8 else alert_text="";alert_until=0 end
   r.UpdateArrange()
 end
-local function fail(e) finish("Stopped: "..tostring(e)..". Undo N2N Mix to revert partial changes.") end
+local function fail(e)
+  local msg="Stopped: "..tostring(e)..". Undo N2N Mix to revert partial changes."
+  if r.CF_SetClipboard then r.CF_SetClipboard(msg) elseif r.ImGui_SetClipboardText and ctx then pcall(r.ImGui_SetClipboardText,ctx,msg) end
+  finish(msg)
+end
 local function stats_value(s,k) return tonumber((s or ""):match("%f[%w_]"..k..":%s*([%+%-%.%d]+)")) end
 local function master_target()
   return preset==#presets and custom or presets[preset][2]
 end
 -- Optional enhancement is independent of the original gain envelopes.
 -- The first three parameters and baseline report bank remain unchanged.
-ui.mix_modes={"Off","Light","Moderate","Strong","Custom"}
-ui.master_modes={"Off","Natural","Balanced","Dense","Custom"}
+ui.mix_modes={"Off","Light","Mid","Heavy","Custom"}
+ui.master_modes=ui.mix_modes
 ui.mix_descriptions={
-  "Preserve the original sound. Adjust volume only.",
-  "Keep the music sounding natural and expressive while gently controlling the loudest sounds.",
-  "Create a fuller, more consistent sound while preserving musical expression.",
-  "Allow a tighter, denser, more powerful sound with less difference between peaks and average levels.",
-  "Choose your own balance between natural expression and density."
+  "Keep the original sound. Adjust volume only.",
+  "Natural and open. Allow a little squash.",
+  "Full and even. Allow more squash.",
+  "Tight and powerful. Allow the most squash.",
+  "Choose your own balance of natural and powerful."
 }
-ui.master_descriptions={
-  "Adjust overall volume only.",
-  "Prioritize musical dynamics over loudness.",
-  "Balance musical dynamics with the desired final loudness.",
-  "Allow greater control of peaks to help achieve the desired loudness.",
-  "Choose your own mastering preferences."
-}
-ui.enh_schema=2
-ui.master_tolerance=0.25
-ui.master_max_attempts=4
+ui.master_descriptions=ui.mix_descriptions
+ui.enh_schema=3
+ui.master_tolerance=0.35
+ui.master_max_attempts=2
 ui.enh_role={
   {0.08,0,0.92,1.5,12}, -- lead vocal
   {0.08,0.12,0.80,1.5,11}, -- lead instrument
@@ -1253,10 +1263,11 @@ function ui.enh_custom(prefix)
   return {clamp(num(prefix..":s",100),0,200),clamp(num(prefix..":c",100),0,200),clamp(num(prefix..":l",100),0,200)}
 end
 function ui.enh_invalidate()
-  if num("enh:valid",0)==1 then put("enh:valid",0);status="Enhancement measurements need refreshing. Original mix is available with Off." end
+  put("enh:valid",0)
+  ui.preview_pending=true
 end
-function ui.enh_ready(mode)
-  return num("enh:valid",0)==1 and num("enh:schema",0)==ui.enh_schema and num("enh:ready:"..mode,0)==1 and math.abs(num("enh:target",999)-master_target())<0.001
+function ui.enh_ready()
+  return num("enh:valid",0)==1 and num("enh:schema",0)==ui.enh_schema and math.abs(num("enh:target",999)-master_target())<0.001
 end
 function ui.enh_aggregate(reports)
   local power,duration,pk,tp,gr=0,0,-240,-240,0
@@ -1329,13 +1340,8 @@ function ui.master_config(mode,mix,v,drive_override)
   local budget,weights,sum=ui.master_policy(mode)
   local want=master_target()-lufs
   local headroom=ceiling-peak-0.25
-  -- Keep the established original mix unchanged at the default ceiling.
-  -- If a new ceiling is selected, allow gain-only attenuation for safety.
-  if mix==0 and mode==0 and drive_override==nil then
-    want=math.min(0,ceiling-peak)
-  end
+  if mode==0 then return a end
   local drive=clamp(math.min(drive_override or want,headroom+budget),-24,24)
-  if mix==0 and mode==0 and drive_override==nil and peak<=ceiling then drive=0 end
   a[1]=math.abs(drive)>0.001 and 1 or 0;a[2]=drive
   local relief=math.max(0,drive-headroom)
   if mode>0 and sum>0 and relief>0.1 then
@@ -1365,281 +1371,127 @@ function ui.master_summary(v)
   if v[4]~=1 then s=s.." | Sample peak only" end
   return s
 end
-function ui.master_key(mix,mm) return "enh:mastercfg:"..mix..":"..mm end
-function ui.result_key(mix,mm) return "enh:result:"..mix..":"..mm end
-function ui.master_next(mode,mix,base,a,v,attempt)
-  local ceiling=clamp(num("enh:ceiling",-2),-3,-0.5)
-  local p=math.max(v[2],v[3])
-  local error_db=master_target()-v[1]
-  local budget=ui.master_policy(mode)
-  local input_peak=math.max(base[2],base[3] or base[2])
-  local headroom=ceiling-input_peak-0.25
-  -- Absolute drive cap prevents repeated loudness correction from exceeding the allowance.
-  local old=a[1]>0 and a[2] or 0
-  local estimated_relief=math.max(0,input_peak+old-p)
-  local next_drive=old
-  if p>ceiling+0.01 then
-    next_drive=old-(p-ceiling)-0.25
-  elseif estimated_relief>budget+0.5 and (a[4]>0 or a[5]>0 or a[7]>0) then
-    next_drive=old-(estimated_relief-budget)-0.25
-  elseif error_db< -ui.master_tolerance then next_drive=old+error_db
-  elseif error_db>ui.master_tolerance and not (mix==0 and mode==0) then
-    next_drive=math.min(old+error_db,headroom+budget)
-    if mode==0 then next_drive=math.min(next_drive,old+ceiling-p-0.25) end
-  else return nil end
-  if attempt>=ui.master_max_attempts or math.abs(next_drive-old)<0.05 then return nil end
-  local next_a=ui.master_config(mode,mix,base,next_drive)
-  if ui.pack_enh(next_a)==ui.pack_enh(a) then return nil end
-  return next_a
-end
-function ui.master_safe(v)
-  return math.max(v[2],v[3])<=clamp(num("enh:ceiling",-2),-3,-0.5)+0.01 and v[1]<=master_target()+ui.master_tolerance
-end
-function ui.apply_enh_modes(mix,mm,quiet,original)
-  if not quiet and (job or pending_start) then return false end
-  local a
-  if original then mix,mm=0,0;a=ui.enh_off()
-  elseif ui.enh_ready(mix) then a=ui.unpack_enh(get(ui.master_key(mix,mm),""),10)
-  elseif mix==0 and mm==0 then a=ui.enh_off() end
-  if not a then status="Analyze presets first. The requested combination has no current calibration.";return false end
-  local staged={}
-  for _,t in ipairs(rows) do
-    local cfg=mix==0 and ui.enh_off() or ui.unpack_enh(get("enh:cfg:"..mix..":"..t.key,""),10)
-    if not cfg or (cfg[1]>0 and not ui.stage_fx(t)) then status="Missing Mix Stage analysis/update on "..t.name;return false end
-    staged[#staged+1]={t,cfg}
+-- Estimate the level entering the Squash stage from the same measurements and
+-- gain curve used for the Intelligent Mix. No new render is needed for a preview.
+function ui.track_estimate(t,reports)
+  local energy,duration,pk,tp=0,0,-240,-240
+  local known=false
+  for j,s in ipairs(sections) do
+    local v=(reports or t.reports)[j]
+    if v and v.state==1 then
+      known=true
+      local d=s.b-s.a
+      local q=t.squash_gain and t.squash_gain[j]
+      local avg=q and q.duration>0 and 10*math.log(math.max(q.energy/q.duration,1e-12),10) or t.base[j] or t.initial or 0
+      local peakgain=q and q.peak or avg
+      if avg>-59.9 then
+        energy=energy+d*10^((v.lufs+avg)/10);duration=duration+d
+        pk=math.max(pk,v.peak+peakgain);tp=math.max(tp,(v.tp or v.peak)+peakgain)
+      end
+    elseif v and v.state==2 then known=true end
   end
-  if not master or (a[1]>0 and not ui.stage_fx(master)) then status="Update the master Mix Stage.";return false end
-  staged[#staged+1]={master,a}
-  -- All checks precede parameter writes. Retain state if an FX rejects a write.
-  local old={}
-  for _,x in ipairs(staged) do old[x[1]]=ui.stage_read(x[1]) end
-  if not quiet then r.Undo_BeginBlock2(proj) end
+  if duration>0 then return {lufs=10*math.log(math.max(energy/duration,1e-24),10),peak=pk,tp=tp},true end
+  if known then return {lufs=-1000,peak=-240,tp=-240},true end
+  local role=ui.enh_role[t.depth>0 and 12 or t.role] or ui.enh_role[11]
+  local level=t.target or defaults[t.role] or -30
+  return {lufs=level,peak=level+role[5]+4,tp=level+role[5]+4},false
+end
+function ui.check_stage(t,needed,install)
+  local ok,e=safe_row(t);if not ok then error(e,0) end
+  if needed and not fx_index(t) and install then ensure_fx(t) end
+  local f=ui.stage_fx(t)
+  if needed and not f then error("Update N2N Mix Meter.jsfx on "..t.name,0) end
+  if f then
+    for k=3,12 do
+      if active_env(r.GetFXEnvelope(t.track,f,k,false)) then error("Disable Squash parameter automation on "..t.name,0) end
+    end
+  end
+end
+function ui.preview_master_input()
+  local v=ui.unpack_enh(get("enh:premaster",""),3)
+  if v then
+    local g=num("mastergain",0)
+    return {v[1]+g,v[2]+g,v[3]+g}
+  end
+  return {master_target()-3,-2,-2}
+end
+function ui.apply_enh_modes(mix,mm,quiet)
+  if job or pending_start or ui.layout_waiting or not master then return false end
+  if r.GetGlobalAutomationOverride()>1 or (r.GetPlayStateEx(proj)&4)~=0 then status="Use Read/Trim automation and stop recording before changing Squash.";return false end
+  local staged,old={},{}
   local ok,e=pcall(function()
-    for _,x in ipairs(staged) do if not ui.stage_write(x[1],x[2]) then error("Cannot switch "..x[1].name,0) end end
+    for _,t in ipairs(rows) do
+      local v=ui.track_estimate(t)
+      local a=ui.enh_candidate(t,v,mix)
+      ui.check_stage(t,a[1]>0,stopped())
+      staged[#staged+1]={t,a};old[t]=ui.stage_read(t)
+    end
+    local a=ui.master_config(mm,mix,ui.preview_master_input())
+    ui.check_stage(master,a[1]>0,stopped())
+    staged[#staged+1]={master,a};old[master]=ui.stage_read(master)
+  end)
+  if not ok then status=tostring(e);return false end
+  if not quiet then r.Undo_BeginBlock2(proj) end
+  ok,e=pcall(function()
+    for _,x in ipairs(staged) do if not ui.stage_write(x[1],x[2]) then error("Cannot change Squash: "..x[1].name,0) end end
   end)
   if ok then
-    put("enh:mix",mix);put("enh:mastermode",mm);put("enh:original",original and 1 or 0)
-    local v=not original and ui.enh_ready(mix) and ui.unpack_enh(get(ui.result_key(mix,mm),""),5)
-    status="Mix: "..ui.mix_modes[mix+1].." | Master: "..ui.master_modes[mm+1]
-    if v then status=status.." | "..ui.master_summary(v) end
+    put("enh:mix",mix);put("enh:mastermode",mm);put("enh:valid",0)
+    put("enh:schema",ui.enh_schema);ui.preview_pending=false
+    status="Estimated preview. Auto Mix measures the selected settings."
   else
-    for t,cfg in pairs(old) do pcall(ui.stage_write,t,cfg) end
+    for t,a in pairs(old) do pcall(ui.stage_write,t,a) end
     status=tostring(e)
   end
-  if not quiet then r.Undo_EndBlock2(proj,"N2N Mix: enhancement preset",-1) end
+  if not quiet then r.Undo_EndBlock2(proj,"N2N Mix: Squash preview",-1) end
   return ok
 end
-function ui.finish_enhancement(msg)
-  local success=msg:match("^Enhancement complete")~=nil
-  local verify=msg:match("^Verification complete")~=nil
-  if success then
-    for mode,c in pairs(job.cache) do
-      for t,a in pairs(c.config) do put("enh:cfg:"..mode..":"..t.key,ui.pack_enh(a)) end
-      put("enh:master:"..mode,ui.pack_enh(c.master))
-      for mm=0,4 do
-        local x=c.cal[mm]
-        put(ui.master_key(mode,mm),x and ui.pack_enh(x.config) or "")
-        put(ui.result_key(mode,mm),x and ui.pack_enh(x.result) or "")
+function ui.check_squash(p)
+  for _,t in ipairs(p.rows) do
+    local pre=job.squash_pre[t]
+    local a=ui.stage_read(t)
+    local v,e=ui.enh_aggregate(p.reports[t] or {})
+    if not a or not pre or not v or v.lufs<=-70 then
+      ui.stage_write(t,ui.enh_off())
+      ui.report(t.name..": Squash check unavailable ("..tostring(e or "quiet").."); left off.")
+    else
+      -- The pre-stage baseline is estimated from measured input and the actual gain
+      -- envelope; the selected processed output is measured in this one extra pass.
+      local trim=clamp(pre.lufs-v.lufs,-3,3)
+      local relief=math.max(pre.peak,pre.tp)-math.max(v.peak,v.tp)-trim
+      local budget=job.squash_budget[t] or 0
+      if relief<0.15 or relief>budget+0.75 or v.gr>budget+0.75 then
+        a=ui.enh_off()
+        ui.report(t.name..": Squash bypassed (little benefit or excessive estimated reduction).")
+      else
+        a[9]=trim
+        if a[7]>0 then a[8]=clamp(a[8]+trim,-60,24) end
+        ui.report(string.format("%s: measured Squash output %.2f LUFS-I; estimated relief %.2f dB; trim %+.2f dB.",t.name,v.lufs,relief,trim))
       end
-      put("enh:ready:"..mode,1)
+      ui.stage_write(t,a)
     end
-    put("enh:schema",ui.enh_schema);put("enh:target",master_target());put("enh:valid",1)
-    local mix,mm=job.oldmix,job.oldmaster
-    if not ui.apply_enh_modes(mix,mm,true,job.original) then ui.apply_enh_modes(0,0,true,true) end
-  elseif not verify then
-    -- Cancellation/incomplete analysis restores the exact pre-run settings.
-    for t,a in pairs(job.snapshot or {}) do if valid(t.track) then pcall(ui.stage_write,t,a) end end
   end
 end
-function ui.arm_enh(p)
+function ui.arm_squash(p)
   attach()
   local tok=(math.floor(r.gmem_read(1))%2000000000)+1
-  r.gmem_write(0,0);r.gmem_write(1,tok);r.gmem_write(2,#sections)
-  r.gmem_write(3,p.kind=="enh_pre" and 1 or 2)
+  r.gmem_write(0,0);r.gmem_write(1,tok);r.gmem_write(2,#sections);r.gmem_write(3,2)
   for j,s in ipairs(sections) do r.gmem_write(16+2*(j-1),s.a);r.gmem_write(17+2*(j-1),s.b) end
   p.reports={}
-  if ui.is_enh_measure(p) then
-    for i,t in ipairs(p.rows) do
-      local f=ui.stage_fx(t);if not f then error("Update Mix Stage on "..t.name,0) end
-      p.reports[t]={}
-      r.TrackFX_SetNamedConfigParm(t.track,f,"force_auto_bypass","0")
-      if not r.TrackFX_SetParam(t.track,f,1,i) or not r.TrackFX_SetParam(t.track,f,2,tok) then error("Cannot arm Mix Stage: "..t.name,0) end
-      for k=0,7 do r.gmem_write(1024+(i-1)*8+k,0) end
-      for j=1,#sections do
-        r.gmem_write(4096+((i-1)*256+j-1)*8,0)
-        r.gmem_write(528384+((i-1)*256+j-1)*4,0)
-      end
+  for i,t in ipairs(p.rows) do
+    local f=ui.stage_fx(t);if not f then error("Update Mix Stage on "..t.name,0) end
+    p.reports[t]={}
+    r.TrackFX_SetNamedConfigParm(t.track,f,"force_auto_bypass","0")
+    if not r.TrackFX_SetParam(t.track,f,1,i) or not r.TrackFX_SetParam(t.track,f,2,tok) then error("Cannot arm Squash meter: "..t.name,0) end
+    for k=0,7 do r.gmem_write(1024+(i-1)*8+k,0) end
+    for j=1,#sections do
+      r.gmem_write(4096+((i-1)*256+j-1)*8,0)
+      r.gmem_write(528384+((i-1)*256+j-1)*4,0)
     end
   end
-  p.token=tok;pass=p;r.gmem_write(0,ui.is_enh_measure(p) and 1 or 0)
+  p.token=tok;pass=p;r.gmem_write(0,1)
   r.GetSet_LoopTimeRange2(proj,true,false,sections[1].a,sections[#sections].b+0.1,false)
   note(p.name)
-end
-function ui.complete_enh(p,stats)
-  poll();attach();r.gmem_write(0,0);r.gmem_write(3,0)
-  local c=job.cache[p.mode]
-  if ui.is_enh_measure(p) then
-    for _,t in ipairs(p.rows) do
-      local v,e=ui.enh_aggregate(p.reports[t])
-      if not v then error(t.name..": "..e,0) end
-      if p.kind=="enh_pre" then
-        c.pre[t]=v
-        local a,budget=ui.enh_candidate(t,v,p.mode)
-        c.config[t]=a;c.budget[t]=budget
-        ui.stage_write(t,a)
-      else
-        local pre,a=c.pre[t],c.config[t]
-        if a[1]>0 and pre.lufs>-70 and v.lufs>-70 then
-          -- Preserve the measured loudness balance, not the extra drive.
-          -- Integrated section energies are a bounded estimate, not a whole-song gated LUFS measurement.
-          local trim=clamp(pre.lufs-v.lufs,-3,3)
-          local relief=math.max(pre.peak,pre.tp)-math.max(v.peak,v.tp)-trim
-          if relief<0.15 or relief>c.budget[t]+0.75 or v.gr>c.budget[t]+0.75 then
-            a=ui.enh_off()
-          else
-            a[9]=trim
-            if a[7]>0 then a[8]=clamp(a[8]+trim,-60,24) end
-            ui.report(string.format("%s / %s: estimated peak relief %.2f dB, compensation %+.2f dB, max limiter GR %.2f dB",ui.mix_modes[p.mode+1],t.name,relief,trim,v.gr))
-          end
-        else a=ui.enh_off() end
-        c.config[t]=a;ui.stage_write(t,a)
-      end
-    end
-  elseif p.kind=="enh_master" or p.kind=="enh_calibrate" or p.kind=="enh_verify" then
-    local lufs,pk=stats_value(stats,"LUFSI"),stats_value(stats,"PEAK")
-    local tp=stats_value(stats,"TRUEPEAK") or stats_value(stats,"TRUEPK") or stats_value(stats,"TPEAK") or stats_value(stats,"TPK")
-    if not lufs or not pk or lufs<=-70 then error("No valid master render stats: "..tostring(stats),0) end
-    local v=ui.master_result(lufs,pk,tp)
-    if p.kind=="enh_master" then
-      c.master={lufs,pk,tp or pk};c.baseline=v
-      ui.report(string.format("%s premaster: %.2f LUFS-I, %.2f dBFS sample peak",ui.mix_modes[p.mode+1],lufs,pk))
-    elseif p.kind=="enh_calibrate" then
-      local a=p.config
-      local budget=ui.master_policy(p.mm)
-      local relief=math.max(0,math.max(c.master[2],c.master[3])+a[2]-math.max(v[2],v[3]))
-      local nonlinear=a[4]>0 or a[5]>0 or a[7]>0
-      local acceptable=ui.master_safe(v) and (not nonlinear or relief<=budget+0.5)
-      if acceptable and (not p.best or math.abs(v[1]-master_target())<math.abs(p.best.result[1]-master_target())) then
-        p.best={config=a,result=v}
-      end
-      local next_a
-      if not acceptable or v[5]~=1 then next_a=ui.master_next(p.mm,p.mode,c.master,a,v,p.attempt) end
-      if next_a then
-        p.config=next_a;p.attempt=p.attempt+1;pass=nil;return
-      end
-      if not p.best then
-        -- Bounded nonlinear search exhausted: verify a conservative gain-only fallback.
-        if p.fallback then error("Could not verify safe master for "..ui.mix_modes[p.mode+1].." / "..ui.master_modes[p.mm+1],0) end
-        p.fallback=true
-        local safe=ui.enh_off()
-        safe[2]=clamp(math.min(master_target()-c.master[1],num("enh:ceiling",-2)-math.max(c.master[2],c.master[3])-0.75),-24,24)
-        safe[1]=math.abs(safe[2])>0.001 and 1 or 0
-        p.config=safe;p.attempt=ui.master_max_attempts;pass=nil;return
-      end
-      c.cal[p.mm]=p.best
-      ui.report(ui.mix_modes[p.mode+1].." / "..ui.master_modes[p.mm+1]..": "..ui.master_summary(p.best.result))
-    else
-      local mix,mm=num("enh:mix",0),num("enh:mastermode",0)
-      if num("enh:original",0)~=1 and ui.enh_ready(mix) then
-        put(ui.result_key(mix,mm),ui.pack_enh(v))
-      end
-      last_verified=ui.master_summary(v)
-      ui.report(last_verified)
-    end
-  end
-  pass=nil;job.index=job.index+1
-end
-function ui.start_enhancement(verify)
-  if job or pending_start then return end
-  if not stopped() then status="Stop transport before enhancement analysis.";return end
-  if next(dirty) or next(pan_dirty) or master_dirty then status="Finish mix edits first.";return end
-  if not refresh() then return end
-  if get("run_outcome","")~="complete" then status="Run the original Auto Mix first.";return end
-  if r.AnyTrackSolo(proj) then status="Clear solos before enhancement analysis.";return end
-  local cmd=action_id();if not cmd then status="Native dry-run action not found.";return end
-  if math.abs(r.Master_GetPlayRate(proj)-1)>0.0001 or r.GetGlobalAutomationOverride()>1 then status="Use project rate 1 and Read/Trim automation.";return end
-  local snapshot={}
-  for _,t in ipairs(ui.stage_rows()) do
-    local ok,e=safe_row(t);if not ok then status=e;return end
-    local a=ui.stage_read(t)
-    if not a then status="Update N2N Mix Meter to v0.2.0 (Mix Stage) on "..t.name;return end
-    if r.GetMediaTrackInfo_Value(t.track,"B_MUTE")~=0 then status="Unmute managed tracks before enhancement analysis.";return end
-    if ui.has_volume_envelope(t) or math.abs(r.GetMediaTrackInfo_Value(t.track,"D_VOL")-1)>0.00001 then
-      ui.report("Enhancement: "..t.name.." has downstream fader/volume automation; local peak measurements are pre-fader.")
-    end
-    for k=3,12 do
-      if active_env(r.GetFXEnvelope(t.track,ui.stage_fx(t),k,false)) then status="Remove or disable enhancement parameter automation on "..t.name;return end
-    end
-    snapshot[t]=a
-  end
-  attach();if r.gmem_read(0)==1 then status="Another meter analysis is armed.";return end
-  local q,cache={},{}
-  if verify then q[1]={kind="enh_verify",name="Verify current enhanced master",mode=0}
-  else
-    local c=ui.enh_custom("enh:custom")
-    local mc=ui.enh_custom("enh:mastercustom")
-    local last=(c[1]==100 and c[2]==100 and c[3]==100) and 3 or 4
-    local lastmaster=(mc[1]==100 and mc[2]==100 and mc[3]==100) and 3 or 4
-    for mode=0,last do
-      cache[mode]={pre={},config={},budget={},cal={}}
-      q[#q+1]={kind="enh_begin",mode=mode,name="Prepare "..ui.mix_modes[mode+1]}
-      if mode>0 then
-        for d=0,#rows do
-          local layer=groups[d]
-          if layer and #layer>0 then
-            q[#q+1]={kind="enh_pre",mode=mode,rows=layer,name=ui.mix_modes[mode+1].." / measure layer "..d}
-            q[#q+1]={kind="enh_post",mode=mode,rows=layer,name=ui.mix_modes[mode+1].." / check layer "..d}
-          end
-        end
-      end
-      q[#q+1]={kind="enh_master",mode=mode,name=ui.mix_modes[mode+1].." / master analysis"}
-      for mm=0,lastmaster do
-        q[#q+1]={kind="enh_calibrate",mode=mode,mm=mm,attempt=1,name=ui.mix_modes[mode+1].." / "..ui.master_modes[mm+1].." mastering"}
-      end
-    end
-  end
-  local a,b=r.GetSet_LoopTimeRange2(proj,false,false,0,0,false)
-  r.Undo_BeginBlock2(proj)
-  job={enh=true,verify=verify,queue=q,index=1,kind=verify and "Verify enhancement" or "Analyze enhancement",cmd=cmd,a=a,b=b,cursor=r.GetCursorPositionEx(proj),repeat_state=r.GetSetRepeatEx(proj,-1),ready_at=r.time_precise(),perf={},states={},temporary={},renders=0,snapshot=snapshot,cache=cache,oldmix=clamp(num("enh:mix",0),0,4),oldmaster=clamp(num("enh:mastermode",0),0,4),original=num("enh:original",0)==1}
-  note(verify and "Verifying current mix." or "Analyzing Light, Moderate, Strong and Custom from the original AutoMix.")
-end
-function ui.enh_step()
-  if not pass then
-    local p=job.queue[job.index]
-    if not p then
-      if not job.verify then
-        if not job.cache[4] then job.cache[4]=job.cache[2] end
-        for _,c in pairs(job.cache) do if not c.cal[4] then c.cal[4]=c.cal[2] end end
-      end
-      finish(job.verify and "Verification complete." or "Enhancement complete. Presets ready for live comparison.");return
-    end
-    if p.kind=="enh_begin" then
-      for _,t in ipairs(ui.stage_rows()) do
-        ui.stage_write(t,ui.enh_off())
-        if t~=master then job.cache[p.mode].config[t]=ui.enh_off() end
-      end
-      job.index=job.index+1;return
-    end
-    if p.kind=="enh_calibrate" then
-      local c=job.cache[p.mode]
-      if not p.config then p.config=ui.master_config(p.mm,p.mode,c.master) end
-      -- If the same configuration has already been verified, reuse its measurement.
-      if p.attempt==1 then
-        local key=ui.pack_enh(p.config)
-        if p.config[1]==0 and ui.master_safe(c.baseline) and (p.mode==0 and p.mm==0 or c.baseline[5]==1) then
-          c.cal[p.mm]={config=p.config,result=c.baseline};job.index=job.index+1;return
-        end
-        for _,x in pairs(c.cal) do
-          if x.result[5]==1 and ui.pack_enh(x.config)==key then c.cal[p.mm]=x;job.index=job.index+1;return end
-        end
-      end
-      ui.stage_write(master,p.config)
-    end
-    ui.arm_enh(p);return
-  end
-  job.renders=job.renders+1
-  local _,stats=r.GetSetProjectInfo_String(proj,"RENDER_STATS",tostring(job.cmd),false)
-  ui.complete_enh(pass,stats)
 end
 local function track_diagnostic(t,i,p)
   local f=fx_index(t)
@@ -1654,7 +1506,7 @@ end
 local function complete_pass(stats)
   if not job or not pass then return end
   local done,total=poll()
-  attach();r.gmem_write(0,0)
+  attach();r.gmem_write(0,0);r.gmem_write(3,0)
   local p=pass
   pass=nil
   -- Track calibration requires per-section reports. Master/verification use
@@ -1700,6 +1552,7 @@ local function complete_pass(stats)
     note(string.format("%s: %d/%d reports complete.",p.name,done,total))
   end
   if p.kind=="track" then
+    local check={}
     for _,t in ipairs(p.rows) do
       if not t.skip_analysis then
       ui.set_unity_unless_automated(t)
@@ -1716,53 +1569,93 @@ local function complete_pass(stats)
           v.peak,v.coverage*100,t.base[j] or 0))
       end
       job.temporary[t.track]=nil
+      if job.mix>0 then
+        local v=ui.track_estimate(t,t.reports)
+        local a,budget=ui.enh_candidate(t,v,job.mix)
+        ui.check_stage(t,a[1]>0,false)
+        ui.stage_write(t,a)
+        if a[1]>0 then
+          job.squash_pre[t]=v;job.squash_budget[t]=budget
+          check[#check+1]=t
+        end
+      end
       end
     end
+    -- One additional measurement per routing layer, only if Squash is active.
+    if #check>0 then table.insert(job.queue,job.index+1,{kind="squash_check",name="Check Track Squash ("..#check.." tracks)",rows=check}) end
+  elseif p.kind=="squash_check" then
+    ui.check_squash(p)
   elseif p.kind=="master" then
     local lufs,peak=stats_value(stats,"LUFSI"),stats_value(stats,"PEAK")
+    local tp=stats_value(stats,"TRUEPEAK") or stats_value(stats,"TRUEPK") or stats_value(stats,"TPEAK") or stats_value(stats,"TPK")
     if not lufs or not peak or lufs<=-70 then
-      ui.report("N2N Mix master render: "..tostring(stats).."\n")
+      ui.report("N2N Mix master render: "..tostring(stats))
       error("No valid native master loudness/peak result; see N2N Mix Report",0)
     end
+    local ceiling=clamp(num("enh:ceiling",-2),-3,-0.5)
     local requested=master_target()-lufs
-    local gain=clamp(math.min(requested,peak_ceiling-peak-0.25),-60,30)
-    apply_master(gain)
-    put("mastergain",gain)
-    last_stats=string.format("Master before %.2f LUFS / %.2f dBFS; gain %+.2f dB; estimated %.2f LUFS.",lufs,peak,gain,lufs+gain)
-    if gain<requested-0.1 then last_stats=last_stats.." Peak constrained (gain only; no limiter)." end
+    local gain=clamp(math.min(requested,ceiling-math.max(peak,tp or peak)-0.25),-60,30)
+    apply_master(gain);put("mastergain",gain)
+    put("enh:premaster",ui.pack_enh({lufs,peak,tp or peak}))
+    job.master_input={lufs+gain,peak+gain,(tp or peak)+gain}
+    local a=ui.master_config(job.mm,job.mix,job.master_input)
+    ui.check_stage(master,a[1]>0,false)
+    ui.stage_write(master,a)
+    job.master_config=a
+    last_stats=string.format("Premaster %.2f LUFS / %.2f dBFS; base gain %+.2f dB; Master Squash %s.",lufs,peak,gain,ui.master_modes[job.mm+1])
+    ui.report("Native premaster stats: "..tostring(stats))
     note(last_stats)
   elseif p.kind=="verify" then
     local lufs,peak=stats_value(stats,"LUFSI"),stats_value(stats,"PEAK")
     local tp=stats_value(stats,"TRUEPEAK") or stats_value(stats,"TRUEPK") or stats_value(stats,"TPEAK") or stats_value(stats,"TPK")
     if not lufs or not peak or lufs<=-70 then
-      ui.report("N2N Mix verification render: "..tostring(stats).."\n")
+      ui.report("N2N Mix verification render: "..tostring(stats))
       error("No native verification result; see N2N Mix Report",0)
     end
+    ui.report("Native verification stats: "..tostring(stats))
+    local v=ui.master_result(lufs,peak,tp)
+    local ceiling=clamp(num("enh:ceiling",-2),-3,-0.5)
     local pmax=math.max(peak,tp or peak)
-    local correction=math.min(master_target()-lufs,peak_ceiling-pmax-0.25)
-    local current=num("mastergain",0)
-    local candidate=clamp(current+correction,-60,30)
-    last_verified=string.format("Verified gain-only master: %.2f LUFS-I, %.2f dBFS peak (target %.1f LUFS).",lufs,peak,master_target())
-    if tp then last_verified=last_verified..string.format(" %.2f dBTP.",tp) end
-    -- Refine the legacy gain-only result, never apply an unverified last correction.
-    local need=(pmax>peak_ceiling+0.01 or math.abs(master_target()-lufs)>ui.master_tolerance) and math.abs(candidate-current)>0.10
-    if need and (job.verify_retries or 0)<3 then
-      job.verify_retries=(job.verify_retries or 0)+1
-      apply_master(candidate);put("mastergain",candidate)
-      job.queue[#job.queue+1]={kind="verify",name="Master gain-only recheck",rows={master}}
-      last_verified=last_verified.." Adjusting gain and measuring again."
-    elseif pmax>peak_ceiling+0.01 then
-      error(last_verified.." Peak ceiling was not verified; inspect routing and master FX.",0)
-    elseif lufs<master_target()-ui.master_tolerance then
-      last_verified=last_verified..string.format(" %.2f LU below target; gain-only headroom is limited.",master_target()-lufs)
-    elseif lufs>master_target()+ui.master_tolerance then
-      last_verified=last_verified.." Above target; inspect the master."
+    local correction=math.min(master_target()-lufs,ceiling-pmax-0.25)
+    local over=pmax>ceiling+0.10 or lufs>master_target()+ui.master_tolerance
+    local can_raise=lufs<master_target()-ui.master_tolerance and ceiling-pmax>0.55
+    last_verified=ui.master_summary(v)
+    -- At most one additional full render. Never chase an unreachable target.
+    if (over or can_raise) and not job.master_retry and math.abs(correction)>0.20 then
+      local g=num("mastergain",0)
+      local nextg=clamp(g+correction,-60,30)
+      if math.abs(nextg-g)>0.20 then
+        job.master_retry=true
+        -- Correct after nonlinear processing, not by driving it harder. When
+        -- limiting is active, use the final output trim AND shift its ceiling.
+        local a=ui.stage_read(master) or ui.enh_off()
+        if job.mm>0 and a[1]>0 then
+          local shift=clamp(correction,-6,3)
+          if shift>0 and a[7]>0 then shift=math.min(shift,ceiling-a[8]) end
+          a[9]=clamp(a[9]+shift,-24,24)
+          if a[7]>0 then a[8]=clamp(a[8]+shift,-60,24) end
+          ui.stage_write(master,a)
+        else
+          apply_master(nextg);put("mastergain",nextg)
+        end
+        job.queue[#job.queue+1]={kind="verify",name="Master recheck",rows={master}}
+        last_verified=last_verified.." One correction; remeasuring."
+      else job.master_verified=true end
+    else job.master_verified=true end
+    if job.master_verified then
+      if next(job.states or {}) then ui.report("Measured result uses temporary full-mix mute/solo settings; restored audition may differ.") end
+      put("enh:target",master_target());put("enh:schema",ui.enh_schema)
+      put("enh:measured",ui.pack_enh(v))
+      if pmax>ceiling+0.10 then
+        last_verified=last_verified.." WARNING: peak ceiling not met. Check master routing/FX before export."
+      end
     end
     note(last_verified)
   end
   job.index=job.index+1
 end
 local function arm(p)
+  if p.kind=="squash_check" then ui.arm_squash(p);return end
   attach()
   local tok=(math.floor(r.gmem_read(1))%2000000000)+1
   r.gmem_write(0,0);r.gmem_write(1,tok);r.gmem_write(2,#sections);r.gmem_write(3,0)
@@ -1802,7 +1695,6 @@ local function arm(p)
 end
 local function step()
   if not job or r.time_precise()<job.ready_at then return end
-  if job.enh then ui.enh_step();return end
   if not pass then
     local p=job.queue[job.index]
     if not p then finish("Auto Mix complete. "..last_verified);return end
@@ -1859,10 +1751,15 @@ local function start(policy)
   end
   local a,b=r.GetSet_LoopTimeRange2(proj,false,false,0,0,false)
   r.Undo_BeginBlock2(proj)
-  -- An ordinary AutoMix always calibrates the unenhanced mix.
-  for _,t in ipairs(ui.stage_rows()) do ui.stage_write(t,ui.enh_off()) end
-  put("enh:mix",0);put("enh:mastermode",0);put("enh:original",1);put("enh:valid",0)
-  job={queue=q,index=1,kind="Auto Mix",cmd=cmd,a=a,b=b,cursor=r.GetCursorPositionEx(proj),repeat_state=r.GetSetRepeatEx(proj,-1),ready_at=r.time_precise(),perf={},states={},temporary={},renders=0,keep_solo=policy=="current" and r.AnyTrackSolo(proj)}
+  local mix=clamp(math.floor(num("enh:mix",0)),0,4)
+  local mm=clamp(math.floor(num("enh:mastermode",0)),0,4)
+  put("enh:valid",0);ui.preview_pending=false
+  job={queue=q,index=1,kind="Auto Mix",cmd=cmd,a=a,b=b,cursor=r.GetCursorPositionEx(proj),repeat_state=r.GetSetRepeatEx(proj,-1),ready_at=r.time_precise(),perf={},states={},temporary={},renders=0,keep_solo=policy=="current" and r.AnyTrackSolo(proj),mix=mix,mm=mm,squash_pre={},squash_budget={}}
+  -- Downstream layers retain the measured settings of the preceding layers.
+  for t in pairs(selected) do
+    ui.check_stage(t,false,false)
+    ui.stage_write(t,ui.enh_off())
+  end
   last_verified="";last_stats=""
   -- Persist only an accepted Auto Mix run, not merely opening the dialog.
   last_preset,last_custom=preset,custom
@@ -1881,7 +1778,7 @@ local function start(policy)
         end
       end
     end
-    note(string.format("Audio routing: %d track layers, master and verification.",#q-2))
+    note(string.format("Audio routing: %d track layers, master and verification. Track Squash %s; Master Squash %s.",#q-2,ui.mix_modes[mix+1],ui.master_modes[mm+1]))
     local plan={}
     for _,p in ipairs(q) do
       local names={};for _,t in ipairs(p.rows) do names[#names+1]=t.name end
@@ -3085,7 +2982,7 @@ local function master_options()
     r.ImGui_Separator(ctx)
     r.ImGui_Text(ctx,"Integrated LUFS (LUFS-I)")
     r.ImGui_PushTextWrapPos(ctx,r.ImGui_GetCursorPosX(ctx)+340)
-    r.ImGui_TextWrapped(ctx,string.format("Original Auto Mix: gain-only normalization with a %.1f dBFS sample-peak ceiling. Optional enhancement/mastering are analyzed separately after Auto Mix.",peak_ceiling))
+    r.ImGui_TextWrapped(ctx,"Auto Mix measures only the selected Track Squash and Master Squash. Higher settings allow more processing, not a louder delivery target.")
     r.ImGui_PopTextWrapPos(ctx)
     n=mono_push(true)
     local avail=r.ImGui_GetContentRegionAvail(ctx)
@@ -3178,77 +3075,90 @@ local function alert_window()
     r.ImGui_End(ctx)
   end
 end
+-- One composed panel. All controls share the same baselines, dimensions and
+-- color palette; invisible hit targets are drawn like the existing transport.
+function ui.squash_button(id,label,x,y,w,h,selected,accent)
+  r.ImGui_SetCursorScreenPos(ctx,x,y)
+  local clicked=r.ImGui_InvisibleButton(ctx,"##"..id,w,h)
+  local hovered=r.ImGui_IsItemHovered(ctx)
+  local dl=r.ImGui_GetWindowDrawList(ctx)
+  local fill=selected and (accent or 0xD3B86DFF) or hovered and 0x3B4149FF or 0x282E35FF
+  r.ImGui_DrawList_AddRectFilled(dl,x,y,x+w,y+h,fill,5)
+  if not selected then r.ImGui_DrawList_AddRect(dl,x,y,x+w,y+h,0x414952FF,5,0,1) end
+  centered(dl,x,y,w,h,label,selected and 0x171C22FF or 0xE5E9EEFF)
+  return clicked,hovered
+end
 function ui.enh_controls()
   local mix=clamp(math.floor(num("enh:mix",0)),0,4)
   local mm=clamp(math.floor(num("enh:mastermode",0)),0,4)
-  local function buttons(names,current,tag,is_master)
-    for i,name in ipairs(names) do
-      if i>1 then r.ImGui_SameLine(ctx) end
-      if current==i-1 then r.ImGui_PushStyleColor(ctx,r.ImGui_Col_Button(),0xD3B86DFF) end
-      if r.ImGui_Button(ctx,name.."##"..tag) then
-        if is_master then ui.apply_enh_modes(mix,i-1) else ui.apply_enh_modes(i-1,mm) end
+  local x,y=r.ImGui_GetCursorScreenPos(ctx)
+  local w=r.ImGui_GetContentRegionAvail(ctx)
+  local dl=r.ImGui_GetWindowDrawList(ctx)
+  local pad=12
+  local labelw=126
+  local h=27
+  local gap=4
+  local sx=x+pad+labelw
+  local buttonw=math.min(91,math.floor((w-labelw-330)/5))
+  buttonw=math.max(62,buttonw)
+  local endx=sx+5*buttonw+4*gap
+  local infox=endx+20
+  local cardh=102
+  r.ImGui_DrawList_AddRectFilled(dl,x,y,x+w,y+cardh,0x171C22FF,8)
+  r.ImGui_DrawList_AddRect(dl,x,y,x+w,y+cardh,0x363E47FF,8,0,1)
+  local function draw_label(text,yy)
+    local _,th=r.ImGui_CalcTextSize(ctx,text)
+    r.ImGui_DrawList_AddText(dl,x+pad,yy+(h-th)/2,0xF1F3F5FF,text)
+  end
+  for row=1,2 do
+    local yy=y+pad+(row-1)*(h+7)
+    draw_label(row==1 and "Track Squash" or "Master Squash",yy)
+    for m=0,4 do
+      local selected=(row==1 and mix or mm)==m
+      local click,hover=ui.squash_button("squash_"..row.."_"..m,ui.mix_modes[m+1],sx+m*(buttonw+gap),yy,buttonw,h,selected,0xD3B86DFF)
+      if hover then r.ImGui_SetTooltip(ctx,ui.mix_descriptions[m+1]) end
+      if click then
+        if row==1 then ui.apply_enh_modes(m,mm) else ui.apply_enh_modes(mix,m) end
       end
-      if current==i-1 then r.ImGui_PopStyleColor(ctx) end
-      if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx,(is_master and ui.master_descriptions or ui.mix_descriptions)[i]) end
     end
   end
-  r.ImGui_Text(ctx,"Mix enhancement");r.ImGui_SameLine(ctx);buttons(ui.mix_modes,mix,"mixenh",false)
-  r.ImGui_SameLine(ctx)
-  if r.ImGui_Button(ctx,"Analyze presets##enh") then
-    local ok,e=pcall(ui.start_enhancement,false);if not ok then if job then fail(e) else status=tostring(e) end end
+  r.ImGui_DrawList_AddLine(dl,infox-10,y+12,infox-10,y+76,0x363E47FF,1)
+  local measured=ui.enh_ready()
+  local result=measured and ui.unpack_enh(get("enh:measured",""),5)
+  local state=measured and "MEASURED MIX" or "ESTIMATED PREVIEW"
+  r.ImGui_DrawList_AddText(dl,infox,y+13,measured and 0x9ED2A9FF or 0xD3B86DFF,state)
+  r.ImGui_DrawList_AddText(dl,infox,y+32,0xE5E9EEFF,string.format("%s  /  %.1f LUFS",presets[preset][1],master_target()))
+  local info=result and string.format("Actual %.2f LUFS | %.2f dBFS",result[1],result[2]) or "Auto Mix measures your choices."
+  r.ImGui_DrawList_AddText(dl,infox,y+51,0xAAB4C0FF,info)
+  local bx=x+w-pad-126
+  if bx>infox+190 then
+    local c=ui.squash_button("squash_advanced",ui.enh_open and "Hide settings" or "Advanced",bx,y+12,126,h,false)
+    if c then ui.enh_open=not ui.enh_open end
+    local c2=ui.squash_button("squash_original","Original mix",bx,y+46,126,h,false)
+    if c2 then ui.apply_enh_modes(0,0) end
   end
-  r.ImGui_SameLine(ctx)
-  if r.ImGui_Button(ctx,"Original mix##enh") then ui.apply_enh_modes(0,0,false,true) end
-  r.ImGui_SameLine(ctx)
-  if r.ImGui_Button(ctx,ui.enh_open and "Hide Custom" or "Custom settings") then ui.enh_open=not ui.enh_open end
-  r.ImGui_Text(ctx,"Mastering");r.ImGui_SameLine(ctx);buttons(ui.master_modes,mm,"masterenh",true)
-  r.ImGui_SameLine(ctx)
-  if r.ImGui_Button(ctx,"Verify current##enh") then
-    local ok,e=pcall(ui.start_enhancement,true);if not ok then if job then fail(e) else status=tostring(e) end end
-  end
-  if not ui.enh_ready(mix) or get(ui.master_key(mix,mm),"")=="" then
-    r.ImGui_SameLine(ctx);r.ImGui_Text(ctx,"Analysis needed")
-  end
-  r.ImGui_TextWrapped(ctx,string.format("Delivery target: %s / %.1f LUFS. Higher settings allow more processing, but do not necessarily make the finished recording louder.",presets[preset][1],master_target()))
-  r.ImGui_TextWrapped(ctx,ui.mix_descriptions[mix+1].."  |  "..ui.master_descriptions[mm+1])
-  local result=num("enh:original",0)~=1 and ui.enh_ready(mix) and ui.unpack_enh(get(ui.result_key(mix,mm),""),5)
-  if result then r.ImGui_TextWrapped(ctx,ui.master_summary(result)) end
+  r.ImGui_DrawList_AddText(dl,x+pad,y+82,0xAAB4C0FF,"Higher settings allow more squash, not a louder finished song.")
+  r.ImGui_SetCursorScreenPos(ctx,x,y+cardh+4)
+  r.ImGui_Dummy(ctx,1,1)
   if ui.enh_open then
-    local function custom_controls(prefix,label,master_custom)
-      r.ImGui_Text(ctx,label.."  (100% = factory policy)")
-      for _,v in ipairs({{"S","s"},{"C","c"},{"L","l"}}) do
-        r.ImGui_SameLine(ctx)
-        r.ImGui_SetNextItemWidth(ctx,110)
-        local changed,x=r.ImGui_SliderDouble(ctx,v[1].."##"..prefix..v[2],num(prefix..":"..v[2],100),0,200,"%.0f%%")
-        if changed then
-          put(prefix..":"..v[2],x)
-          if master_custom then for m=0,4 do put(ui.master_key(m,4),"");put(ui.result_key(m,4),"") end
-          else put("enh:ready:4",0) end
-          status="Custom changed: analyze presets again before selecting the new Custom settings."
-        end
+    local function custom_controls(prefix,label)
+      r.ImGui_AlignTextToFramePadding(ctx);r.ImGui_Text(ctx,label)
+      local startx=r.ImGui_GetCursorPosX(ctx)
+      for i,v in ipairs({{"Saturation","s"},{"Clipping","c"},{"Limiting","l"}}) do
+        r.ImGui_SameLine(ctx,startx+150+(i-1)*225)
+        r.ImGui_SetNextItemWidth(ctx,100)
+        local changed,n=r.ImGui_SliderDouble(ctx,v[1].."##"..prefix..v[2],num(prefix..":"..v[2],100),0,200,"%.0f%%")
+        if changed then put(prefix..":"..v[2],n);ui.enh_invalidate() end
       end
-      r.ImGui_SameLine(ctx)
-      if r.ImGui_Button(ctx,"Reset##"..prefix) then
+      r.ImGui_SameLine(ctx,startx+825)
+      if r.ImGui_Button(ctx,"Reset##"..prefix,78,0) then
         for _,k in ipairs({"s","c","l"}) do put(prefix..":"..k,100) end
-        if master_custom then
-          for m=0,4 do
-            put(ui.master_key(m,4),get(ui.master_key(m,2),""));put(ui.result_key(m,4),get(ui.result_key(m,2),""))
-          end
-          if mm==4 and ui.enh_ready(mix) then ui.apply_enh_modes(mix,mm) end
-        else
-          -- A reset is exactly the stored Moderate preset, if it is available.
-          if ui.enh_ready(2) then
-            for _,t in ipairs(rows) do put("enh:cfg:4:"..t.key,get("enh:cfg:2:"..t.key,"")) end
-            put("enh:master:4",get("enh:master:2",""))
-            for k=0,4 do put(ui.master_key(4,k),get(ui.master_key(2,k),""));put(ui.result_key(4,k),get(ui.result_key(2,k),"")) end
-            put("enh:ready:4",1)
-            if mix==4 then ui.apply_enh_modes(mix,mm) end
-          else put("enh:ready:4",0) end
-        end
+        ui.enh_invalidate()
       end
     end
-    custom_controls("enh:custom","Mix Custom",false)
-    custom_controls("enh:mastercustom","Master Custom",true)
+    local n=mono_push(true)
+    custom_controls("enh:custom","Track Custom")
+    custom_controls("enh:mastercustom","Master Custom")
     -- A track override is an allowance, not a forced effect. Global Off always wins.
     if #rows>0 then
       r.ImGui_Separator(ctx)
@@ -3284,7 +3194,7 @@ function ui.enh_controls()
         r.ImGui_SameLine(ctx);r.ImGui_Text(ctx,roles[t.role] or "Unclassified")
         if mode==4 then
           local prefix="enh:trackcustom:"..t.key
-          r.ImGui_Text(ctx,"Track Custom (100% = Moderate)")
+          r.ImGui_Text(ctx,"Track Custom (100% = Mid)")
           for _,v in ipairs({{"S","s"},{"C","c"},{"L","l"}}) do
             r.ImGui_SameLine(ctx);r.ImGui_SetNextItemWidth(ctx,105)
             local changed,x=r.ImGui_SliderDouble(ctx,v[1].."##"..prefix..v[2],num(prefix..":"..v[2],100),0,200,"%.0f%%")
@@ -3296,7 +3206,7 @@ function ui.enh_controls()
             ui.enh_invalidate()
           end
         end
-        r.ImGui_TextWrapped(ctx,"Overrides take effect after analysis. Mix Enhancement Off bypasses them all.")
+        r.ImGui_TextWrapped(ctx,"Overrides are previewed immediately. Track Squash Off bypasses them all.")
       end
     end
     r.ImGui_SetNextItemWidth(ctx,130)
@@ -3305,7 +3215,8 @@ function ui.enh_controls()
       put("enh:ceiling",x)
       ui.enh_invalidate()
     end
-    r.ImGui_TextWrapped(ctx,"Custom S/C/L controls are relative allowances. 100% matches the Moderate or Balanced factory policy. Reanalyze after changes. Each available combination is measured against the same delivery target; limits may prevent reaching it.")
+    r.ImGui_TextWrapped(ctx,"100% = Mid. Changes are estimated until Auto Mix. Master and track settings share the selected delivery target.")
+    r.ImGui_PopStyleColor(ctx,n)
   end
 end
 local function draw()
@@ -3342,7 +3253,7 @@ local function draw()
   local min_w=math.max(LEFT_W,300)+ALL_W+12+math.max(section_w,cell_palette_width()+2*(notation_width()+8))+28
   -- Keep the added launcher clear of the centered tool palette even when
   -- the Role and Timbre columns are collapsed.
-  min_w=math.max(min_w,2*transport_w+cell_palette_width()-LEFT_W-ALL_W+52)
+  min_w=math.max(min_w,2*transport_w+cell_palette_width()-LEFT_W-ALL_W+52,1120)
   r.ImGui_SetNextWindowSizeConstraints(ctx,min_w,300,100000,100000)
   r.ImGui_SetNextWindowSize(ctx,math.max(1300,min_w),480,r.ImGui_Cond_FirstUseEver())
   r.ImGui_SetNextWindowBgAlpha(ctx,1)
@@ -3656,8 +3567,9 @@ if edit_mode~="levels" and edit_mode~="pan" and edit_mode~="targets" and edit_mo
 -- Retire the earlier preview cache without editing the legacy gain envelopes.
 refresh()
 if num("enh:schema",0)~=ui.enh_schema then
-  put("enh:valid",0)
-  if master then ui.apply_enh_modes(0,0,true,true) end
+  put("enh:valid",0);put("enh:schema",ui.enh_schema)
+  -- Retire the old exhaustive preset cache, preserving the selected IDs.
+  ui.preview_pending=true
 end
 local function loop()
   if not ui.project_alive() then
@@ -3712,6 +3624,10 @@ local function loop()
     end
   elseif not ui.layout_waiting then
     install_visible_position()
+    if ui.preview_pending and not pending_start and (r.GetPlayStateEx(proj)&4)==0 then
+      ui.preview_pending=false
+      ui.apply_enh_modes(clamp(math.floor(num("enh:mix",0)),0,4),clamp(math.floor(num("enh:mastermode",0)),0,4),true)
+    end
     if r.time_precise()>=(ui.gain_scan_at or 0) then
       ui.gain_scan_at=r.time_precise()+0.25
       for _,t in ipairs(rows) do
