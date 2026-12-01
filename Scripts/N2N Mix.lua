@@ -1,5 +1,5 @@
 -- @description N2N Mix
--- @version 0.2.37
+-- @version 0.2.38
 -- @noindex
 -- Live estimated Track/Master Squash; Auto Mix measures only the selected settings.
 local r=reaper
@@ -3125,8 +3125,9 @@ function ui.enh_controls()
   r.ImGui_DrawList_AddLine(dl,infox-10,y+12,infox-10,y+76,0x363E47FF,1)
   local measured=ui.enh_ready()
   local result=measured and ui.unpack_enh(get("enh:measured",""),5)
-  local state=measured and "MEASURED MIX" or "ESTIMATED PREVIEW"
-  r.ImGui_DrawList_AddText(dl,infox,y+13,measured and 0x9ED2A9FF or 0xD3B86DFF,state)
+  local warning=result and result[5]~=1
+  local state=warning and "MEASURED / CHECK LEVELS" or measured and "MEASURED MIX" or "ESTIMATED PREVIEW"
+  r.ImGui_DrawList_AddText(dl,infox,y+13,measured and not warning and 0x9ED2A9FF or 0xD3B86DFF,state)
   r.ImGui_DrawList_AddText(dl,infox,y+32,0xE5E9EEFF,string.format("%s  /  %.1f LUFS",presets[preset][1],master_target()))
   local info=result and string.format("Actual %.2f LUFS | %.2f dBFS",result[1],result[2]) or "Auto Mix measures your choices."
   r.ImGui_DrawList_AddText(dl,infox,y+51,0xAAB4C0FF,info)
@@ -3268,26 +3269,33 @@ local function draw()
     local wx,wy=r.ImGui_GetWindowPos(ctx)
     local ww,wh=r.ImGui_GetWindowSize(ctx)
     alert_x,alert_y=wx+ww/2,wy+wh/2
-    local nmono=mono_push(true)
-    r.ImGui_PushStyleVar(ctx,r.ImGui_StyleVar_FrameRounding(),5)
-    r.ImGui_PushStyleColor(ctx,r.ImGui_Col_Button(),0xDADADAFF)
-    if not job then
-      if pending_start then r.ImGui_Button(ctx,"Preparing...") else
-        ui.target_x,ui.target_y=r.ImGui_GetCursorScreenPos(ctx)
-        button("Auto Mix",show_target_popup)
-      end
-    else button("Cancel",function() finish("Cancelled. Undo to revert partial changes.") end) end
-    r.ImGui_PopStyleVar(ctx)
-    r.ImGui_PopStyleColor(ctx,nmono+1)
-    if not job then
-      same()
-      local n=mono_push(true)
-      r.ImGui_PushStyleVar(ctx,r.ImGui_StyleVar_FrameRounding(),5)
-      if r.ImGui_Button(ctx,show_parameters and "Hide Envelope Lanes" or "Show Envelope Lanes",155,0) then set_parameters_visible() end
-      r.ImGui_PopStyleVar(ctx)
-      r.ImGui_PopStyleColor(ctx,n)
+    local hx,hy=r.ImGui_GetCursorScreenPos(ctx)
+    local hw=r.ImGui_GetContentRegionAvail(ctx)
+    local dl=r.ImGui_GetWindowDrawList(ctx)
+    local bh=30
+    r.ImGui_DrawList_AddRectFilled(dl,hx,hy,hx+hw,hy+bh+12,0x171C22FF,7)
+    r.ImGui_DrawList_AddRect(dl,hx,hy,hx+hw,hy+bh+12,0x363E47FF,7,0,1)
+    ui.target_x,ui.target_y=hx+6,hy+6
+    local action=job and "Cancel" or pending_start and "Preparing..." or "Auto Mix"
+    if ui.squash_button("mix_action",action,hx+6,hy+6,110,bh,true,0xD3B86DFF) then
+      if job then finish("Cancelled. Undo to revert partial changes.") elseif not pending_start then show_target_popup() end
     end
-    same();r.ImGui_TextWrapped(ctx,status)
+    local textx=hx+130
+    if not job then
+      if ui.squash_button("mix_lanes",show_parameters and "Hide Envelopes" or "Show Envelopes",hx+124,hy+6,150,bh,false) then set_parameters_visible() end
+      textx=hx+286
+    end
+    -- Clip long status messages to the fixed header. Full text remains available
+    -- in the hover tooltip and project report, without shifting any controls.
+    r.ImGui_SetCursorScreenPos(ctx,textx,hy+6)
+    r.ImGui_InvisibleButton(ctx,"##mix_status",math.max(1,hx+hw-12-textx),bh)
+    if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx,status) end
+    r.ImGui_DrawList_PushClipRect(dl,textx,hy+6,hx+hw-12,hy+6+bh,true)
+    local _,th=r.ImGui_CalcTextSize(ctx,status)
+    r.ImGui_DrawList_AddText(dl,textx,hy+6+(bh-th)/2,0xC9D1DBFF,status:gsub("[\r\n]"," "))
+    r.ImGui_DrawList_PopClipRect(dl)
+    r.ImGui_SetCursorScreenPos(ctx,hx,hy+bh+15)
+    r.ImGui_Dummy(ctx,1,1)
     if not job and not pending_start then ui.enh_controls() end
     if job then
       local d,n=poll()

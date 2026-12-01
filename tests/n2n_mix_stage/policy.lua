@@ -25,23 +25,21 @@ assert(u.enh_candidate(drums,{lufs=-12,peak=-10,tp=-10},3)[1]==0)
 eq(u.master_config(0,0,{-18,-2,-2}),u.enh_off())
 eq(u.master_config(2,1,{-18,-2,-2}),u.master_config(4,1,{-18,-2,-2}))
 local ample={-20,-12,-11.7}
-for mode=0,4 do
+for mode=1,4 do
   local a=u.master_config(mode,2,ample)
   assert(math.abs(a[2]-6)<1e-9 and a[4]==0 and a[5]==0 and a[7]==0)
 end
 local tight={-18,-2,-1.9}
 local gain=u.master_config(0,2,tight)
-assert(gain[2]<0 and gain[7]==0)
+eq(gain,u.enh_off())
 local nat=u.master_config(1,2,tight)
 local bal=u.master_config(2,2,tight)
 local dense=u.master_config(3,2,tight)
 assert(nat[2]<bal[2] and bal[2]<dense[2] and nat[7]==1)
 assert(dense[2]<=4-0.35+1e-9)
 local measured=u.master_result(-14,-1.7,-1.5)
-assert(measured[5]==0 and not u.master_safe(measured))
-local correction=u.master_next(3,2,tight,dense,measured,1)
-assert(correction and correction[2]<dense[2])
-assert(u.master_next(3,2,tight,dense,measured,4)==nil)
+assert(measured[5]==0)
+assert(u.master_summary(measured):find("Peak limit not verified",1,true))
 assert(u.master_result(-14.1,-2.2,-2.05)[5]==1)
 assert(u.master_result(-16,-2.2,-2.05)[5]==0)
 local values={}
@@ -58,4 +56,21 @@ values["enh:trackcustom:drums:s"]=0
 values["enh:trackcustom:drums:c"]=0
 values["enh:trackcustom:drums:l"]=0
 assert(u.enh_candidate(drums,v,3)[1]==0)
-print("Enhancement, track overrides and bounded mastering policy assertions passed")
+env.sections={{a=0,b=2},{a=2,b=4}}
+env.defaults={-22,-24,-25,-25}
+local track={role=3,depth=0,target=-25,base={-3,3},reports={
+  {state=1,lufs=-22,peak=-4,tp=-3.9},{state=1,lufs=-28,peak=-10,tp=-9.9}}}
+local e,known=u.track_estimate(track)
+assert(known and math.abs(e.lufs+25)<1e-8 and e.peak==-7)
+track.reports={}
+local rough,known=u.track_estimate(track)
+assert(not known and rough.lufs==-25 and rough.peak>rough.lufs)
+track.reports={{state=2},{state=2}}
+local silent,known=u.track_estimate(track)
+assert(known and silent.lufs==-1000)
+assert(u.enh_candidate(track,silent,3)[1]==0)
+assert(u.mix_modes[3]=="Mid" and u.mix_modes[4]=="Heavy")
+assert(u.master_modes==u.mix_modes)
+assert(not src:find("function ui.start_enhancement",1,true))
+assert(not src:find("Analyze presets",1,true))
+print("Squash preview, track overrides and selected mastering policy assertions passed")
