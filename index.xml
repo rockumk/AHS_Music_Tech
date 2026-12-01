@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<index version="1" name="AHS_Music_Tech" commit="cf64d983a4648788447fc48c6f429211ea979645">
+<index version="1" name="AHS_Music_Tech" commit="76a0d841759bef5cbb933f34ad75e69700fda069">
   <category name="Data/DrumArranger">
     <reapack name="[8-BIT] 01 Game Over.txt" type="midinotenames">
       <version name="1.2" author="Rock Kennedy" time="2026-03-31T03:52:35Z">
@@ -526,6 +526,9 @@
       <version name="1.0" author="Rock Kennedy" time="2026-03-22T21:40:03Z">
         <source>https://github.com/rockumk/AHS_Music_Tech/raw/a3c66135e1f8fc0fe5aa4a0ffe1d8ea3d09c5ea0/Effects/32_to_2_Downmix_N2N.jsfx</source>
       </version>
+      <version name="1.1" author="Rock Kennedy" time="2026-12-01T04:06:25Z">
+        <source>https://github.com/rockumk/AHS_Music_Tech/raw/76a0d841759bef5cbb933f34ad75e69700fda069/Effects/32_to_2_Downmix_N2N.jsfx</source>
+      </version>
     </reapack>
     <reapack name="Back2Key_N2N.jsfx" type="effect" desc="Back2Key_N2N">
       <metadata>
@@ -703,8 +706,8 @@
 {\colortbl;\red255\green0\blue0;\red0\green0\blue255;}
 \widowctrl\hyphauto
 
-{\pard \ql \f0 \sa180 \li0 \fi0 \outlinelevel0 \b \fs36 N2N Arp v12.2.9\par}
-{\pard \ql \f0 \sa0 \li360 \fi-360 \bullet \tx360\tab FEATURE: Velocity Scaling\sa180\par}
+{\pard \ql \f0 \sa180 \li0 \fi0 \outlinelevel0 \b \fs36 N2N Arp v12.4.0\par}
+{\pard \ql \f0 \sa0 \li360 \fi-360 \bullet \tx360\tab Shared song form, revised sections, independent OFF, and pattern library.\sa180\par}
 }
 ]]></description>
       </metadata>
@@ -780,6 +783,9 @@
       <version name="12.2.9" author="Rock Kennedy" time="2026-11-18T23:56:49Z">
         <source>https://github.com/rockumk/AHS_Music_Tech/raw/ffee7dd2b68c10335f66668c48b7dffe8170e0a7/Effects/N2N%20Arp.jsfx</source>
       </version>
+      <version name="12.4.0" author="Rock Kennedy" time="2026-12-01T04:06:25Z">
+        <source>https://github.com/rockumk/AHS_Music_Tech/raw/76a0d841759bef5cbb933f34ad75e69700fda069/Effects/N2N%20Arp.jsfx</source>
+      </version>
     </reapack>
     <reapack name="N2N Drum Arranger.jsfx" type="effect" desc="N2N Drum Arranger">
       <metadata>
@@ -787,8 +793,8 @@
 {\colortbl;\red255\green0\blue0;\red0\green0\blue255;}
 \widowctrl\hyphauto
 
-{\pard \ql \f0 \sa180 \li0 \fi0 \outlinelevel0 \b \fs36 N2N Drum Arranger v7.7.13 -\par}
-{\pard \ql \f0 \sa180 \li0 \fi0 ADDED CUE SETTING ADDED PATTERN MUTE ADDED FALLBACK PATTERN SYSTEM\par}
+{\pard \ql \f0 \sa180 \li0 \fi0 \outlinelevel0 \b \fs36 N2N Drum Arranger v7.8.0 -\par}
+{\pard \ql \f0 \sa180 \li0 \fi0 GMEM song-form following, independent power switch, and pattern library.\par}
 }
 ]]></description>
       </metadata>
@@ -1102,6 +1108,10 @@
         <source>https://github.com/rockumk/AHS_Music_Tech/raw/1834049ad2ce9254716829faf88c938442621400/Effects/N2N%20Drum%20Arranger.jsfx</source>
         <source type="data" file="AHS_Music_Tech/DrumArranger/Zero Based MIDI.txt">https://github.com/rockumk/AHS_Music_Tech/raw/1834049ad2ce9254716829faf88c938442621400/Data/DrumArranger/Zero%20Based%20MIDI.txt</source>
       </version>
+      <version name="7.8.0" author="Rock Kennedy" time="2026-12-01T04:06:25Z">
+        <source>https://github.com/rockumk/AHS_Music_Tech/raw/76a0d841759bef5cbb933f34ad75e69700fda069/Effects/N2N%20Drum%20Arranger.jsfx</source>
+        <source type="data" file="AHS_Music_Tech/DrumArranger/Zero Based MIDI.txt">https://github.com/rockumk/AHS_Music_Tech/raw/76a0d841759bef5cbb933f34ad75e69700fda069/Data/DrumArranger/Zero%20Based%20MIDI.txt</source>
+      </version>
     </reapack>
     <reapack name="N2N Dynamics Lite.jsfx" type="effect" desc="N2N Dynamics Lite">
       <metadata>
@@ -1119,6 +1129,20 @@
       </version>
       <version name="1.1" author="Rock Kennedy" time="2026-11-30T04:23:27Z">
         <source>https://github.com/rockumk/AHS_Music_Tech/raw/cf64d983a4648788447fc48c6f429211ea979645/Effects/N2N%20Dynamics%20Lite.jsfx</source>
+      </version>
+    </reapack>
+    <reapack name="N2N Mix Meter.jsfx" type="effect" desc="N2N Mix Meter (Mix Stage)">
+      <metadata>
+        <description><![CDATA[{\rtf1\ansi\deff0{\fonttbl{\f0 \fswiss Helvetica;}{\f1 \fmodern Courier;}}
+{\colortbl;\red255\green0\blue0;\red0\green0\blue255;}
+\widowctrl\hyphauto
+
+{\pard \ql \f0 \sa180 \li0 \fi0 Stereo K-weighted gated energy measurement and gain control. Reference: ITU-R BS.1770, Annex 1. Sample peak only, not true peak. Diagnostic protocol v1: section times in seconds; results per occurrence. Optional oversampled saturation/clipping and linked lookahead peak control. Legacy parameters 1-3 and gmem reports preserved. Extended peak estimates are not certified dBTP. Fixed latency is reported even when enhancement is off for seamless switching.\par}
+}
+]]></description>
+      </metadata>
+      <version name="0.2.1" author="Rock Kennedy" time="2026-12-01T04:06:25Z">
+        <source>https://github.com/rockumk/AHS_Music_Tech/raw/76a0d841759bef5cbb933f34ad75e69700fda069/Effects/N2N%20Mix%20Meter.jsfx</source>
       </version>
     </reapack>
     <reapack name="N2N Scale Drone.jsfx" type="effect" desc="N2N Scale Drone">
@@ -1762,9 +1786,32 @@
         <source main="main">https://github.com/rockumk/AHS_Music_Tech/raw/0c7cd494bd89b12efcced889cdc02ce366d1fa57/Scripts/mactest.lua</source>
       </version>
     </reapack>
+    <reapack name="N2N Cue.lua" type="script" desc="N2N Cue">
+      <metadata>
+        <description><![CDATA[{\rtf1\ansi\deff0{\fonttbl{\f0 \fswiss Helvetica;}{\f1 \fmodern Courier;}}
+{\colortbl;\red255\green0\blue0;\red0\green0\blue255;}
+\widowctrl\hyphauto
+
+{\pard \ql \f0 \sa180 \li0 \fi0 \outlinelevel0 \b \fs36 N2N Cue\par}
+{\pard \ql \f0 \sa0 \li360 \fi-360 \bullet \tx360\tab Live and layout cuing of N2N drum and arp patterns\sa180\par}
+}
+]]></description>
+      </metadata>
+      <version name="4.1.3" author="Rock Kennedy" time="2026-12-01T04:06:25Z">
+        <source main="main">https://github.com/rockumk/AHS_Music_Tech/raw/76a0d841759bef5cbb933f34ad75e69700fda069/Scripts/N2N%20Cue.lua</source>
+      </version>
+    </reapack>
     <reapack name="N2N Drum Layout Tool.lua" type="script" desc="N2N Drum Layout Tool">
       <version name="2.4" author="Rock Kennedy + ChatGPT" time="2026-01-20T04:56:27Z">
         <source main="main">https://github.com/rockumk/AHS_Music_Tech/raw/8d7b6f0256fc9a96bbf7a73625cf9505a3b1af86/Scripts/N2N%20Drum%20Layout%20Tool.lua</source>
+      </version>
+      <version name="2.5" author="Rock Kennedy + ChatGPT" time="2026-12-01T04:06:25Z">
+        <source main="main">https://github.com/rockumk/AHS_Music_Tech/raw/76a0d841759bef5cbb933f34ad75e69700fda069/Scripts/N2N%20Drum%20Layout%20Tool.lua</source>
+      </version>
+    </reapack>
+    <reapack name="N2N Mix.lua" type="script" desc="lower()">
+      <version name="0.2.40" author="Rock Kennedy" time="2026-12-01T04:06:25Z">
+        <source main="main">https://github.com/rockumk/AHS_Music_Tech/raw/76a0d841759bef5cbb933f34ad75e69700fda069/Scripts/N2N%20Mix.lua</source>
       </version>
     </reapack>
     <reapack name="N2N Topline.lua" type="script" desc="N2N Topline">
@@ -1791,44 +1838,8 @@
       <version name="5.3" author="Rock Kennedy and Gemini 4 Hydrogen (which did an absolutely fabulous job of transforming the vision into solid Lua code)" time="2026-11-18T01:46:32Z">
         <source main="main">https://github.com/rockumk/AHS_Music_Tech/raw/a72909b4a5b6ddaa632e48a4fc2a888d88c185a4/Scripts/N2N%20Topline.lua</source>
       </version>
-    </reapack>
-    <reapack name="N2NCue.lua" type="script" desc="N2NCue">
-      <metadata>
-        <description><![CDATA[{\rtf1\ansi\deff0{\fonttbl{\f0 \fswiss Helvetica;}{\f1 \fmodern Courier;}}
-{\colortbl;\red255\green0\blue0;\red0\green0\blue255;}
-\widowctrl\hyphauto
-
-{\pard \ql \f0 \sa180 \li0 \fi0 \outlinelevel0 \b \fs36 N2NCue\par}
-{\pard \ql \f0 \sa0 \li360 \fi-360 \bullet \tx360\tab Live and layout cuing of N2N drum and arp patterns\sa180\par}
-}
-]]></description>
-      </metadata>
-      <version name="3.4" author="Rock Kennedy" time="2026-02-03T05:30:23Z">
-        <source main="main">https://github.com/rockumk/AHS_Music_Tech/raw/2be8bb0ef1ced2e997013c6f7369145a55738f9c/Scripts/N2NCue.lua</source>
-      </version>
-      <version name="3.5" author="Rock Kennedy" time="2026-02-05T02:09:24Z">
-        <source main="main">https://github.com/rockumk/AHS_Music_Tech/raw/e07178214ad61f5aea5f0e4bc23a31dbf2fec6eb/Scripts/N2NCue.lua</source>
-      </version>
-      <version name="3.5.1" author="Rock Kennedy" time="2026-02-05T03:14:35Z">
-        <source main="main">https://github.com/rockumk/AHS_Music_Tech/raw/98ad403cf6657546ba9d59365bfc0a8b203b73c4/Scripts/N2NCue.lua</source>
-      </version>
-      <version name="3.5.2" author="Rock Kennedy" time="2026-02-06T02:44:09Z">
-        <source main="main">https://github.com/rockumk/AHS_Music_Tech/raw/27a326603b79ce56e0317f56594d736f8faf9535/Scripts/N2NCue.lua</source>
-      </version>
-      <version name="3.5.3" author="Rock Kennedy" time="2026-02-06T04:04:25Z">
-        <source main="main">https://github.com/rockumk/AHS_Music_Tech/raw/4283e9e033f81e80a7336f0473214b71733922a8/Scripts/N2NCue.lua</source>
-      </version>
-      <version name="3.5.4" author="Rock Kennedy" time="2026-02-06T04:21:21Z">
-        <source main="main">https://github.com/rockumk/AHS_Music_Tech/raw/c41a4a86241100d30b266262f2c2581575ee19cb/Scripts/N2NCue.lua</source>
-      </version>
-      <version name="3.5.5" author="Rock Kennedy" time="2026-02-06T04:32:44Z">
-        <source main="main">https://github.com/rockumk/AHS_Music_Tech/raw/80d6fb97cb0c9d0760cc914a6d5d50ccde7dbe33/Scripts/N2NCue.lua</source>
-      </version>
-      <version name="3.5.6" author="Rock Kennedy" time="2026-02-06T04:57:32Z">
-        <source main="main">https://github.com/rockumk/AHS_Music_Tech/raw/f5df7abfec0a2904a4c43bf46a6a3462e4ec8799/Scripts/N2NCue.lua</source>
-      </version>
-      <version name="4.0.0" author="Rock Kennedy" time="2026-04-16T02:23:50Z">
-        <source main="main">https://github.com/rockumk/AHS_Music_Tech/raw/4bd8317b9efe690aee7540de458b321ed9c45117/Scripts/N2NCue.lua</source>
+      <version name="5.4" author="Rock Kennedy and Gemini 4 Hydrogen (which did an absolutely fabulous job of transforming the vision into solid Lua code)" time="2026-12-01T04:06:25Z">
+        <source main="main">https://github.com/rockumk/AHS_Music_Tech/raw/76a0d841759bef5cbb933f34ad75e69700fda069/Scripts/N2N%20Topline.lua</source>
       </version>
     </reapack>
     <reapack name="RestartRecording.lua" type="script" desc="RestartRecording">
@@ -1941,6 +1952,9 @@
       <version name="2.0" time="2026-04-07T02:37:10Z">
         <source main="main">https://github.com/rockumk/AHS_Music_Tech/raw/f792b1f8be9da87d324a474b8aee64150f29c60d/Scripts/Notes2Numbers/N2N_Drum_System.lua</source>
       </version>
+      <version name="2.2" time="2026-12-01T04:06:25Z">
+        <source main="main">https://github.com/rockumk/AHS_Music_Tech/raw/76a0d841759bef5cbb933f34ad75e69700fda069/Scripts/Notes2Numbers/N2N_Drum_System.lua</source>
+      </version>
     </reapack>
     <reapack name="Numbers2Notes.lua" type="script" desc="Numbers2Notes">
       <metadata>
@@ -1948,7 +1962,7 @@
 {\colortbl;\red255\green0\blue0;\red0\green0\blue255;}
 \widowctrl\hyphauto
 
-{\pard \ql \f0 \sa180 \li0 \fi0 \outlinelevel0 \b \fs36 Numbers2Notes 2.0.3\par}
+{\pard \ql \f0 \sa180 \li0 \fi0 \outlinelevel0 \b \fs36 Numbers2Notes 2.0.4\par}
 {\pard \ql \f0 \sa180 \li0 \fi0 Nashville Number System Style Chord Charting for Reaper. Now includes automated setup wizard and non-destructive track handling.\par}
 }
 ]]></description>
@@ -2424,6 +2438,17 @@ Auto Reload of Last Numbers2Notes Session]]></changelog>
         <source file="numbers2notes_musictheory.lua">https://github.com/rockumk/AHS_Music_Tech/raw/dae7a887788e07eb31a2d98ea2ae0b146640b711/Scripts/Notes2Numbers/numbers2notes_musictheory.lua</source>
         <source file="numbers2notes_songs.lua">https://github.com/rockumk/AHS_Music_Tech/raw/dae7a887788e07eb31a2d98ea2ae0b146640b711/Scripts/Notes2Numbers/numbers2notes_songs.lua</source>
         <source file="numbers2notes_spectrum.lua">https://github.com/rockumk/AHS_Music_Tech/raw/dae7a887788e07eb31a2d98ea2ae0b146640b711/Scripts/Notes2Numbers/numbers2notes_spectrum.lua</source>
+      </version>
+      <version name="2.0.4" author="Rock Kennedy" time="2026-12-01T04:06:25Z">
+        <source main="main">https://github.com/rockumk/AHS_Music_Tech/raw/76a0d841759bef5cbb933f34ad75e69700fda069/Scripts/Notes2Numbers/Numbers2Notes.lua</source>
+        <source file="numbers2notes_advanced_user_setup.lua">https://github.com/rockumk/AHS_Music_Tech/raw/76a0d841759bef5cbb933f34ad75e69700fda069/Scripts/Notes2Numbers/numbers2notes_advanced_user_setup.lua</source>
+        <source file="numbers2notes_config.lua">https://github.com/rockumk/AHS_Music_Tech/raw/76a0d841759bef5cbb933f34ad75e69700fda069/Scripts/Notes2Numbers/numbers2notes_config.lua</source>
+        <source file="numbers2notes_form.lua">https://github.com/rockumk/AHS_Music_Tech/raw/76a0d841759bef5cbb933f34ad75e69700fda069/Scripts/Notes2Numbers/numbers2notes_form.lua</source>
+        <source file="numbers2notes_gmem.lua">https://github.com/rockumk/AHS_Music_Tech/raw/76a0d841759bef5cbb933f34ad75e69700fda069/Scripts/Notes2Numbers/numbers2notes_gmem.lua</source>
+        <source file="numbers2notes_help.lua">https://github.com/rockumk/AHS_Music_Tech/raw/76a0d841759bef5cbb933f34ad75e69700fda069/Scripts/Notes2Numbers/numbers2notes_help.lua</source>
+        <source file="numbers2notes_musictheory.lua">https://github.com/rockumk/AHS_Music_Tech/raw/76a0d841759bef5cbb933f34ad75e69700fda069/Scripts/Notes2Numbers/numbers2notes_musictheory.lua</source>
+        <source file="numbers2notes_songs.lua">https://github.com/rockumk/AHS_Music_Tech/raw/76a0d841759bef5cbb933f34ad75e69700fda069/Scripts/Notes2Numbers/numbers2notes_songs.lua</source>
+        <source file="numbers2notes_spectrum.lua">https://github.com/rockumk/AHS_Music_Tech/raw/76a0d841759bef5cbb933f34ad75e69700fda069/Scripts/Notes2Numbers/numbers2notes_spectrum.lua</source>
       </version>
     </reapack>
   </category>
