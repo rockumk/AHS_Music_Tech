@@ -1,5 +1,5 @@
 -- @description N2N Mix
--- @version 0.2.33
+-- @version 0.2.34
 -- @noindex
 -- Mix Stage preview. Requires N2N Mix Meter.jsfx v0.2.0 or later for optional enhancement.
 local r=reaper
@@ -3020,6 +3020,71 @@ local function alert_window()
     r.ImGui_End(ctx)
   end
 end
+-- Matching is monitor-only, never part of the project render chain.
+function ui.audition_stop()
+  ui.audition=false
+  r.gmem_attach("N2N_Mix_Audition_v1")
+  r.gmem_write(2,0);r.gmem_write(1,0);attach()
+end
+function ui.audition_fx()
+  local p=r.EnumProjects(-1,"")
+  if not p then return nil end
+  local t=r.GetMasterTrack(p)
+  for i=0,r.TrackFX_GetRecCount(t)-1 do
+    local f=0x1000000+i
+    local _,n=r.TrackFX_GetFXName(t,f,"")
+    if n:find("N2N Mix Audition",1,true) then return t,f end
+  end
+end
+function ui.audition_toggle()
+  if ui.audition then ui.audition_stop();return end
+  if not ui.enh_ready(0) then status="Analyze presets before enabling matched listening.";return end
+  local t,f=ui.audition_fx()
+  if not t then
+    t=r.GetMasterTrack(proj)
+    local ix=r.TrackFX_AddByName(t,"JS: N2N Mix Audition.jsfx",true,-1000-r.TrackFX_GetRecCount(t))
+    if ix<0 then r.TrackFX_AddByName(t,"JS: N2N Mix Audition",true,-1000-r.TrackFX_GetRecCount(t)) end
+    t,f=ui.audition_fx()
+  end
+  if not t or not f then status="Install N2N Mix Audition.jsfx in Monitoring FX to match listening loudness.";return end
+  if not r.TrackFX_GetEnabled(t,f) or r.TrackFX_GetOffline(t,f) then status="Enable N2N Mix Audition in Monitoring FX.";return end
+  ui.audition=true
+  status="Matched listening: monitor-only attenuation, measured when verified, estimated otherwise."
+end
+function ui.audition_lufs(mix,mm)
+  local measured=tonumber(get("enh:audition:"..mix..":"..mm,""))
+  if measured then return measured,true end
+  local v=ui.unpack_enh(get("enh:master:"..mix,""),3) or ui.unpack_enh(get("enh:master:"..mix,""),2)
+  if not v then return nil,false end
+  local a=ui.master_config(mm,mix,v)
+  return v[1]+(a[1]>0 and a[2] or 0),mm==0 and mix==0
+end
+function ui.audition_update()
+  if not ui.audition then return end
+  if job or not ui.enh_ready(0) then
+    r.gmem_attach("N2N_Mix_Audition_v1");r.gmem_write(2,0);attach();return
+  end
+  local mix,mm=num("enh:mix",0),num("enh:mastermode",0)
+  local current,verified=ui.audition_lufs(mix,mm)
+  local ref,refverified=ui.audition_lufs(0,0)
+  if not current or not ref then ui.audition_stop();return end
+  -- Hold a common quiet reference across both sets of selectors. Never boost monitor gain.
+  local quiet=ref
+  local all_verified=refverified
+  for mode=0,4 do
+    if ui.enh_ready(mode) then
+      for k=0,4 do
+        local v,ok=ui.audition_lufs(mode,k)
+        if v then quiet=math.min(quiet,v);all_verified=all_verified and ok end
+      end
+    end
+  end
+  ui.audition_estimated=not (verified and all_verified)
+  r.gmem_attach("N2N_Mix_Audition_v1")
+  r.gmem_write(1,clamp(quiet-current,-36,0));r.gmem_write(2,1)
+  r.gmem_write(0,(math.floor(r.gmem_read(0))+1)%2000000000)
+  attach()
+end
 function ui.enh_controls()
   local mix=clamp(math.floor(num("enh:mix",0)),0,4)
   local mm=clamp(math.floor(num("enh:mastermode",0)),0,4)
@@ -3047,6 +3112,9 @@ function ui.enh_controls()
   if r.ImGui_Button(ctx,"Verify current##enh") then
     local ok,e=pcall(ui.start_enhancement,true);if not ok then if job then fail(e) else status=tostring(e) end end
   end
+  r.ImGui_SameLine(ctx)
+  if r.ImGui_Button(ctx,ui.audition and "Match: ON" or "Match: OFF") then ui.audition_toggle() end
+  if ui.audition and ui.audition_estimated then r.ImGui_SameLine(ctx);r.ImGui_Text(ctx,"Estimated match") end
   if num("enh:valid",0)~=1 then
     r.ImGui_SameLine(ctx);r.ImGui_Text(ctx,"Analysis needed")
   end
@@ -3059,14 +3127,14 @@ function ui.enh_controls()
         local changed,x=r.ImGui_SliderDouble(ctx,v[1].."##"..prefix..v[2],num(prefix..":"..v[2],100),0,200,"%.0f%%")
         if changed then
           put(prefix..":"..v[2],x)
-          if master_custom then if mm==4 then ui.apply_enh_modes(mix,mm) end
+          if master_custom then for m=0,4 do put("enh:audition:"..m..":4","") end;if mm==4 then ui.apply_enh_modes(mix,mm) end
           else put("enh:ready:4",0);status="Custom changed: analyze presets again to update Custom." end
         end
       end
       r.ImGui_SameLine(ctx)
       if r.ImGui_Button(ctx,"Reset##"..prefix) then
         for _,k in ipairs({"s","c","l"}) do put(prefix..":"..k,100) end
-        if master_custom then if mm==4 then ui.apply_enh_modes(mix,mm) end
+        if master_custom then for m=0,4 do put("enh:audition:"..m..":4","") end;if mm==4 then ui.apply_enh_modes(mix,mm) end
         else
           -- A reset is exactly the stored Moderate preset, if it is available.
           if ui.enh_ready(2) then
@@ -3081,7 +3149,11 @@ function ui.enh_controls()
     custom_controls("enh:mastercustom","Master Custom",true)
     r.ImGui_SetNextItemWidth(ctx,130)
     local changed,x=r.ImGui_SliderDouble(ctx,"Master sample-peak ceiling (dBFS)##enh",num("enh:ceiling",-2),-3,-0.5,"%.1f")
-    if changed then put("enh:ceiling",x);if ui.enh_ready(mix) then ui.apply_enh_modes(mix,mm) end end
+    if changed then
+      put("enh:ceiling",x)
+      for m=0,4 do for k=0,4 do put("enh:audition:"..m..":"..k,"") end end
+      if ui.enh_ready(mix) then ui.apply_enh_modes(mix,mm) end
+    end
     r.ImGui_TextWrapped(ctx,"Preset switching uses cached analysis; reanalyze after upstream changes. Master verification uses native render statistics. Custom S/C/L are relative policy weights, not mandatory processing.")
   end
 end
@@ -3448,6 +3520,7 @@ local function loop()
   end
   r.SetExtState("N2N_EDITOR_WINDOWS","n2nmix:heartbeat",tostring(r.time_precise()),false)
   ui.service_panic()
+  ui.audition_update()
   if not job and not stroke and not transition_start and not ui.pan_start and not ui.pan_stroke and not next(dirty) and not next(pan_dirty) and not master_dirty and r.time_precise()>=refresh_at and stopped() then
     refresh_at=r.time_precise()+0.75
     if ui.layout_waiting or project_layout_signature()~=layout_sig then ui.enh_invalidate();refresh() end
@@ -3501,6 +3574,7 @@ local function loop()
   if open then r.defer(loop) elseif job then finish("Closed. Undo to revert partial changes.") end
 end
 r.atexit(function()
+  if ui.audition then ui.audition_stop() end
   r.DeleteExtState("N2N_EDITOR_WINDOWS","n2nmix:heartbeat",false)
   r.DeleteExtState("N2N_EDITOR_WINDOWS","n2nmix:focus",false)
   if job then
