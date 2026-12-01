@@ -1,11 +1,13 @@
-desc:N2N Mix Meter
-version: 0.1.5
+desc:N2N Mix Meter (Mix Stage)
+version: 0.2.0
 author: Rock Kennedy
 about:
   Stereo K-weighted gated energy measurement and gain control.
   Reference: ITU-R BS.1770, Annex 1. Sample peak only, not true peak.
   Diagnostic protocol v1: section times in seconds; results per occurrence.
-  Read-only display; gain is managed by Numbers2Notes and N2N Mix.
+  Optional oversampled saturation/clipping and linked lookahead peak control.
+  Legacy parameters 1-3 and gmem reports preserved. Extended peak estimates are not certified dBTP.
+  Fixed latency is reported even when enhancement is off for seamless switching.
 provides:
   [main] .
 
@@ -13,6 +15,16 @@ options:gmem=N2N_Mix_Analysis_v1
 slider1:0<-60,30,0.01>-Gain (dB)
 slider2:0<0,256,1>-Instance slot
 slider3:0<0,2147483647,1>-Run token
+slider4:0<0,1,1{Off,On}>Enhancement
+slider5:0<-24,24,0.01>Drive (dB)
+slider6:0<-60,24,0.01>Saturation knee (dBFS)
+slider7:0<0,100,1>Saturation (%)
+slider8:0<0,1,1{Off,On}>Clipping
+slider9:0<-60,24,0.01>Clip threshold (dBFS)
+slider10:0<0,1,1{Off,On}>Limiting
+slider11:-2<-60,24,0.01>Limiter threshold (dBFS)
+slider12:0<-24,24,0.01>Output compensation (dB)
+slider13:80<20,500,1>Limiter release (ms)
 in_pin:Left
 in_pin:Right
 out_pin:Left
@@ -59,12 +71,146 @@ function kweight(x) instance(z1,z2,w1,w2) local(y,v) (
   w2=y-ha2*v;
   v;
 );
+
+// Dedicated memory above the original meter's maximum window storage.
+fir=120032; histL=120080; histR=120096; deltaL=120112; deltaR=120176;
+tpL=120240; tpR=120256;
+dryL=120288; dryR=128480; wetL=136672; wetR=144864;
+fir[0]=0.00000000000000;
+fir[1]=-0.00007371593533;
+fir[2]=-0.00021197249607;
+fir[3]=0.00002682137670;
+fir[4]=0.00120632982633;
+fir[5]=0.00321448768761;
+fir[6]=0.00443081660439;
+fir[7]=0.00191723132730;
+fir[8]=-0.00651606058647;
+fir[9]=-0.01897725112589;
+fir[10]=-0.02735986239893;
+fir[11]=-0.01927900899380;
+fir[12]=0.01530592483300;
+fir[13]=0.07601351814749;
+fir[14]=0.14816347642465;
+fir[15]=0.20716017686288;
+fir[16]=0.22995817689228;
+fir[17]=0.20716017686288;
+fir[18]=0.14816347642465;
+fir[19]=0.07601351814749;
+fir[20]=0.01530592483300;
+fir[21]=-0.01927900899380;
+fir[22]=-0.02735986239893;
+fir[23]=-0.01897725112589;
+fir[24]=-0.00651606058647;
+fir[25]=0.00191723132730;
+fir[26]=0.00443081660439;
+fir[27]=0.00321448768761;
+fir[28]=0.00120632982633;
+fir[29]=0.00002682137670;
+fir[30]=-0.00021197249607;
+fir[31]=-0.00007371593533;
+fir[32]=0.00000000000000;
+function dbamp(d) (10^(d/20););
+function ampdb(v) (v>0.000000000001 ? 20*log(v)/ln10 : -240;);
+function shape_sample(x,k,m,c,cm) local(a,z) (
+  a=abs(x);
+  a>k && m>0 ? (
+    z=a-k; a-=m*(z-z/(1+z/max(k,0.000000001)));
+  );
+  a+=cm*(min(a,c)-a);
+  x<0 ? -a : a;
+);
+function interp4(buf,head,phase) local(j,v) (
+  j=phase;v=0;
+  while(j<33) (
+    v+=fir[j]*buf[(head+16-floor(j/4))%16];j+=4;
+  );
+  4*v;
+);
+function reset_stage() (
+  memset(histL,0,16);memset(histR,0,16);memset(deltaL,0,64);memset(deltaR,0,64);
+  memset(tpL,0,16);memset(tpR,0,16);
+  memset(dryL,0,8192);memset(dryR,0,8192);memset(wetL,0,8192);memset(wetR,0,8192);
+  histHead=deltaHead=tpHead=delayHead=0;
+  look=min(8190,max(1,floor(srate*0.003+0.5)));
+  delayLen=look+1; pdc_delay=look+8; pdc_bot_ch=0;pdc_top_ch=2;
+  limGain=1;hold=0;driveNow=postNow=1;satNow=clipNow=limNow=0;
+  kneeNow=clipNowLevel=limNowLevel=1;stageReady=0;
+);
+function stage_targets(bypass) local(on) (
+  on=slider4>0.5 && !bypass;
+  driveGoal=on ? dbamp(slider5) : 1;
+  postGoal=on ? dbamp(slider12) : 1;
+  satGoal=on ? slider7/100 : 0;
+  clipGoal=on && slider8>0.5 ? 1 : 0;
+  limGoal=on && slider10>0.5 ? 1 : 0;
+  kneeGoal=dbamp(slider6);clipLevel=dbamp(slider9);limLevel=dbamp(slider11);
+  releaseA=1-exp(-1/(max(1,srate)*slider13/1000));
+  stageReady==0 ? (
+    driveNow=driveGoal;postNow=postGoal;satNow=satGoal;clipNow=clipGoal;limNow=limGoal;
+    kneeNow=kneeGoal;clipNowLevel=clipLevel;limNowLevel=limLevel;stageReady=1;
+  );
+);
+function process_stage(l,r) local(a,b,p,j,upL,upR,dl,dr,k,pk,need,ix,prelim) (
+  driveNow+=(driveGoal-driveNow)*smooth;postNow+=(postGoal-postNow)*smooth;
+  satNow+=(satGoal-satNow)*smooth;clipNow+=(clipGoal-clipNow)*smooth;limNow+=(limGoal-limNow)*smooth;
+  kneeNow+=(kneeGoal-kneeNow)*smooth;clipNowLevel+=(clipLevel-clipNowLevel)*smooth;limNowLevel+=(limLevel-limNowLevel)*smooth;
+  abs(satNow-satGoal)<0.00000001 ? satNow=satGoal;
+  abs(clipNow-clipGoal)<0.00000001 ? clipNow=clipGoal;
+  abs(limNow-limGoal)<0.00000001 ? limNow=limGoal;
+  abs(driveNow-driveGoal)<0.00000001 ? driveNow=driveGoal;
+  abs(postNow-postGoal)<0.00000001 ? postNow=postGoal;
+  histL[histHead]=l;histR[histHead]=r;
+  // Filter and decimate only the nonlinear delta, preserving an exact delayed dry path.
+  a=histL[(histHead+8)%16];b=histR[(histHead+8)%16];
+  p=0;loop(4,
+    deltaHead=(deltaHead+1)%64;
+    satNow>0 || clipNow>0 ? (
+      upL=interp4(histL,histHead,p)*driveNow;upR=interp4(histR,histHead,p)*driveNow;
+      deltaL[deltaHead]=shape_sample(upL,kneeNow,satNow,clipNowLevel,clipNow)-upL;
+      deltaR[deltaHead]=shape_sample(upR,kneeNow,satNow,clipNowLevel,clipNow)-upR;
+    ) : (deltaL[deltaHead]=0;deltaR[deltaHead]=0;);
+    p+=1;
+  );
+  dl=dr=0;j=0;
+  // Phase zero output: the final inserted sample is phase 3.
+  satNow>0 || clipNow>0 ? (
+    loop(33,k=(deltaHead+61-j)%64;dl+=fir[j]*deltaL[k];dr+=fir[j]*deltaR[k];j+=1;);
+  );
+  histHead=(histHead+1)%16;
+  dryL[delayHead]=a;dryR[delayHead]=b;
+  a=(a*driveNow+dl)*postNow;b=(b*driveNow+dr)*postNow;
+  wetL[delayHead]=a;wetR[delayHead]=b;
+  pk=max(abs(a),abs(b));
+  need=min(1,limNowLevel/max(pk,0.000000001));
+  limNow>0 ? (
+    need<=limGain ? (limGain=need;hold=look;) : (
+      hold>0 ? hold-=1 : limGain+=(need-limGain)*releaseA;
+    );
+  ) : (limGain=1;hold=0;);
+  ix=(delayHead+1)%delayLen;
+  stagePreL=dryL[ix];stagePreR=dryR[ix];
+  a=wetL[ix];b=wetR[ix];
+  prelim=max(abs(a),abs(b));
+  limNow>0 ? (
+    limGain=min(limGain,min(1,limNowLevel/max(prelim,0.000000001)));
+  );
+  k=1+limNow*(limGain-1);
+  stageOutL=a*k;stageOutR=b*k;
+  stageReduction=-ampdb(max(k,0.000000001));
+  delayHead=ix;
+);
+function estimate_peak(l,r) local(p,v) (
+  tpL[tpHead]=l;tpR[tpHead]=r;p=0;v=max(abs(l),abs(r));
+  loop(4,v=max(v,max(abs(interp4(tpL,tpHead,p)),abs(interp4(tpR,tpHead,p))));p+=1;);
+  tpHead=(tpHead+1)%16;v;
+);
+
 function reset_filters() (
   L.z1=L.z2=L.w1=L.w2=0;
   R.z1=R.z2=R.w1=R.w2=0;
 );
 function reset_section() (
-  n=0; peak=0; total=0; hop_n=0; hop_e=0;
+  n=0; peak=0; tpPeak=0; grMax=0; grSum=0; total=0; hop_n=0; hop_e=0;
   bins=0; win_count=0; overflow=0;
   ring[0]=0; ring[1]=0; ring[2]=0; ring[3]=0;
 );
@@ -104,6 +250,9 @@ function report_section() local(i,e,abs_gate,rel_gate,sum,count,lufs,p,status,ad
   gmem[addr+5]=rate_seen;
   gmem[addr+6]=win_count;
   gmem[addr+7]=total;
+  extaddr=528384+((slot-1)*256+sec-1)*4;
+  gmem[extaddr+1]=ampdb(tpPeak);gmem[extaddr+2]=grMax;gmem[extaddr+3]=n>0 ? grSum/n : 0;
+  gmem[extaddr]=run_seen;
   gmem[addr]=run_seen;
 );
 gain=1;
@@ -129,13 +278,16 @@ count_secs=min(256,max(0,floor(gmem[2])));
    gmem[hb+4]=play_position;
  );
 
-rate_seen!=srate ? (coeffs(srate); reset_filters(););
+rate_seen!=srate ? (coeffs(srate); reset_filters();reset_stage(););
 gain_target=slider1<=-60 ? 0 : 10^(slider1/20);
 smooth=1-exp(-1/(max(1,srate)*0.005));
+analysis_mode=armed ? floor(gmem[3]) : 0;
+stage_targets(armed && analysis_mode==0);
 armed && (play_state&1) && count_secs>0 ? (
   run_seen!=token ? (
     run_seen=token;
     reset_filters();
+    reset_stage();stage_targets(analysis_mode==0);
     begin_section(1);
   );
   active=1;
@@ -144,10 +296,20 @@ armed && (play_state&1) && count_secs>0 ? (
 ) : active=0;
 
 @sample
+inputL=spl0;inputR=spl1;
+// The old protocol measures before gain and forces unity only in baseline analysis.
+armed && analysis_mode==0 ? gain=1 : (
+  gain+=(gain_target-gain)*smooth;
+  gain_target==0 && gain<0.0000001 ? gain=0;
+);
+process_stage(inputL*gain,inputR*gain);
+measureL=analysis_mode==1 ? stagePreL : analysis_mode==2 ? stageOutL : inputL;
+measureR=analysis_mode==1 ? stagePreR : analysis_mode==2 ? stageOutR : inputR;
 active ? (
+  tp=estimate_peak(measureL,measureR);
   // Filter continuously, including gaps, to preserve filter state.
-  yl=L.kweight(spl0);
-  yr=R.kweight(spl1);
+  yl=L.kweight(measureL);
+  yr=R.kweight(measureR);
   e=yl*yl+yr*yr;
   while(sec<=count_secs && t>=end_t-0.00000001) (
     n>0 ? report_section();
@@ -155,7 +317,8 @@ active ? (
   );
   sec<=count_secs && t>=start_t-0.00000001 && t<end_t ? (
     n+=1; total+=e;
-    peak=max(peak,max(abs(spl0),abs(spl1)));
+    peak=max(peak,max(abs(measureL),abs(measureR)));
+    tpPeak=max(tpPeak,tp);grMax=max(grMax,stageReduction);grSum+=stageReduction;
     hop_e+=e; hop_n+=1;
     hop_n>=hop ? (
       ring[bins%4]=hop_e;
@@ -175,40 +338,17 @@ active ? (
   );
   t+=dt;
 );
-// Only the currently armed layer passes unity during offline measurement.
-// Earlier calibrated layers retain their gain when feeding downstream layers.
-armed ? (gain=1;) : (
-  gain+=(gain_target-gain)*smooth;
-  gain_target==0 && gain<0.0000001 ? gain=0;
-);
-spl0*=gain;
-spl1*=gain;
+spl0=stageOutL;spl1=stageOutR;
 
-@gfx 460 180
-// Display only. No mouse handling, menus, slider writes or automation writes.
-gfx_clear = 0.1;
-
-gfx_set(0.8, 0.8, 0.8, 1);
-gfx_setfont(1, "Arial", 18, 'b');
-gfx_x = 20; gfx_y = 20;
-gfx_drawstr("Used by Numbers2Notes");
-
-gfx_set(0.7, 0.7, 0.7, 1);
-gfx_setfont(2, "Arial", 15);
-gfx_x = 20; gfx_y = 50;
-gfx_drawstr("This FX measures loudness and applies automatic mix gain.");
-gfx_x = 20; gfx_y = 70;
-gfx_drawstr("Use N2N Mix or the track fader to adjust the mix.");
-
-gfx_set(1.0, 0.3, 0.3, 1);
-gfx_setfont(3, "Arial", 15, 'b');
-gfx_x = 20; gfx_y = 100;
-gfx_drawstr("NEEDED - DO NOT DELETE.");
-
-gfx_set(0.8, 0.8, 0.8, 1);
-gfx_setfont(2, "Arial", 15);
-gfx_x = 20; gfx_y = 145;
-gfx_drawstr("Current gain:  ");
-gfx_set(0.4, 0.8, 0.9, 1);
-gfx_setfont(3, "Arial", 15, 'b');
-gfx_printf("%+.2f dB", slider1);
+@gfx 480 220
+gfx_clear=0.1;
+gfx_set(0.85,0.85,0.85,1);gfx_setfont(1,"Arial",20,'b');
+gfx_x=18;gfx_y=12;gfx_drawstr("N2N Mix Stage");
+gfx_setfont(2,"Arial",15);
+gfx_x=18;gfx_y=45;gfx_printf("Mix gain: %+.2f dB",slider1);
+gfx_x=18;gfx_y=68;gfx_printf("Enhancement: %s",slider4>0.5 ? "ON" : "OFF");
+gfx_x=18;gfx_y=91;gfx_printf("Drive: %+.2f dB   Trim: %+.2f dB",slider5,slider12);
+gfx_x=18;gfx_y=114;gfx_printf("Saturation: %.0f%%   Clip: %s   Limit: %s",slider7,slider8>0.5?"ON":"OFF",slider10>0.5?"ON":"OFF");
+gfx_x=18;gfx_y=137;gfx_printf("Linked limiter reduction: %.2f dB",stageReduction);
+gfx_x=18;gfx_y=164;gfx_drawstr("Managed by N2N Mix. Use parameter UI for manual editing.");
+gfx_set(1,0.4,0.4,1);gfx_x=18;gfx_y=192;gfx_drawstr("NEEDED - DO NOT DELETE");

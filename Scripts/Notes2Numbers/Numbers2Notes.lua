@@ -1,5 +1,5 @@
 -- @description Numbers2Notes
--- @version 2.0.4-dev.77
+-- @version 2.0.4-dev.78
 -- @author Rock Kennedy
 -- @about
 --   # Numbers2Notes 2.0.3
@@ -4802,6 +4802,23 @@ function Build_Single_Track(tr)
     -- APPLIED TO BOTH NEW AND EXISTING TRACKS:
     local track_color = reaper.ColorToNative(tr[8][1], tr[8][2], tr[8][3]) | 0x10000000
     reaper.SetTrackColor(track_to_use, track_color)
+
+    -- Default musical role/instrument tags are independent of track names.
+    -- Existing user-selected N2N Mix roles remain project overrides.
+    if tr[3] ~= false then
+        local mix_role = ({[41]=2,[21]=2,[22]=2,[16]=tr_mode==2 and 9 or 5,[17]=5,[20]=4,[31]=3,[30]=10})[tr_type]
+        local mix_model = config.performance_dynamics_types and config.performance_dynamics_types[tr_type]
+        if tr_type==99 then
+            local choice=config.audiochoice[tr_mode]
+            if choice then mix_role=choice.mix_role;mix_model=choice.mix_model end
+        end
+        if mix_role then
+            reaper.GetSetMediaTrackInfo_String(track_to_use,"P_EXT:N2N_MIX_ROLE",tostring(mix_role),true)
+        end
+        if mix_model~=nil then
+            reaper.GetSetMediaTrackInfo_String(track_to_use,"P_EXT:N2N_MIX_MODEL",tostring(mix_model),true)
+        end
+    end
 
     -- Select the highest available dynamics tier for new installations.
     -- Preserve existing processors and their automation on rebuilt tracks.

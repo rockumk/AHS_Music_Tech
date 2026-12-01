@@ -1,5 +1,5 @@
 -- @description numbers2notes_config
--- @version 1.7.11
+-- @version 1.7.12
 -- @noindex
 -- @author Rock Kennedy
 -- @about
@@ -238,14 +238,28 @@ config.letter_render_key = {
 }
 
 config.audiochoice = {
-        { selection_label = "Audio ##"},
-        { selection_label = "Ac. Guitar Audio ##"},
-        { selection_label = "Elec. Guitar Audio ##"},
-        { selection_label = "Bass Audio"},
-        { selection_label = "Drums Audio"},
-        { selection_label = "Piano Audio"},
-        { selection_label = "BG Vocals ##"},
-        { selection_label = "Lead Vocals"}
+    { selection_label = "Audio ##", mix_role = 11, mix_model = -1 },
+    { selection_label = "Ac. Guitar Audio ##", mix_role = 5, mix_model = 2 },
+    { selection_label = "Elec. Guitar Audio ##", mix_role = 5, mix_model = 8 },
+    { selection_label = "Bass Audio", mix_role = 4, mix_model = 6 },
+    { selection_label = "Drums Audio", mix_role = 3, mix_model = 1 },
+    { selection_label = "Piano Audio", mix_role = 5, mix_model = 4 },
+    { selection_label = "BG Vocals ##", mix_role = 6, mix_model = 3 },
+    { selection_label = "Lead Vocals", mix_role = 1, mix_model = 3 },
+    { selection_label = "Lead Guitar ##", mix_role = 2, mix_model = 8 },
+    { selection_label = "Rhythm Guitar ##", mix_role = 5, mix_model = 8 },
+    { selection_label = "Percussion ##", mix_role = 3, mix_model = 1 },
+    { selection_label = "Strings ##", mix_role = 9, mix_model = 5 },
+    { selection_label = "Synth Pad ##", mix_role = 9, mix_model = -1 },
+    { selection_label = "Secondary Accompaniment ##", mix_role = 7, mix_model = -1 },
+    { selection_label = "Sound Effects ##", mix_role = 10, mix_model = -1 },
+    { selection_label = "Lead Instrument ##", mix_role = 2, mix_model = -1 },
+    { selection_label = "Traditional Arp ##", mix_role = 8, mix_model = -1 },
+    { selection_label = "Upright Bass ##", mix_role = 4, mix_model = 7 },
+    { selection_label = "Brass ##", mix_role = 2, mix_model = 0 },
+    { selection_label = "Flute ##", mix_role = 2, mix_model = 11 },
+    { selection_label = "Clarinet ##", mix_role = 2, mix_model = 10 },
+    { selection_label = "Piano Lead ##", mix_role = 2, mix_model = 4 }
 }
 
 
@@ -501,4 +515,8 @@ config.track_table = {
 	
 }
 
+-- New audio presets are empty tracks with metadata; retain the first eight recipe IDs.
+for i=9,#config.audiochoice do
+    config.track_table[99][i]={config.audiochoice[i].selection_label,true,true,0,{}, {},0,{207,207,160},1.0}
+end
 return config
