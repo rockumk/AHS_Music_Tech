@@ -1,5 +1,5 @@
 -- @description N2N Mix
--- @version 0.2.29
+-- @version 0.2.30
 -- @noindex
 -- First functional test. Requires the unchanged N2N Mix Meter.jsfx and ReaImGui.
 local r=reaper
@@ -137,7 +137,12 @@ end
 local function perf_index(t)
   if not valid(t.track) or not t.perfguid then return nil end
   for i=0,r.TrackFX_GetCount(t.track)-1 do
-    if r.TrackFX_GetFXGUID(t.track,i)==t.perfguid then return i end
+    if r.TrackFX_GetFXGUID(t.track,i)==t.perfguid then
+      -- Ignore legacy ownership of unreleased TickleWhale without touching the FX.
+      local _,name=r.TrackFX_GetFXName(t.track,i,"")
+      if (name or ""):lower():gsub("[%s%-_]",""):find("ticklewhale",1,true) then return nil end
+      return i
+    end
   end
 end
 local function read_sections()
@@ -402,7 +407,7 @@ local function active_env(env)
 end
 local function is_performance_name(n)
   n=(n or ""):lower()
-  return n:find("performance dynamics",1,true) or n:find("n2n dynamics",1,true) or n:gsub("[%s%-_]",""):find("ticklewhale",1,true)
+  return n:find("performance dynamics",1,true) or n:find("n2n dynamics",1,true)
 end
 local function has_position(t,f)
   if not f or f<0 or r.TrackFX_GetNumParams(t.track,f)<=10 then return false end
@@ -746,6 +751,9 @@ local function ensure_position_fx(t)
     end
     t.perfguid=r.TrackFX_GetFXGUID(t.track,f)
     r.GetSetMediaTrackInfo_String(t.track,"P_EXT:N2N_PERF_FX",t.perfguid,true)
+    local _,name=r.TrackFX_GetFXName(t.track,f,"")
+    local tier=(name or ""):lower():find("n2n dynamics lite",1,true) and "lite" or "full"
+    r.GetSetMediaTrackInfo_String(t.track,"P_EXT:N2N_PERF_TIER",tier,true)
   end
   if not has_position(t,f) then return nil,"Update N2N Dynamics: "..t.name.." (no Position slider 11)" end
   local meter=fx_index(t)
