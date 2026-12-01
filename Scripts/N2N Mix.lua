@@ -1,7 +1,7 @@
 -- @description N2N Mix
--- @version 0.2.31
+-- @version 0.2.32
 -- @noindex
--- First functional test. Requires the unchanged N2N Mix Meter.jsfx and ReaImGui.
+-- Mix Stage preview. Requires N2N Mix Meter.jsfx v0.2.0 or later for optional enhancement.
 local r=reaper
 local proj=r.EnumProjects(-1,"")
 local NS="N2N_Mix_Analysis_v1"
@@ -259,6 +259,7 @@ local function role_guess(t,name,bus)
   if n:find("background vocal",1,true) or n:find("backing vocal",1,true) or n:find("bg vocal",1,true) then return 6 end
   if n:find("vocal",1,true) then return 1 end
   if n:find("drum",1,true) then return 3 end
+  if n:find("sust",1,true) and n:find("chord",1,true) then return 9 end
   if n:find("chord",1,true) then return 5 end -- chord-bass is accompaniment
   if n:find("bass",1,true) then return 4 end
   if n:find("pad",1,true) or n:find("texture",1,true) then return 9 end
@@ -331,7 +332,8 @@ local function refresh()
       for k=0,r.GetTrackNumSends(t,-1)-1 do
         if r.GetTrackSendInfo_Value(t,-1,k,"I_SRCCHAN")>=0 and r.GetTrackSendInfo_Value(t,-1,k,"B_MUTE")==0 then row.bus=true;break end
       end
-      row.role=clamp(num("role:"..row.key,role_guess(t,name,row.bus)),1,#roles)
+      local _,role_tag=r.GetSetMediaTrackInfo_String(t,"P_EXT:N2N_MIX_ROLE","",false)
+      row.role=clamp(num("role:"..row.key,tonumber(role_tag) or role_guess(t,name,row.bus)),1,#roles)
       row.target=num("target:"..row.key,defaults[row.role])
       local _,pg=r.GetSetMediaTrackInfo_String(t,"P_EXT:N2N_PERF_FX","",false)
       local _,pm=r.GetSetMediaTrackInfo_String(t,"P_EXT:N2N_PERF_MODEL","",false)
@@ -339,7 +341,8 @@ local function refresh()
       local _,id=r.GetSetMediaTrackInfo_String(t,"P_EXT:N2N:ID","",false)
       local recipe=tonumber(id:match("^(%d+)_"))
       local known=recipe==31 and 1 or recipe==20 and 6 or -1
-      row.model=clamp(tonumber(pm) or known,-1,13)
+      local _,model_tag=r.GetSetMediaTrackInfo_String(t,"P_EXT:N2N_MIX_MODEL","",false)
+      row.model=clamp(tonumber(pm) or tonumber(model_tag) or known,-1,13)
       -- A MIDI receive may still have audio channels configured. Role, not
       -- the mere presence of receives, determines timbre eligibility.
       row.timbre_allowed=row.role~=10 and row.role~=12
@@ -1100,24 +1103,29 @@ local function action_id()
     if n=="Calculate loudness of master mix within time selection via dry run render" then return cmd end
   end
 end
+function ui.is_enh_measure(p) return p and (p.kind=="enh_pre" or p.kind=="enh_post") end
 local function poll()
-  if not pass or pass.kind~="track" then return 0,0 end
+  if not pass or (pass.kind~="track" and not ui.is_enh_measure(pass)) then return 0,0 end
   attach()
   local done,total=0,#pass.rows*#sections
   for i,t in ipairs(pass.rows) do
+    local reports=ui.is_enh_measure(pass) and pass.reports[t] or t.reports
     for j,s in ipairs(sections) do
       local addr=4096+((i-1)*256+j-1)*8
       if r.gmem_read(addr)==pass.token then
         local n,rate=r.gmem_read(addr+4),r.gmem_read(addr+5)
-        t.reports[j]={state=r.gmem_read(addr+1),lufs=r.gmem_read(addr+2),peak=r.gmem_read(addr+3),coverage=rate>0 and n/rate/(s.b-s.a) or 0}
+        local v={state=r.gmem_read(addr+1),lufs=r.gmem_read(addr+2),peak=r.gmem_read(addr+3),coverage=rate>0 and n/rate/(s.b-s.a) or 0}
+        local ext=528384+((i-1)*256+j-1)*4
+        if r.gmem_read(ext)==pass.token then v.tp=r.gmem_read(ext+1);v.gr=r.gmem_read(ext+2);v.gravg=r.gmem_read(ext+3) end
+        reports[j]=v
       end
-      if t.reports[j] then done=done+1 end
+      if reports[j] then done=done+1 end
     end
   end
   return done,total
 end
 local function cleanup()
-  attach();r.gmem_write(0,0)
+  attach();r.gmem_write(0,0);r.gmem_write(3,0)
   if job then
     for t,flags in pairs(job.perf or {}) do if valid(t) then r.SetMediaTrackInfo_Value(t,"I_PERFFLAGS",flags) end end
     for t,state in pairs(job.states or {}) do if valid(t) then
@@ -1144,19 +1152,333 @@ local function finish(msg)
     return
   end
   cleanup()
+  if job.enh then ui.finish_enhancement(msg) end
   note(msg..string.format(" (%d dry runs)",job.renders or 0))
   ui.select_mode("report")
-  put("run_outcome",msg:match("^Auto Mix complete") and "complete" or "incomplete")
+  if not job.enh then put("run_outcome",msg:match("^Auto Mix complete") and "complete" or "incomplete") end
   ui.save_report()
   r.Undo_EndBlock2(proj,"N2N Mix: "..job.kind,-1)
   job=nil;pass=nil
-  if msg:match("^Auto Mix complete") then alert_text="Processing done.";alert_until=r.time_precise()+1.8 else alert_text="";alert_until=0 end
+  if msg:match("^Auto Mix complete") or msg:match("^Enhancement complete") or msg:match("^Verification complete") then alert_text="Processing done.";alert_until=r.time_precise()+1.8 else alert_text="";alert_until=0 end
   r.UpdateArrange()
 end
 local function fail(e) finish("Stopped: "..tostring(e)..". Undo N2N Mix to revert partial changes.") end
 local function stats_value(s,k) return tonumber((s or ""):match(k..":([%+%-%.%d]+)")) end
 local function master_target()
   return preset==#presets and custom or presets[preset][2]
+end
+-- Optional enhancement is independent of the original gain envelopes.
+-- The first three parameters and baseline report bank remain unchanged.
+ui.mix_modes={"Off","Light","Moderate","Strong","Custom"}
+ui.master_modes={"Off","Natural","Balanced","Dense","Custom"}
+ui.enh_role={
+  {0.08,0,0.92,1.5,12}, -- lead vocal
+  {0.08,0.12,0.80,1.5,11}, -- lead instrument
+  {0.10,0.65,0.25,3,10}, -- drums
+  {0.25,0.05,0.70,2,10}, -- bass
+  {0.12,0.28,0.60,2,11}, -- primary accompaniment
+  {0.10,0,0.90,1.5,11}, -- backing vocals
+  {0.10,0.25,0.65,2,11}, -- secondary accompaniment
+  {0.10,0.35,0.55,2,11}, -- traditional arp
+  {0,0,1,1,12}, -- pad
+  {0,0,1,1,12}, -- effects
+  {0,0,1,1,12}, -- unclassified
+  {0.03,0.07,0.90,1.5,10} -- bus
+}
+function ui.enh_off() return {0,0,0,0,0,0,0,-2,0,80} end
+function ui.stage_fx(t)
+  local f=fx_index(t)
+  if f and r.TrackFX_GetNumParams(t.track,f)>=13 then
+    local ok,n=r.TrackFX_GetParamName(t.track,f,3,"")
+    if ok and n:lower():find("enhancement",1,true) then return f end
+  end
+end
+function ui.stage_read(t)
+  local f=ui.stage_fx(t)
+  if not f then return nil end
+  local a={}
+  for p=3,12 do a[#a+1]=r.TrackFX_GetParam(t.track,f,p) end
+  return a
+end
+function ui.stage_write(t,a)
+  local f=ui.stage_fx(t)
+  if not f then return a[1]==0 end
+  -- Set all targets before enabling. Disabled stages use the delayed dry path.
+  for k=2,10 do
+    if math.abs(r.TrackFX_GetParam(t.track,f,k+2)-a[k])>0.00001 then
+      if not r.TrackFX_SetParam(t.track,f,k+2,a[k]) then error("Cannot set Mix Stage: "..t.name,0) end
+    end
+  end
+  if math.abs(r.TrackFX_GetParam(t.track,f,3)-a[1])>0.00001 then
+    if not r.TrackFX_SetParam(t.track,f,3,a[1]) then error("Cannot switch Mix Stage: "..t.name,0) end
+  end
+  return true
+end
+function ui.stage_rows()
+  local a={}
+  for _,t in ipairs(rows) do a[#a+1]=t end
+  if master then a[#a+1]=master end
+  return a
+end
+function ui.pack_enh(a)
+  local out={};for i,v in ipairs(a) do out[i]=string.format("%.9g",v) end
+  return table.concat(out,",")
+end
+function ui.unpack_enh(s,n)
+  local a={};for v in tostring(s or ""):gmatch("[^,]+") do
+    local x=tonumber(v);if not x or x~=x or math.abs(x)>10000 then return nil end
+    a[#a+1]=x
+  end
+  if #a==n then return a end
+end
+function ui.enh_custom(prefix)
+  return {clamp(num(prefix..":s",100),0,200),clamp(num(prefix..":c",100),0,200),clamp(num(prefix..":l",100),0,200)}
+end
+function ui.enh_invalidate()
+  if num("enh:valid",0)==1 then put("enh:valid",0);status="Enhancement measurements need refreshing. Original mix is available with Off." end
+end
+function ui.enh_ready(mode)
+  return num("enh:valid",0)==1 and num("enh:ready:"..mode,0)==1
+end
+function ui.enh_aggregate(reports)
+  local power,duration,pk,tp,gr=0,0,-240,-240,0
+  for j,s in ipairs(sections) do
+    local v=reports[j]
+    if not v or (v.state~=1 and v.state~=2) or math.abs(v.coverage-1)>0.02 then return nil,"incomplete section "..s.name end
+    if v.state==1 then
+      local d=s.b-s.a
+      power=power+d*10^(v.lufs/10);duration=duration+d
+    end
+    pk=math.max(pk,v.peak);tp=math.max(tp,v.tp or v.peak);gr=math.max(gr,v.gr or 0)
+  end
+  return {lufs=duration>0 and 10*math.log(math.max(power/duration,1e-24),10) or -1000,peak=pk,tp=tp,gr=gr}
+end
+function ui.enh_candidate(t,v,mode)
+  local a=ui.enh_off()
+  if v.lufs<=-70 or v.peak<=-70 then return a,0 end
+  local p=ui.enh_role[t.depth>0 and 12 or t.role] or ui.enh_role[11]
+  local sw,cw,lw,budget,crest=p[1],p[2],p[3],p[4],p[5]
+  -- Instrument assignment can refine role, but never mandates processing.
+  if t.depth==0 and t.model==1 then sw,cw,lw=0.10,0.65,0.25
+  elseif t.depth==0 and (t.model==6 or t.model==7 or t.model==3) then cw=0;lw=1-sw
+  elseif t.depth==0 and (t.model==4 or t.model==5) then cw=cw*0.4;lw=1-sw-cw end
+  local scale=({[1]=0.5,[2]=1,[3]=1.65,[4]=1})[mode] or 0
+  if mode==4 then
+    local c=ui.enh_custom("enh:custom");sw=sw*c[1]/100;cw=cw*c[2]/100;lw=lw*c[3]/100
+  end
+  local sum=sw+cw+lw
+  if sum<=0 then return a,0 end
+  -- Avoid changing already-dense signals. Budget is for the entire chain.
+  local relief=math.min(budget*scale,math.max(0,v.peak-v.lufs-crest)*0.5)*math.min(1,sum)
+  if relief<0.2 then return a,0 end
+  local sd,cd,ld=relief*sw/sum,relief*cw/sum,relief*lw/sum
+  local peak=math.max(v.peak,v.tp)
+  a[1]=1
+  if sd>=0.12 then a[3]=clamp(peak-2-2.5*sd,-60,24);a[4]=100 end
+  if cd>=0.12 then a[5]=1;a[6]=clamp(peak-sd-cd,-60,24) end
+  if ld>=0.12 then a[7]=1;a[8]=clamp(peak-relief,-60,24) end
+  if a[4]==0 and a[5]==0 and a[7]==0 then return ui.enh_off(),0 end
+  a[10]=t.role==3 and 55 or t.role==4 and 120 or 80
+  return a,relief
+end
+function ui.master_config(mode,mix,v)
+  local a=ui.enh_off()
+  if not v or v[1]<=-70 or (mode==0 and mix==0) then return a end
+  local lufs,peak=v[1],v[2]
+  local ceiling=clamp(num("enh:ceiling",-2),-3,-0.5)
+  local budget=({[0]=0,[1]=1,[2]=2,[3]=4,[4]=2})[mode] or 0
+  local weights=mode==1 and {0,0,1} or mode==3 and {0.08,0.20,0.72} or {0,0.10,0.90}
+  if mode==4 then
+    local c=ui.enh_custom("enh:mastercustom")
+    -- Custom starts at Balanced; an explicit saturation slider can introduce a small share.
+    weights={0.08*math.max(0,c[1]-100)/100,weights[2]*c[2]/100,weights[3]*c[3]/100}
+  end
+  local sum=weights[1]+weights[2]+weights[3]
+  if mode==0 or sum<=0 then budget=0 end
+  local want=master_target()-lufs
+  local headroom=ceiling-peak-0.25
+  local drive=clamp(math.min(want,headroom+budget),-24,24)
+  a[1]=math.abs(drive)>0.001 and 1 or 0;a[2]=drive
+  local relief=math.max(0,drive-headroom)
+  if mode>0 and sum>0 and relief>0.1 then
+    local sd,cd=relief*weights[1]/sum,relief*weights[2]/sum
+    if sd>0.12 then a[3]=clamp(peak+drive-2-2.5*sd,-60,24);a[4]=100 end
+    if cd>0.12 then a[5]=1;a[6]=clamp(peak+drive-sd-cd,-60,24) end
+    if weights[3]>0 then a[7]=1;a[8]=ceiling end
+    a[1]=1
+  end
+  a[10]=120
+  return a
+end
+function ui.apply_enh_modes(mix,mm,quiet)
+  if not quiet and (job or pending_start) then return false end
+  if mix>0 and not ui.enh_ready(mix) then status="Analyze enhancement presets first (or refresh stale measurements).";return false end
+  if mm>0 and not ui.enh_ready(mix) then status="Analyze enhancement/mastering first.";return false end
+  local staged={}
+  for _,t in ipairs(rows) do
+    local a=mix==0 and ui.enh_off() or ui.unpack_enh(get("enh:cfg:"..mix..":"..t.key,""),10)
+    if not a or (a[1]>0 and not ui.stage_fx(t)) then status="Missing Mix Stage analysis/update on "..t.name;return false end
+    staged[#staged+1]={t,a}
+  end
+  local v=ui.unpack_enh(get("enh:master:"..mix,""),2)
+  local a=ui.master_config(mm,mix,v)
+  if not master or (a[1]>0 and not ui.stage_fx(master)) then status="Update the master Mix Stage.";return false end
+  staged[#staged+1]={master,a}
+  if not quiet then r.Undo_BeginBlock2(proj) end
+  local ok,e=pcall(function() for _,x in ipairs(staged) do ui.stage_write(x[1],x[2]) end end)
+  if ok then put("enh:mix",mix);put("enh:mastermode",mm)
+    status="Mix: "..ui.mix_modes[mix+1].."  |  Master: "..ui.master_modes[mm+1]
+  else status=tostring(e) end
+  if not quiet then r.Undo_EndBlock2(proj,"N2N Mix: enhancement preset",-1) end
+  return ok
+end
+function ui.finish_enhancement(msg)
+  local success=msg:match("^Enhancement complete")~=nil
+  local verify=msg:match("^Verification complete")~=nil
+  if success then
+    for mode,c in pairs(job.cache) do
+      for t,a in pairs(c.config) do put("enh:cfg:"..mode..":"..t.key,ui.pack_enh(a)) end
+      put("enh:master:"..mode,ui.pack_enh(c.master))
+      put("enh:ready:"..mode,1)
+    end
+    put("enh:valid",1)
+    local mix,mm=job.oldmix,job.oldmaster
+    if not ui.apply_enh_modes(mix,mm,true) then ui.apply_enh_modes(0,0,true) end
+  elseif not verify then
+    -- A cancelled or incomplete analysis restores the exact pre-run settings.
+    for t,a in pairs(job.snapshot or {}) do if valid(t.track) then pcall(ui.stage_write,t,a) end end
+  end
+end
+function ui.arm_enh(p)
+  attach()
+  local tok=(math.floor(r.gmem_read(1))%2000000000)+1
+  r.gmem_write(0,0);r.gmem_write(1,tok);r.gmem_write(2,#sections)
+  r.gmem_write(3,p.kind=="enh_pre" and 1 or 2)
+  for j,s in ipairs(sections) do r.gmem_write(16+2*(j-1),s.a);r.gmem_write(17+2*(j-1),s.b) end
+  p.reports={}
+  if ui.is_enh_measure(p) then
+    for i,t in ipairs(p.rows) do
+      local f=ui.stage_fx(t);if not f then error("Update Mix Stage on "..t.name,0) end
+      p.reports[t]={}
+      r.TrackFX_SetNamedConfigParm(t.track,f,"force_auto_bypass","0")
+      if not r.TrackFX_SetParam(t.track,f,1,i) or not r.TrackFX_SetParam(t.track,f,2,tok) then error("Cannot arm Mix Stage: "..t.name,0) end
+      for k=0,7 do r.gmem_write(1024+(i-1)*8+k,0) end
+      for j=1,#sections do
+        r.gmem_write(4096+((i-1)*256+j-1)*8,0)
+        r.gmem_write(528384+((i-1)*256+j-1)*4,0)
+      end
+    end
+  end
+  p.token=tok;pass=p;r.gmem_write(0,ui.is_enh_measure(p) and 1 or 0)
+  r.GetSet_LoopTimeRange2(proj,true,false,sections[1].a,sections[#sections].b+0.1,false)
+  note(p.name)
+end
+function ui.complete_enh(p,stats)
+  poll();attach();r.gmem_write(0,0);r.gmem_write(3,0)
+  local c=job.cache[p.mode]
+  if ui.is_enh_measure(p) then
+    for _,t in ipairs(p.rows) do
+      local v,e=ui.enh_aggregate(p.reports[t])
+      if not v then error(t.name..": "..e,0) end
+      if p.kind=="enh_pre" then
+        c.pre[t]=v
+        local a,budget=ui.enh_candidate(t,v,p.mode)
+        c.config[t]=a;c.budget[t]=budget
+        ui.stage_write(t,a)
+      else
+        local pre,a=c.pre[t],c.config[t]
+        if a[1]>0 and pre.lufs>-70 and v.lufs>-70 then
+          -- Preserve the measured loudness balance, not the extra drive.
+          -- Integrated section energies are a bounded estimate, not a whole-song gated LUFS measurement.
+          local trim=clamp(pre.lufs-v.lufs,-3,3)
+          local relief=math.max(pre.peak,pre.tp)-math.max(v.peak,v.tp)-trim
+          if relief<0.15 or relief>c.budget[t]+0.75 or v.gr>c.budget[t]+0.75 then
+            a=ui.enh_off()
+          else
+            a[9]=trim
+            if a[7]>0 then a[8]=clamp(a[8]+trim,-60,24) end
+            ui.report(string.format("%s / %s: estimated peak relief %.2f dB, compensation %+.2f dB, max limiter GR %.2f dB",ui.mix_modes[p.mode+1],t.name,relief,trim,v.gr))
+          end
+        else a=ui.enh_off() end
+        c.config[t]=a;ui.stage_write(t,a)
+      end
+    end
+  elseif p.kind=="enh_master" or p.kind=="enh_verify" then
+    local lufs,pk=stats_value(stats,"LUFSI"),stats_value(stats,"PEAK")
+    if not lufs or not pk or lufs<=-70 then error("No valid master render stats: "..tostring(stats),0) end
+    if p.kind=="enh_master" then
+      c.master={lufs,pk};ui.report(string.format("%s premaster: %.2f LUFS-I, %.2f dBFS sample peak",ui.mix_modes[p.mode+1],lufs,pk))
+    else
+      local tp=stats_value(stats,"TRUEPEAK")
+      last_verified=string.format("Enhanced master: %.2f LUFS-I, %.2f dBFS sample peak (target %.1f LUFS)%s.",lufs,pk,master_target(),tp and string.format(", %.2f dBTP",tp) or "; true peak not independently verified")
+      ui.report(last_verified)
+    end
+  end
+  pass=nil;job.index=job.index+1
+end
+function ui.start_enhancement(verify)
+  if job or pending_start then return end
+  if not stopped() then status="Stop transport before enhancement analysis.";return end
+  if next(dirty) or next(pan_dirty) or master_dirty then status="Finish mix edits first.";return end
+  if not refresh() then return end
+  if get("run_outcome","")~="complete" then status="Run the original Auto Mix first.";return end
+  if r.AnyTrackSolo(proj) then status="Clear solos before enhancement analysis.";return end
+  local cmd=action_id();if not cmd then status="Native dry-run action not found.";return end
+  if math.abs(r.Master_GetPlayRate(proj)-1)>0.0001 or r.GetGlobalAutomationOverride()>1 then status="Use project rate 1 and Read/Trim automation.";return end
+  local snapshot={}
+  for _,t in ipairs(ui.stage_rows()) do
+    local ok,e=safe_row(t);if not ok then status=e;return end
+    local a=ui.stage_read(t)
+    if not a then status="Update N2N Mix Meter to v0.2.0 (Mix Stage) on "..t.name;return end
+    if r.GetMediaTrackInfo_Value(t.track,"B_MUTE")~=0 then status="Unmute managed tracks before enhancement analysis.";return end
+    if ui.has_volume_envelope(t) or math.abs(r.GetMediaTrackInfo_Value(t.track,"D_VOL")-1)>0.00001 then
+      ui.report("Enhancement: "..t.name.." has downstream fader/volume automation; local peak measurements are pre-fader.")
+    end
+    for k=3,12 do
+      if active_env(r.GetFXEnvelope(t.track,ui.stage_fx(t),k,false)) then status="Remove or disable enhancement parameter automation on "..t.name;return end
+    end
+    snapshot[t]=a
+  end
+  attach();if r.gmem_read(0)==1 then status="Another meter analysis is armed.";return end
+  local q,cache={},{}
+  if verify then q[1]={kind="enh_verify",name="Verify current enhanced master",mode=0}
+  else
+    for mode=0,4 do
+      cache[mode]={pre={},config={},budget={}}
+      q[#q+1]={kind="enh_begin",mode=mode,name="Prepare "..ui.mix_modes[mode+1]}
+      if mode>0 then
+        for d=0,#rows do
+          local layer=groups[d]
+          if layer and #layer>0 then
+            q[#q+1]={kind="enh_pre",mode=mode,rows=layer,name=ui.mix_modes[mode+1].." / measure layer "..d}
+            q[#q+1]={kind="enh_post",mode=mode,rows=layer,name=ui.mix_modes[mode+1].." / check layer "..d}
+          end
+        end
+      end
+      q[#q+1]={kind="enh_master",mode=mode,name=ui.mix_modes[mode+1].." / master analysis"}
+    end
+  end
+  local a,b=r.GetSet_LoopTimeRange2(proj,false,false,0,0,false)
+  r.Undo_BeginBlock2(proj)
+  job={enh=true,verify=verify,queue=q,index=1,kind=verify and "Verify enhancement" or "Analyze enhancement",cmd=cmd,a=a,b=b,cursor=r.GetCursorPositionEx(proj),repeat_state=r.GetSetRepeatEx(proj,-1),ready_at=r.time_precise(),perf={},states={},temporary={},renders=0,snapshot=snapshot,cache=cache,oldmix=clamp(num("enh:mix",0),0,4),oldmaster=clamp(num("enh:mastermode",0),0,4)}
+  note(verify and "Verifying current mix." or "Analyzing Light, Moderate, Strong and Custom from the original AutoMix.")
+end
+function ui.enh_step()
+  if not pass then
+    local p=job.queue[job.index]
+    if not p then finish(job.verify and "Verification complete." or "Enhancement complete. Presets ready for live comparison.");return end
+    if p.kind=="enh_begin" then
+      for _,t in ipairs(ui.stage_rows()) do
+        ui.stage_write(t,ui.enh_off())
+        if t~=master then job.cache[p.mode].config[t]=ui.enh_off() end
+      end
+      job.index=job.index+1;return
+    end
+    ui.arm_enh(p);return
+  end
+  job.renders=job.renders+1
+  local _,stats=r.GetSetProjectInfo_String(proj,"RENDER_STATS",tostring(job.cmd),false)
+  ui.complete_enh(pass,stats)
 end
 local function track_diagnostic(t,i,p)
   local f=fx_index(t)
@@ -1273,7 +1595,7 @@ end
 local function arm(p)
   attach()
   local tok=(math.floor(r.gmem_read(1))%2000000000)+1
-  r.gmem_write(0,0);r.gmem_write(1,tok);r.gmem_write(2,#sections)
+  r.gmem_write(0,0);r.gmem_write(1,tok);r.gmem_write(2,#sections);r.gmem_write(3,0)
   for j,s in ipairs(sections) do r.gmem_write(16+2*(j-1),s.a);r.gmem_write(17+2*(j-1),s.b) end
   for i,t in ipairs(p.kind=="track" and p.rows or {}) do
     t.reports={}
@@ -1310,6 +1632,7 @@ local function arm(p)
 end
 local function step()
   if not job or r.time_precise()<job.ready_at then return end
+  if job.enh then ui.enh_step();return end
   if not pass then
     local p=job.queue[job.index]
     if not p then finish("Auto Mix complete. "..last_verified);return end
@@ -1366,6 +1689,9 @@ local function start(policy)
   end
   local a,b=r.GetSet_LoopTimeRange2(proj,false,false,0,0,false)
   r.Undo_BeginBlock2(proj)
+  -- An ordinary AutoMix always calibrates the unenhanced mix.
+  for _,t in ipairs(ui.stage_rows()) do ui.stage_write(t,ui.enh_off()) end
+  put("enh:mix",0);put("enh:mastermode",0);put("enh:valid",0)
   job={queue=q,index=1,kind="Auto Mix",cmd=cmd,a=a,b=b,cursor=r.GetCursorPositionEx(proj),repeat_state=r.GetSetRepeatEx(proj,-1),ready_at=r.time_precise(),perf={},states={},temporary={},renders=0,keep_solo=policy=="current" and r.AnyTrackSolo(proj)}
   last_verified="";last_stats=""
   -- Persist only an accepted Auto Mix run, not merely opening the dialog.
@@ -2242,6 +2568,7 @@ local function apply_dirty()
   if ui.layout_waiting then return end
   if (not next(dirty) and not next(pan_dirty) and not master_dirty) or job or r.EnumProjects(-1,"")~=proj or (r.GetPlayStateEx(proj)&4)~=0 then return end
   if r.GetGlobalAutomationOverride()>1 then status="Disable global automation write/bypass before editing.";return end
+  ui.enh_invalidate()
   r.Undo_BeginBlock2(proj)
   local ok,e=pcall(function()
     if master_dirty and master then
@@ -2588,7 +2915,7 @@ local function master_options()
     r.ImGui_Separator(ctx)
     r.ImGui_Text(ctx,"Integrated LUFS (LUFS-I)")
     r.ImGui_PushTextWrapPos(ctx,r.ImGui_GetCursorPosX(ctx)+340)
-    r.ImGui_TextWrapped(ctx,string.format("Gain-only normalization with a %.1f dBFS sample-peak ceiling. The result may be quieter than the target to avoid clipping. This is not a true-peak limiter or a guarantee of streaming compliance.",peak_ceiling))
+    r.ImGui_TextWrapped(ctx,string.format("Original Auto Mix: gain-only normalization with a %.1f dBFS sample-peak ceiling. Optional enhancement/mastering are analyzed separately after Auto Mix.",peak_ceiling))
     r.ImGui_PopTextWrapPos(ctx)
     n=mono_push(true)
     local avail=r.ImGui_GetContentRegionAvail(ctx)
@@ -2681,6 +3008,69 @@ local function alert_window()
     r.ImGui_End(ctx)
   end
 end
+function ui.enh_controls()
+  local mix=clamp(math.floor(num("enh:mix",0)),0,4)
+  local mm=clamp(math.floor(num("enh:mastermode",0)),0,4)
+  local function buttons(names,current,tag,is_master)
+    for i,name in ipairs(names) do
+      if i>1 then r.ImGui_SameLine(ctx) end
+      if current==i-1 then r.ImGui_PushStyleColor(ctx,r.ImGui_Col_Button(),0xD3B86DFF) end
+      if r.ImGui_Button(ctx,name.."##"..tag) then
+        if is_master then ui.apply_enh_modes(mix,i-1) else ui.apply_enh_modes(i-1,mm) end
+      end
+      if current==i-1 then r.ImGui_PopStyleColor(ctx) end
+    end
+  end
+  r.ImGui_Text(ctx,"Mix enhancement");r.ImGui_SameLine(ctx);buttons(ui.mix_modes,mix,"mixenh",false)
+  r.ImGui_SameLine(ctx)
+  if r.ImGui_Button(ctx,"Analyze presets##enh") then
+    local ok,e=pcall(ui.start_enhancement,false);if not ok then if job then fail(e) else status=tostring(e) end end
+  end
+  r.ImGui_SameLine(ctx)
+  if r.ImGui_Button(ctx,ui.enh_open and "Hide Custom" or "Custom settings") then ui.enh_open=not ui.enh_open end
+  r.ImGui_Text(ctx,"Mastering");r.ImGui_SameLine(ctx);buttons(ui.master_modes,mm,"masterenh",true)
+  r.ImGui_SameLine(ctx)
+  if r.ImGui_Button(ctx,"Verify current##enh") then
+    local ok,e=pcall(ui.start_enhancement,true);if not ok then if job then fail(e) else status=tostring(e) end end
+  end
+  if num("enh:valid",0)~=1 then
+    r.ImGui_SameLine(ctx);r.ImGui_Text(ctx,"Analysis needed")
+  end
+  if ui.enh_open then
+    local function custom_controls(prefix,label,master_custom)
+      r.ImGui_Text(ctx,label.."  (100% = factory policy)")
+      for _,v in ipairs({{"S","s"},{"C","c"},{"L","l"}}) do
+        r.ImGui_SameLine(ctx)
+        r.ImGui_SetNextItemWidth(ctx,110)
+        local changed,x=r.ImGui_SliderDouble(ctx,v[1].."##"..prefix..v[2],num(prefix..":"..v[2],100),0,200,"%.0f%%")
+        if changed then
+          put(prefix..":"..v[2],x)
+          if master_custom then if mm==4 then ui.apply_enh_modes(mix,mm) end
+          else put("enh:ready:4",0);status="Custom changed: analyze presets again to update Custom." end
+        end
+      end
+      r.ImGui_SameLine(ctx)
+      if r.ImGui_Button(ctx,"Reset##"..prefix) then
+        for _,k in ipairs({"s","c","l"}) do put(prefix..":"..k,100) end
+        if master_custom then if mm==4 then ui.apply_enh_modes(mix,mm) end
+        else
+          -- A reset is exactly the stored Moderate preset, if it is available.
+          if ui.enh_ready(2) then
+            for _,t in ipairs(rows) do put("enh:cfg:4:"..t.key,get("enh:cfg:2:"..t.key,"")) end
+            put("enh:master:4",get("enh:master:2",""));put("enh:ready:4",1)
+            if mix==4 then ui.apply_enh_modes(mix,mm) end
+          else put("enh:ready:4",0) end
+        end
+      end
+    end
+    custom_controls("enh:custom","Mix Custom",false)
+    custom_controls("enh:mastercustom","Master Custom",true)
+    r.ImGui_SetNextItemWidth(ctx,130)
+    local changed,x=r.ImGui_SliderDouble(ctx,"Master sample-peak ceiling (dBFS)##enh",num("enh:ceiling",-2),-3,-0.5,"%.1f")
+    if changed then put("enh:ceiling",x);if ui.enh_ready(mix) then ui.apply_enh_modes(mix,mm) end end
+    r.ImGui_TextWrapped(ctx,"Preset switching uses cached analysis; reanalyze after upstream changes. Master verification uses native render statistics. Custom S/C/L are relative policy weights, not mandatory processing.")
+  end
+end
 local function draw()
   local state=r.GetPlayStateEx(proj)
   ui.play_pos=not job and (state&5)~=0 and r.GetPlayPositionEx(proj) or nil
@@ -2750,6 +3140,7 @@ local function draw()
       r.ImGui_PopStyleColor(ctx,n)
     end
     same();r.ImGui_TextWrapped(ctx,status)
+    if not job and not pending_start then ui.enh_controls() end
     if job then
       local d,n=poll()
       r.ImGui_ProgressBar(ctx,n>0 and d/n or 0,-1,0,n>0 and string.format("Stage %d/%d | %d/%d reports",job.index,#job.queue,d,n) or string.format("Stage %d/%d | Native render statistics",job.index,#job.queue))
@@ -3045,7 +3436,7 @@ local function loop()
   ui.service_panic()
   if not job and not stroke and not transition_start and not ui.pan_start and not ui.pan_stroke and not next(dirty) and not next(pan_dirty) and not master_dirty and r.time_precise()>=refresh_at and stopped() then
     refresh_at=r.time_precise()+0.75
-    if ui.layout_waiting or project_layout_signature()~=layout_sig then refresh() end
+    if ui.layout_waiting or project_layout_signature()~=layout_sig then ui.enh_invalidate();refresh() end
   end
   if pending_start then
     local policy=pending_start;pending_start=nil;alert_text="";alert_until=0
