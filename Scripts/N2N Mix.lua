@@ -1,5 +1,5 @@
 -- @description N2N Mix
--- @version 0.2.35
+-- @version 0.2.36
 -- @noindex
 -- Optional role-aware Mix Stage enhancement and measured mastering; legacy gain-only AutoMix retained.
 local r=reaper
@@ -1271,8 +1271,17 @@ function ui.enh_aggregate(reports)
   end
   return {lufs=duration>0 and 10*math.log(math.max(power/duration,1e-24),10) or -1000,peak=pk,tp=tp,gr=gr}
 end
+function ui.track_policy(t,mode)
+  if mode==0 then return 0,nil end
+  local override=t.key and clamp(math.floor(num("enh:track:"..t.key,-1)),-1,4) or -1
+  if override>=0 then return override,override==4 and ("enh:trackcustom:"..t.key) or nil end
+  return mode,nil
+end
 function ui.enh_candidate(t,v,mode)
   local a=ui.enh_off()
+  local custom_prefix
+  mode,custom_prefix=ui.track_policy(t,mode)
+  if mode==0 then return a,0 end
   if v.lufs<=-70 or v.peak<=-70 then return a,0 end
   local p=ui.enh_role[t.depth>0 and 12 or t.role] or ui.enh_role[11]
   local sw,cw,lw,budget,crest=p[1],p[2],p[3],p[4],p[5]
@@ -1282,7 +1291,7 @@ function ui.enh_candidate(t,v,mode)
   elseif t.depth==0 and (t.model==4 or t.model==5) then cw=cw*0.4;lw=1-sw-cw end
   local scale=({[1]=0.5,[2]=1,[3]=1.65,[4]=1})[mode] or 0
   if mode==4 then
-    local c=ui.enh_custom("enh:custom")
+    local c=ui.enh_custom(custom_prefix or "enh:custom")
     local function weight(w,x) return w>0 and w*x/100 or 0.1*math.max(0,x-100)/100 end
     sw,cw,lw=weight(sw,c[1]),weight(cw,c[2]),weight(lw,c[3])
   end
@@ -1379,7 +1388,9 @@ function ui.master_next(mode,mix,base,a,v,attempt)
     if mode==0 then next_drive=math.min(next_drive,old+ceiling-p-0.25) end
   else return nil end
   if attempt>=ui.master_max_attempts or math.abs(next_drive-old)<0.05 then return nil end
-  return ui.master_config(mode,mix,base,next_drive)
+  local next_a=ui.master_config(mode,mix,base,next_drive)
+  if ui.pack_enh(next_a)==ui.pack_enh(a) then return nil end
+  return next_a
 end
 function ui.master_safe(v)
   return math.max(v[2],v[3])<=clamp(num("enh:ceiling",-2),-3,-0.5)+0.01 and v[1]<=master_target()+ui.master_tolerance
@@ -1722,21 +1733,30 @@ local function complete_pass(stats)
     note(last_stats)
   elseif p.kind=="verify" then
     local lufs,peak=stats_value(stats,"LUFSI"),stats_value(stats,"PEAK")
-    if not lufs or not peak then
+    local tp=stats_value(stats,"TRUEPEAK") or stats_value(stats,"TRUEPK") or stats_value(stats,"TPEAK") or stats_value(stats,"TPK")
+    if not lufs or not peak or lufs<=-70 then
       ui.report("N2N Mix verification render: "..tostring(stats).."\n")
       error("No native verification result; see N2N Mix Report",0)
     end
-    last_verified=string.format("Verified master: %.2f LUFS-I, %.2f dBFS sample peak (target %.1f LUFS).",lufs,peak,master_target())
-    if peak>peak_ceiling+0.1 then
-      local g=clamp(num("mastergain",0)-(peak-peak_ceiling)-0.35,-60,30)
-      apply_master(g);put("mastergain",g)
+    local pmax=math.max(peak,tp or peak)
+    local correction=math.min(master_target()-lufs,peak_ceiling-pmax-0.25)
+    local current=num("mastergain",0)
+    local candidate=clamp(current+correction,-60,30)
+    last_verified=string.format("Verified gain-only master: %.2f LUFS-I, %.2f dBFS peak (target %.1f LUFS).",lufs,peak,master_target())
+    if tp then last_verified=last_verified..string.format(" %.2f dBTP.",tp) end
+    -- Refine the legacy gain-only result, never apply an unverified last correction.
+    local need=(pmax>peak_ceiling+0.01 or math.abs(master_target()-lufs)>ui.master_tolerance) and math.abs(candidate-current)>0.10
+    if need and (job.verify_retries or 0)<3 then
       job.verify_retries=(job.verify_retries or 0)+1
-      if job.verify_retries<=1 then
-        job.queue[#job.queue+1]={kind="verify",name="Master peak recheck",rows={master}}
-        last_verified=last_verified.." Additional peak correction; verifying again."
-      else
-        last_verified=last_verified.." Peak correction applied but not reverified; inspect the final master."
-      end
+      apply_master(candidate);put("mastergain",candidate)
+      job.queue[#job.queue+1]={kind="verify",name="Master gain-only recheck",rows={master}}
+      last_verified=last_verified.." Adjusting gain and measuring again."
+    elseif pmax>peak_ceiling+0.01 then
+      error(last_verified.." Peak ceiling was not verified; inspect routing and master FX.",0)
+    elseif lufs<master_target()-ui.master_tolerance then
+      last_verified=last_verified..string.format(" %.2f LU below target; gain-only headroom is limited.",master_target()-lufs)
+    elseif lufs>master_target()+ui.master_tolerance then
+      last_verified=last_verified.." Above target; inspect the master."
     end
     note(last_verified)
   end
@@ -3229,6 +3249,56 @@ function ui.enh_controls()
     end
     custom_controls("enh:custom","Mix Custom",false)
     custom_controls("enh:mastercustom","Master Custom",true)
+    -- A track override is an allowance, not a forced effect. Global Off always wins.
+    if #rows>0 then
+      r.ImGui_Separator(ctx)
+      if r.ImGui_Button(ctx,ui.track_enh_open and "Hide Track Overrides" or "Track Overrides") then
+        ui.track_enh_open=not ui.track_enh_open
+      end
+      if ui.track_enh_open then
+        local t
+        for _,row in ipairs(rows) do if row.key==ui.track_enh_key then t=row;break end end
+        t=t or rows[1];ui.track_enh_key=t.key
+        r.ImGui_Text(ctx,"Track");r.ImGui_SameLine(ctx)
+        r.ImGui_SetNextItemWidth(ctx,235)
+        if r.ImGui_BeginCombo(ctx,"##enh_track",t.name) then
+          for _,row in ipairs(rows) do
+            if r.ImGui_Selectable(ctx,row.name.."##enh_track_"..row.key,row.key==t.key) then
+              t=row;ui.track_enh_key=row.key
+            end
+          end
+          r.ImGui_EndCombo(ctx)
+        end
+        r.ImGui_SameLine(ctx);r.ImGui_Text(ctx,"Allowance");r.ImGui_SameLine(ctx)
+        local key="enh:track:"..t.key
+        local mode=clamp(math.floor(num(key,-1)),-1,4)
+        r.ImGui_SetNextItemWidth(ctx,130)
+        if r.ImGui_BeginCombo(ctx,"##enh_track_policy",mode<0 and "Global" or ui.mix_modes[mode+1]) then
+          for m=-1,4 do
+            if r.ImGui_Selectable(ctx,m<0 and "Global" or ui.mix_modes[m+1],mode==m) then
+              put(key,m);mode=m;ui.enh_invalidate()
+            end
+          end
+          r.ImGui_EndCombo(ctx)
+        end
+        r.ImGui_SameLine(ctx);r.ImGui_Text(ctx,roles[t.role] or "Unclassified")
+        if mode==4 then
+          local prefix="enh:trackcustom:"..t.key
+          r.ImGui_Text(ctx,"Track Custom (100% = Moderate)")
+          for _,v in ipairs({{"S","s"},{"C","c"},{"L","l"}}) do
+            r.ImGui_SameLine(ctx);r.ImGui_SetNextItemWidth(ctx,105)
+            local changed,x=r.ImGui_SliderDouble(ctx,v[1].."##"..prefix..v[2],num(prefix..":"..v[2],100),0,200,"%.0f%%")
+            if changed then put(prefix..":"..v[2],x);ui.enh_invalidate() end
+          end
+          r.ImGui_SameLine(ctx)
+          if r.ImGui_Button(ctx,"Reset##"..prefix) then
+            for _,k in ipairs({"s","c","l"}) do put(prefix..":"..k,100) end
+            ui.enh_invalidate()
+          end
+        end
+        r.ImGui_TextWrapped(ctx,"Overrides take effect after analysis. Mix Enhancement Off bypasses them all.")
+      end
+    end
     r.ImGui_SetNextItemWidth(ctx,130)
     local changed,x=r.ImGui_SliderDouble(ctx,"Master sample-peak ceiling (dBFS)##enh",num("enh:ceiling",-2),-3,-0.5,"%.1f")
     if changed then

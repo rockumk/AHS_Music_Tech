@@ -44,4 +44,18 @@ assert(correction and correction[2]<dense[2])
 assert(u.master_next(3,2,tight,dense,measured,4)==nil)
 assert(u.master_result(-14.1,-2.2,-2.05)[5]==1)
 assert(u.master_result(-16,-2.2,-2.05)[5]==0)
-print("Enhancement and bounded mastering policy assertions passed")
+local values={}
+env.num=function(k,d) return values[k]~=nil and values[k] or d end
+drums.key="drums"
+values["enh:track:drums"]=0
+assert(u.enh_candidate(drums,v,3)[1]==0)
+values["enh:track:drums"]=2
+eq(u.enh_candidate(drums,v,1),moderate)
+assert(u.enh_candidate(drums,v,0)[1]==0)
+values["enh:track:drums"]=4
+eq(u.enh_candidate(drums,v,3),moderate)
+values["enh:trackcustom:drums:s"]=0
+values["enh:trackcustom:drums:c"]=0
+values["enh:trackcustom:drums:l"]=0
+assert(u.enh_candidate(drums,v,3)[1]==0)
+print("Enhancement, track overrides and bounded mastering policy assertions passed")
