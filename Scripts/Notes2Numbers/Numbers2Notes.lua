@@ -1,8 +1,8 @@
 -- @description Numbers2Notes
--- @version 2.0.5
+-- @version 2.0.6
 -- @author Rock Kennedy
 -- @about
---   # Numbers2Notes 2.0.5
+--   # Numbers2Notes 2.0.6
 --   Nashville Number System Style Chord Charting for Reaper.
 --   Now includes automated setup wizard and non-destructive track handling.
 -- @provides
@@ -16,7 +16,8 @@
 --   numbers2notes_spectrum.lua
 
 -- @changelog
---   + End the main ImGui window correctly when collapsed; fix macOS title-bar fold regression.
+--   + Fix title-bar fold crash: ReaImGui already ends collapsed windows when Begin returns false.
+--   + Restore conditional End to prevent 'Calling End() too many times!' and startup failure.
 --   + Temporarily exclude TickleWhale from automatic dynamics selection; use N2N Dynamics or Lite.
 --   + Persist complete Setup and Render recipe per project, including added rows and instrument/patch choices.
 --   + Select installed compatible TickleWhale, N2N Dynamics or Dynamics Lite for new track builds.
@@ -4161,9 +4162,8 @@ Form: I V C V C B C O]]
             gmem_export.DrawDrumInstrumentFallback(ctx)
         end
 
+        r.ImGui_End(ctx) -- Close the Main Window
     end -- THIS ENDS 'if visible then'
-    -- End the window even when ImGui_Begin returns false (collapsed on macOS).
-    r.ImGui_End(ctx) -- Close the Main Window
 
     reaper.ImGui_PopStyleColor(ctx, 23)
     r.ImGui_PopFont(ctx)
