@@ -1,8 +1,8 @@
 -- @description Numbers2Notes
--- @version 2.0.8
+-- @version 2.0.9
 -- @author Rock Kennedy
 -- @about
---   # Numbers2Notes 2.0.8
+--   # Numbers2Notes 2.0.9
 --   Nashville Number System Style Chord Charting for Reaper.
 --   Now includes automated setup wizard and non-destructive track handling.
 -- @provides
@@ -16,6 +16,7 @@
 --   numbers2notes_spectrum.lua
 
 -- @changelog
+--   + Stage 2A: share the native track registry, reduce redundant background polling and harden manual ID repair.
 --   + N2N Core Open Tracks command selects the existing Tracks tab and reveals the GUI.
 --   + Stage 1: extension-managed background lifecycle; recreate the GUI only when requested.
 --   + Fix title-bar fold crash: ReaImGui already ends collapsed windows when Begin returns false.
@@ -74,6 +75,8 @@ local N2N_Lifecycle = {
     gui = true,
     audit_done = false,
     opened = false,
+    last_heartbeat = -math.huge,
+    published_gui = nil,
 }
 if N2N_Lifecycle.managed then
     local request = reaper.GetExtState(N2N_Lifecycle.section,"command")
@@ -1699,6 +1702,14 @@ function N2N_Lifecycle.create_gui()
     r.ImGui_SetNextWindowCollapsed(ctx,false,r.ImGui_Cond_FirstUseEver())
     r.ImGui_SetNextWindowBgAlpha(ctx,1)
 end
+function N2N_Lifecycle.publish_gui_state()
+    local value=N2N_Lifecycle.gui and "1" or "0"
+    if N2N_Lifecycle.managed and N2N_Lifecycle.published_gui~=value then
+        r.SetExtState(N2N_Lifecycle.section,"gui",value,false)
+        N2N_Lifecycle.published_gui=value
+    end
+end
+
 function N2N_Lifecycle.hide_gui()
     N2N_Lifecycle.gui=false
     N2N_Lifecycle.reveal=true
@@ -1719,7 +1730,7 @@ function N2N_Lifecycle.hide_gui()
         if not ok then r.ShowConsoleMsg("N2N chart save: "..tostring(err).."\n") end
     end
     N2N_Lifecycle.opened=false
-    r.SetExtState(N2N_Lifecycle.section,"gui","0",false)
+    N2N_Lifecycle.publish_gui_state()
 end
 local function draw_chart_editor(mode,width,height)
     local state=chart_editors[mode]
@@ -2110,7 +2121,12 @@ end
 function IM_GUI_Loop()
     N2N_Service_MIDI_Panic()
     local window_sec = "N2N_EDITOR_WINDOWS"
-    reaper.SetExtState(window_sec,"numbers2notes:heartbeat",tostring(reaper.time_precise()),false)
+    local now=reaper.time_precise()
+    -- Keep a one-second margin against consumers' two/three-second expiry.
+    if now-N2N_Lifecycle.last_heartbeat>=1 then
+        reaper.SetExtState(window_sec,"numbers2notes:heartbeat",tostring(now),false)
+        N2N_Lifecycle.last_heartbeat=now
+    end
     if N2N_Lifecycle.managed then
         if not N2N_Lifecycle.protocol_reported then
             r.SetExtState(N2N_Lifecycle.section,"protocol","1",false)
@@ -2183,13 +2199,13 @@ function IM_GUI_Loop()
         N2N_Lifecycle.last_fallback=pending
     end
     if not N2N_Lifecycle.gui then
-        r.SetExtState(N2N_Lifecycle.section,"gui","0",false)
+        N2N_Lifecycle.publish_gui_state()
         r.defer(IM_GUI_Loop)
         return
     end
     N2N_Lifecycle.create_gui()
     N2N_Lifecycle.opened=true
-    r.SetExtState(N2N_Lifecycle.section,"gui","1",false)
+    N2N_Lifecycle.publish_gui_state()
     if focus_request~="" or arranger_focus or N2N_Lifecycle.reveal then
         N2N_Lifecycle.reveal=false
         r.ImGui_SetNextWindowFocus(ctx)
