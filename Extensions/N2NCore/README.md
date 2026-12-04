@@ -1,7 +1,7 @@
-# N2N Core — Stage 1 (0.1.1 development)
+# N2N Core — Stage 2A (0.2.0 development)
 
 **TEST ONLY.** This branch is not a classroom/ReaPack publication. It contains a
-matched native extension and Numbers2Notes 2.0.8 replacement. It does not modify
+matched native extension and Numbers2Notes 2.0.9 replacement. It does not modify
 the Arp or Drum Arranger JSFX, their serialized patterns, or the existing gmem
 addresses/protocols. The Lua hub retains ownership of the musical and background
 services.
@@ -53,27 +53,29 @@ loading and code-signing behavior must be checked on an actual test computer.
 reaper.N2N_Start()       -- start hidden, no-op if already running
 reaper.N2N_OpenGUI()     -- start/open or bring the GUI forward
 reaper.N2N_OpenTracks()  -- reveal GUI and select Tracks
+reaper.N2N_ToggleGUI()   -- show/hide without stopping background services
+reaper.N2N_RefreshRegistry() -- use the scheduled shared inventory
+reaper.N2N_RefreshRegistryNow() -- explicit fresh read-only inventory
 reaper.N2N_CloseGUI()    -- hide GUI; leave background services running
 reaper.N2N_Quit()        -- stop the hub; no automatic restart
 reaper.N2N_IsRunning()   -- live heartbeat
 reaper.N2N_IsGUIOpen()   -- live managed GUI status
 ```
-All functions return booleans. The five control functions report request
+All functions return booleans. The six lifecycle control functions report request
 acceptance, not completed asynchronous state. Allow the next defer cycle
 before checking the status functions. Repeated calls are intended to be safe.
 The managed window X hides rather than quits. Without the extension, the
 replacement script retains its standalone closing behavior.
 
-## Stage 1 design
+## Stage 2A design
 - Native menu, action registration and shortcut dialogs; startup and registry timing in diagnostics.
-- Read-only live registry, with forced refresh on menu opening and track/FX
-  GUID resolution immediately before executing commands.
+- Native active-project inventory reused by Lua. One-second change checks, no routine scans during playback/recording, immediate read-only refresh for explicit requests. Native IDs are checked even if the project state-change counter is unchanged. Standalone Lua falls back to its own inventory.
 - Open N2N Tracks opens the existing Numbers2Notes Tracks tab, with a native action and shortcut. Lifecycle menu options are enabled only when applicable.
 - Existing mixer/topline focus mailboxes and track-specific Topline protocol.
   The track-specific action starts the background hub if explicitly stopped.
   Topline retains its existing one-draft-per-project protection.
 - Registry does not assign IDs or change FX state. Duplicate IDs are diagnosed
-  but not automatically corrected until Stage 2. FX access covers the regular
+  and explicit repair in Tracks revalidates GUID, old ID, free ID, stopped transport and pattern-transfer state before writing. No automatic ID changes. FX access covers the regular
   top-level track FX chain. Known N2N JSFX instruments are recognized if the
   native instrument API cannot identify one.
 - Existing background service loop runs when hidden; the ImGui drawing path
@@ -84,8 +86,8 @@ replacement script retains its standalone closing behavior.
   publish the global last chart's groove into an unrelated project.
 - Closing the managed GUI saves the last chart, but does not generate a new
   timestamped chart backup merely because the interface is hidden.
-- This is not the Stage 2 native gmem migration or Stage 3 persistent harmony
-  work. Restarting REAPER can still expose the existing harmony/gmem limits.
+- Stage 2A throttles arranger requests to 30 ms, pattern-library polls to 100 ms, drum kit sync to 500 ms, and identity publishing to one second when changed. Song-form publishing reuses the inventory. The Lua heartbeat is one second; the JSFX mailbox heartbeats keep their service-specific cadence.
+- This does not migrate native gmem or implement Stage 3 persistent harmony. Restarting REAPER can still expose the existing harmony/gmem limits.
   Multiple project tabs still use the legacy active-project gmem behavior.
 
 ## Manual acceptance tests (in REAPER, not simulated)
@@ -93,7 +95,7 @@ replacement script retains its standalone closing behavior.
   unexpected new track, dialog, or Build/Render.
 - Open Numbers2Notes from menu; X closes the GUI but the status remains running.
   Repeat quickly and after idle time; confirm no ReaImGui resource/stack errors.
-- Call each of the seven APIs from a test ReaScript; verify start/open/close/quit
+- Run the included registry/lifecycle smoke test; verify the snapshot and the Show / Hide action, then exercise the lifecycle APIs from a test ReaScript; verify start/open/close/quit
   transitions. Repeated calls must not launch duplicate instances. After Quit,
   wait and confirm it stays stopped. Start and Restart should work.
 - Verify existing script action/shortcuts and new Key Commands dialogs.
