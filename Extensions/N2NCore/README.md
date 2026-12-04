@@ -1,7 +1,7 @@
-# N2N Core — Stage 1 (0.1.0 development)
+# N2N Core — Stage 1 (0.1.1 development)
 
 **TEST ONLY.** This branch is not a classroom/ReaPack publication. It contains a
-matched native extension and Numbers2Notes 2.0.7 replacement. It does not modify
+matched native extension and Numbers2Notes 2.0.8 replacement. It does not modify
 the Arp or Drum Arranger JSFX, their serialized patterns, or the existing gmem
 addresses/protocols. The Lua hub retains ownership of the musical and background
 services.
@@ -52,23 +52,23 @@ loading and code-signing behavior must be checked on an actual test computer.
 ```lua
 reaper.N2N_Start()       -- start hidden, no-op if already running
 reaper.N2N_OpenGUI()     -- start/open or bring the GUI forward
+reaper.N2N_OpenTracks()  -- reveal GUI and select Tracks
 reaper.N2N_CloseGUI()    -- hide GUI; leave background services running
 reaper.N2N_Quit()        -- stop the hub; no automatic restart
 reaper.N2N_IsRunning()   -- live heartbeat
 reaper.N2N_IsGUIOpen()   -- live managed GUI status
 ```
-All functions return booleans. The four control functions report request
+All functions return booleans. The five control functions report request
 acceptance, not completed asynchronous state. Allow the next defer cycle
 before checking the status functions. Repeated calls are intended to be safe.
 The managed window X hides rather than quits. Without the extension, the
 replacement script retains its standalone closing behavior.
 
 ## Stage 1 design
-- Native menu, action registration and shortcut dialogs.
+- Native menu, action registration and shortcut dialogs; startup and registry timing in diagnostics.
 - Read-only live registry, with forced refresh on menu opening and track/FX
   GUID resolution immediately before executing commands.
-- Dynamic track submenus; the refresh command is a fallback if the host
-  does not send a dynamic menu callback for this submenu.
+- Open N2N Tracks opens the existing Numbers2Notes Tracks tab, with a native action and shortcut. Lifecycle menu options are enabled only when applicable.
 - Existing mixer/topline focus mailboxes and track-specific Topline protocol.
   The track-specific action starts the background hub if explicitly stopped.
   Topline retains its existing one-draft-per-project protection.
@@ -93,12 +93,12 @@ replacement script retains its standalone closing behavior.
   unexpected new track, dialog, or Build/Render.
 - Open Numbers2Notes from menu; X closes the GUI but the status remains running.
   Repeat quickly and after idle time; confirm no ReaImGui resource/stack errors.
-- Call each of the six APIs from a test ReaScript; verify start/open/close/quit
+- Call each of the seven APIs from a test ReaScript; verify start/open/close/quit
   transitions. Repeated calls must not launch duplicate instances. After Quit,
   wait and confirm it stays stopped. Start and Restart should work.
 - Verify existing script action/shortcuts and new Key Commands dialogs.
 - Open Mix and Topline twice; existing windows should be focused, not duplicated.
-- On a saved N2N project copy, test all track menu commands. Test reorder,
+- On a saved N2N project copy, test the Tracks-tab launcher and shortcut, then the existing Tracks controls. Test reorder,
   delete, undo, rename, add/remove FX, and duplicate while the GUI is hidden.
   Verify duplicate IDs appear in diagnostics and patterns remain unchanged.
 - In hidden mode, test Arp/Drum playback, transport, Save/Load, instrument
