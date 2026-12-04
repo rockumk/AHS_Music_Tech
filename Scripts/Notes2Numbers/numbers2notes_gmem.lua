@@ -1,5 +1,5 @@
 -- @description numbers2notes_gmem
--- @version 1.9.67
+-- @version 1.9.68
 -- @author Rock Kennedy
 -- @noindex
 -- @about
@@ -1095,15 +1095,29 @@ local function launch_topline(t,region)
     local heartbeat=tonumber(r.GetExtState(sec,"heartbeat"))
     local running=owner~="" and heartbeat and math.abs(r.time_precise()-heartbeat)<2
     if running and owner:match("^[^\t]+")~=tostring(project) then
-        r.MB("Close Topline in the other project before opening this track.","N2N Topline",0)
+        -- The existing editor exits on a project-tab change. Retry after
+        -- its heartbeat clears rather than asking the user to close it.
+        local deadline=r.time_precise()+3
+        local function retry()
+            if r.EnumProjects(-1,"")~=project or not valid_topline(t) then return end
+            local current=r.GetExtState(sec,"owner")
+            local hb=tonumber(r.GetExtState(sec,"heartbeat"))
+            if current=="" or not hb or math.abs(r.time_precise()-hb)>=2 or current:match("^[^\t]+")==tostring(project) then
+                launch_topline(t,region)
+            elseif r.time_precise()<deadline then r.defer(retry)
+            else r.MB("Topline is still running in another project. Switch to that project to close it.","N2N Topline",0) end
+        end
+        r.defer(retry)
         return
     end
     local path
     if not running then
-        if r.JS_Window_Find and r.JS_Window_Find("N2N Topline",true) then
-            r.MB("Close the existing Topline window and reopen it from Tracks to enable navigation.","N2N Topline",0)
-            return
-        end
+        -- A title match is not evidence of a running editor: REAPER may
+        -- return a hidden/stale HWND or a same-named window. Only a fresh
+        -- owner heartbeat is authoritative for the launch protocol.
+        r.DeleteExtState(sec,"owner",false)
+        r.DeleteExtState(sec,"heartbeat",false)
+        r.DeleteExtState(sec,"focus",false)
         -- Prefer the script beside this package before searching other scripts.
         local source=debug.getinfo(1,"S").source:sub(2)
         local dir=source:match("^(.*[/\\])")
@@ -1121,6 +1135,8 @@ local function launch_topline(t,region)
         local cmd=r.AddRemoveReaScript(true,0,path,true)
         if cmd and cmd>0 then r.Main_OnCommand(cmd,0)
         else r.DeleteExtState(sec,"request",false); r.MB("Could not launch N2N Topline.","N2N Tracks",0) end
+    else
+        r.SetExtState(sec,"focus",tostring(r.time_precise()),false)
     end
 end
 -- Stage 1 extension reuses the existing safe Topline request protocol.

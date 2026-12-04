@@ -1,5 +1,5 @@
 -- @description N2N Topline
--- @version 5.5
+-- @version 5.6
 -- @author Rock Kennedy and Gemini 4 Hydrogen (which did an absolutely fabulous job of transforming the vision into solid Lua code)
 -- @about
 --   Numbers2Notes Topline Melody Editor (1200x640 minimum):
@@ -2982,16 +2982,35 @@ local function read_hub_request()
     if reaper.GetTrackGUID(tr)==guid then return tr,tonumber(region) end
   end
 end
+-- One draft per project remains the storage model, but a saved output
+-- assignment is not a reason to deny access to the editor.
+function state.resolve_hub_output(tr)
+  local guid=reaper.GetTrackGUID(tr)
+  if state.output_track_guid==guid then return tr end
+  local hidden=find_track_by_name(HIDDEN_TRACK_NAME) or find_track_by_name(LEGACY_HIDDEN_NAME)
+  local has_draft=#state.notes>0 or state.commit_state~="none" or
+    (hidden and reaper.CountTrackMediaItems(hidden)>0)
+  if not has_draft then return tr end
+  if state.output_track_guid~="" then
+    for i=0,reaper.CountTracks(owner_project)-1 do
+      local existing=reaper.GetTrack(owner_project,i)
+      if reaper.GetTrackGUID(existing)==state.output_track_guid then
+        local _,name=reaper.GetTrackName(existing)
+        state.hub_notice="Opened existing draft on "..name.."; use Out: to change its output."
+        return existing
+      end
+    end
+  end
+  -- Preserve an unassigned/orphaned draft and let the user explicitly
+  -- choose its output instead of silently moving existing musical work.
+  state.hub_notice="Existing draft opened; select its output using Out:."
+  return nil
+end
 local function apply_hub_request(tr,region)
   if not tr or not reaper.ValidatePtr2(owner_project,tr,"MediaTrack*") then return end
-  local guid=reaper.GetTrackGUID(tr)
-  if state.output_track_guid~="" and state.output_track_guid~=guid
-      or state.output_track_guid=="" and (#state.notes>0 or state.commit_state~="none") then
-    reaper.MB("Topline currently has one draft per project. It is already associated with another track (or an unassigned draft). No notes or routing have been changed. Independent Topline tracks are not yet supported.","N2N Topline",0)
-    return
-  end
-  if state.output_track~=tr then select_output_track(tr) end
-  reaper.GetSetMediaTrackInfo_String(tr,"P_EXT:N2N:TOPLINE","1",true)
+  local target=state.resolve_hub_output(tr)
+  if target and state.output_track~=target then select_output_track(target) end
+  if target==tr then reaper.GetSetMediaTrackInfo_String(tr,"P_EXT:N2N:TOPLINE","1",true) end
   if region and region>=0 then
     refresh_regions_and_sections()
     for _,sec in ipairs(state.sections) do
@@ -3007,6 +3026,7 @@ local function apply_hub_request(tr,region)
       end
     end
   end
+  if state.hub_notice then state.status_msg=state.hub_notice;state.hub_notice=nil end
   state.raise_window(state.hwnd)
 end
 local function main()
@@ -3119,25 +3139,16 @@ end
 local function init()
   local previous=reaper.GetExtState(HUB_EXT_SEC,"owner")
   local heartbeat=tonumber(reaper.GetExtState(HUB_EXT_SEC,"heartbeat"))
-  if previous~="" and heartbeat and math.abs(reaper.time_precise()-heartbeat)<2 then return end
+  if previous~="" and heartbeat and math.abs(reaper.time_precise()-heartbeat)<2 then
+    reaper.SetExtState(HUB_EXT_SEC,"focus",tostring(reaper.time_precise()),false)
+    return
+  end
   reaper.SetExtState(HUB_EXT_SEC,"owner",hub_token,false)
   reaper.SetExtState(HUB_EXT_SEC,"heartbeat",tostring(reaper.time_precise()),false)
   load_global_prefs()
   local had_proj_state = load_project_state()
   state.load_session_view()
   local requested,region=read_hub_request()
-  if requested then
-    local guid=reaper.GetTrackGUID(requested)
-    local hidden=find_track_by_name(HIDDEN_TRACK_NAME) or find_track_by_name(LEGACY_HIDDEN_NAME)
-    local unassigned=state.output_track_guid=="" and
-      (#state.notes>0 or state.commit_state~="none" or (hidden and reaper.CountTrackMediaItems(hidden)>0))
-    if (state.output_track_guid~="" and state.output_track_guid~=guid) or unassigned then
-      reaper.DeleteExtState(HUB_EXT_SEC,"owner",false)
-      reaper.DeleteExtState(HUB_EXT_SEC,"heartbeat",false)
-      reaper.MB("This project already has a Topline draft associated with another track (or an unassigned draft). Open the original track to continue. Independent Topline tracks are not yet supported.","N2N Topline",0)
-      return
-    end
-  end
   refresh_regions_and_sections()
   if not had_proj_state then migrate_legacy_hidden_clip_if_needed() end
   refresh_chord_charts()
@@ -3150,11 +3161,10 @@ local function init()
   -- For a fresh empty editor, bind the requested track before any default
   -- selection. For an existing draft, restore its owner and validate request.
   if requested then
-    select_output_track(requested)
+    apply_hub_request(requested,region)
   else
     restore_output_track_by_guid_or_default()
   end
-  if requested then apply_hub_request(requested,region) end
   update_hidden_track_send()
   compute_section_overflows()
   sync_section_clips()

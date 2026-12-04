@@ -1,8 +1,8 @@
 -- @description Numbers2Notes
--- @version 2.0.12
+-- @version 2.0.13
 -- @author Rock Kennedy
 -- @about
---   # Numbers2Notes 2.0.12
+--   # Numbers2Notes 2.0.13
 --   Nashville Number System Style Chord Charting for Reaper.
 --   Now includes automated setup wizard and non-destructive track handling.
 --   On macOS, includes signed and Apple-notarized N2N Core 0.2.0.
@@ -20,6 +20,7 @@
 --   [darwin-arm64 extension] reaper_n2n_core.dylib https://github.com/rockumk/AHS_Music_Tech/releases/download/n2n-core-v0.2.0/reaper_n2n_core.dylib
 
 -- @changelog
+--   + Fix Tracks-tab Topline launch: recover stale window registration and open existing drafts without blocking.
 --   + Stage 2C: republish existing project harmony on Topline request without rendering.
 --   + macOS: install the signed and Apple-notarized universal N2N Core 0.2.0 extension with Numbers2Notes; restart REAPER after updating.
 --   + Stage 2B: responsive pattern set transfers, shared arranger-local dialogs and drum map commit verification.
