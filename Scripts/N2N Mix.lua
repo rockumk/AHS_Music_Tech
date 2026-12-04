@@ -1,6 +1,8 @@
 -- @description N2N Mix
 -- @author Rock Kennedy
--- @version 0.2.40
+-- @version 0.2.41
+-- @changelog
+--   + Measure-to-beat unfolding; ALT-drag fine gain and pan; persistent fine gain offsets.
 -- Live estimated Track/Master Squash; Auto Mix measures only the selected settings.
 local r=reaper
 local proj=r.EnumProjects(-1,"")
@@ -235,7 +237,7 @@ local function read_sections()
     expanded[s.key]=num("expanded:"..s.key,0)==1
     s.countin=s.name:lower():gsub("[^a-z]","")=="countin"
     s.int=clamp(num("int:"..s.key,2),1,6)
-    s.bars={}
+    s.bars={};s.measures={}
     local q=r.TimeMap2_timeToQN(proj,s.a)
     local qend=r.TimeMap2_timeToQN(proj,s.b)
     local start=s.a
@@ -244,13 +246,40 @@ local function read_sections()
       q=math.min(q+4,qend)
       local e=math.min(s.b,r.TimeMap2_QNToTime(proj,q))
       if e<=start+0.000001 then e=s.b end
-      local b=#s.bars+1
-      s.bars[b]={a=start,b=e,int=clamp(num("int:"..s.key..":"..b,s.int),1,6),ramp=num("iramp:"..s.key..":"..b,0)}
+      local m=#s.measures+1
+      local measure={a=start,b=e,first=#s.bars+1,number=m,open=num("beatopen:"..s.key..":"..m,0)==1}
+      s.measures[m]=measure
+      local split=num("beatsplit:"..s.key..":"..m,0)==1
+      local q0=r.TimeMap2_timeToQN(proj,start)
+      local n=split and math.max(1,math.ceil(q-q0-0.000001)) or 1
+      for beat=1,n do
+        local aa=split and r.TimeMap2_QNToTime(proj,q0+beat-1) or start
+        local zz=split and math.min(e,r.TimeMap2_QNToTime(proj,q0+beat)) or e
+        local key=split and (m.."."..beat) or tostring(m)
+        s.bars[#s.bars+1]={a=aa,b=zz,measure=m,beat=beat,key=key,
+          int=clamp(num("int:"..s.key..":"..key,num("int:"..s.key..":"..m,s.int)),1,6),
+          ramp=num("iramp:"..s.key..":"..key,num("iramp:"..s.key..":"..m,0))}
+      end
+      measure.last=#s.bars
       start=e
-      if #s.bars>4096 then return nil,"Section too long for grid." end
+      if #s.measures>4096 then return nil,"Section too long for grid." end
     end
   end
   return a
+end
+-- Internal spans retain stable measure/beat keys even when the view is folded.
+function ui.range(j,b)
+  local s=sections[j]
+  if not b then return 1,#s.bars end
+  local m=s.measures[s.bars[b].measure]
+  if not m.open then return m.first,m.last end
+  return b,b
+end
+function ui.summary(j,b,values)
+  local a,z=ui.range(j,b)
+  local v=values[a]
+  for k=a+1,z do if values[k]~=v then return nil end end
+  return v
 end
 local function role_guess(t,name,bus)
   local n=name:lower()
@@ -348,13 +377,18 @@ local function refresh()
       row.timbre_allowed=row.role~=10 and row.role~=12
       for j,s in ipairs(sections) do
         local prefix=row.key..":"..s.key
-        row.cells[j]={};row.ramps[j]={};row.pans[j]={};row.panramps[j]={}
+        row.cells[j]={};row.ramps[j]={};row.pans[j]={};row.panramps[j]={};row.tweaks=row.tweaks or {};row.tweaks[j]={}
         for b=1,#s.bars do
-          local v=clamp(num("cell:"..prefix..":"..b,4),1,9)
+          local span=s.bars[b]
+          local function inherited(kind,default)
+            return num(kind..":"..prefix..":"..span.key,num(kind..":"..prefix..":"..span.measure,default))
+          end
+          local v=clamp(inherited("cell",4),1,9)
           row.cells[j][b]=v==7 and 6 or v
-          row.ramps[j][b]=num("ramp:"..prefix..":"..b,0)
-          row.pans[j][b]=clamp(num("pan:"..prefix..":"..b,0),-100,100)
-          row.panramps[j][b]=num("panramp:"..prefix..":"..b,0)
+          row.ramps[j][b]=inherited("ramp",0)
+          row.pans[j][b]=clamp(inherited("pan",0),-100,100)
+          row.panramps[j][b]=inherited("panramp",0)
+          row.tweaks[j][b]=clamp(inherited("tweak",0),-12,6)
         end
         local cached=tonumber(get("base:"..prefix,""))
         if cached and fx_index(row) then row.base[j]=cached end
@@ -1030,6 +1064,7 @@ local function apply_row(t)
       local g=b.g0+(b.g1-b.g0)*u
       if add_int and g>-60 then g=g+math.max(-3,section_db(b.f0+(b.f1-b.f0)*u)) end
       if pp and not pp.mute and g>-60 then g=g-perf_volume(t,pp.value(u)) end
+      if g>-59.9 then g=g+((t.tweaks and t.tweaks[b.j] and t.tweaks[b.j][b.bar]) or 0) end
       return clamp(g,-60,30)
     end
     for k=2,#cuts do
@@ -1094,8 +1129,8 @@ end
 local function save_cells(t,j)
   local s=sections[j]
   for b,v in ipairs(t.cells[j]) do
-    put("cell:"..t.key..":"..s.key..":"..b,v)
-    put("ramp:"..t.key..":"..s.key..":"..b,t.ramps[j][b] or 0)
+    put("cell:"..t.key..":"..s.key..":"..s.bars[b].key,v)
+    put("ramp:"..t.key..":"..s.key..":"..s.bars[b].key,t.ramps[j][b] or 0)
   end
 end
 local function action_id()
@@ -1805,7 +1840,9 @@ function ui.span_bounds(j,b,k,n)
   local aj,ab,zj,zb=j,b,k,n
   if j>k or (j==k and (b or 1)>(n or 1)) then aj,ab,zj,zb=k,n,j,b end
   if j==k and (not b or not n) then return j,1,j,#sections[j].bars end
-  return aj,ab or 1,zj,zb or #sections[zj].bars
+  local first=ui.range(aj,ab)
+  local _,last=ui.range(zj,zb)
+  return aj,first,zj,last
 end
 local function edit_cell(t,j,b,chosen)
   local chosen=chosen or tool
@@ -1823,7 +1860,7 @@ local function edit_cell(t,j,b,chosen)
       end
     end
   else
-    if b then t.cells[j][b]=chosen;t.ramps[j][b]=0 else for k=1,#t.cells[j] do t.cells[j][k]=chosen;t.ramps[j][k]=0 end end
+    local a,z=ui.range(j,b);for k=a,z do t.cells[j][k]=chosen;t.ramps[j][k]=0 end
     save_cells(t,j)
   end
   dirty[t]=true
@@ -2074,7 +2111,7 @@ local function popup_level(t,j,b,v,id)
     end
     if r.ImGui_Selectable(ctx,"Transition",v==9) then
       local ramp=new_ramp()
-      if b then t.cells[j][b]=9;t.ramps[j][b]=ramp else for k=1,#t.cells[j] do t.cells[j][k]=9;t.ramps[j][k]=ramp end end
+      local a,z=ui.range(j,b);for k=a,z do t.cells[j][k]=9;t.ramps[j][k]=ramp end
       save_cells(t,j);dirty[t]=true;transition_start=nil
     end
     plugin_menu(t,j,b)
@@ -2144,8 +2181,7 @@ local function row_level_cell(t)
 end
 local function cell(t,j,b,w,fills,ri,ci)
   local s=sections[j]
-  local v=b and t.cells[j][b] or t.cells[j][1]
-  if not b then for _,x in ipairs(t.cells[j]) do if x~=v then v=0;break end end end
+  local v=ui.summary(j,b,t.cells[j]) or 0
   local dl=r.ImGui_GetWindowDrawList(ctx)
   local x,y=r.ImGui_GetCursorScreenPos(ctx)
   local h=CELL_H
@@ -2158,7 +2194,7 @@ local function cell(t,j,b,w,fills,ri,ci)
   r.ImGui_DrawList_AddRectFilled(dl,x,y,x+w,y+h,light,0)
   do
     if v==9 then
-      local first,last=b or 1,b or #s.bars
+      local first,last=ui.range(j,b)
       local ta,tz=s.bars[first].a,s.bars[last].b
       for k=first,last do
         local f0,f1=fills[j][k].f0,fills[j][k].f1
@@ -2181,7 +2217,10 @@ local function cell(t,j,b,w,fills,ri,ci)
     centered(dl,x,y,w,h,report and (report.state==1 and string.format("%.1f",report.lufs) or "OK") or "·",0x101010FF)
   elseif v~=9 then symbol(dl,x,y,w,h,v) end
   if not job then
-    if hovered and r.ImGui_IsMouseClicked(ctx,0) then
+    ui.draw_tweak(t,j,b,dl,x,y,w,h)
+    if hovered and r.ImGui_IsMouseClicked(ctx,0) and r.ImGui_IsKeyDown(ctx,r.ImGui_Mod_Alt()) and not pending_start then
+      ui.begin_fine(t,j,b,"gain",x,y,w,h)
+    elseif hovered and r.ImGui_IsMouseClicked(ctx,0) and not ui.fine then
       stroke={kind="level",t=t,j=j,b=b,tool=tool,ri=ri,ci=ci}
       if tool~=9 then edit_cell(t,j,b,tool);last_paint=id end
     elseif hovered and stroke and stroke.kind=="level" and r.ImGui_IsMouseDown(ctx,0) then
@@ -2204,12 +2243,9 @@ end
 local function set_intensity(j,b,v,ramp)
   ramp=v==5 and (ramp or new_ramp()) or 0
   local s=sections[j]
-  if b then
-    s.bars[b].int=v;s.bars[b].ramp=ramp;put("int:"..s.key..":"..b,v);put("iramp:"..s.key..":"..b,ramp)
-  else
-    s.int=v;put("int:"..s.key,v)
-    for k,bar in ipairs(s.bars) do bar.int=v;bar.ramp=ramp;put("int:"..s.key..":"..k,v);put("iramp:"..s.key..":"..k,ramp) end
-  end
+  if not b then s.int=v;put("int:"..s.key,v) end
+  local a,z=ui.range(j,b)
+  for k=a,z do local bar=s.bars[k];bar.int=v;bar.ramp=ramp;put("int:"..s.key..":"..bar.key,v);put("iramp:"..s.key..":"..bar.key,ramp) end
   for _,t in ipairs(rows) do if t.depth==0 then dirty[t]=true end end
   master_dirty=true
 end
@@ -2283,8 +2319,9 @@ local function all_intensity_cell()
 end
 local function intensity_cell(c,contour,ci)
   local s=sections[c.j]
-  local v=c.b and s.bars[c.b].int or s.bars[1].int
-  if not c.b then for _,bar in ipairs(s.bars) do if bar.int~=v then v=0;break end end end
+  local first,last=ui.range(c.j,c.b)
+  local v=s.bars[first].int
+  for k=first+1,last do if s.bars[k].int~=v then v=0;break end end
   local label=v==0 and "Mixed" or v==5 and "" or (c.b and v==4 and "V.Strong" or intens_names[v])
   local id="##int"..c.j..":"..(c.b or 0)
   local dl=r.ImGui_GetWindowDrawList(ctx)
@@ -2293,8 +2330,8 @@ local function intensity_cell(c,contour,ci)
   local hover=r.ImGui_IsItemHovered(ctx,r.ImGui_HoveredFlags_AllowWhenBlockedByActiveItem())
   local f0,f1
   if v==5 then
-    local a=contour[c.j][c.b or 1]
-    local b=contour[c.j][c.b or #s.bars]
+    local a=contour[c.j][first]
+    local b=contour[c.j][last]
     f0,f1=a.f0,b.f1
   elseif v==0 then f0,f1=0.5,0.5
   else f0,f1=section_fill[v],section_fill[v] end
@@ -2355,14 +2392,23 @@ local function color_header(c)
   local clicked=r.ImGui_InvisibleButton(ctx,id,main_w,CELL_H)
   local hover=r.ImGui_IsItemHovered(ctx)
   r.ImGui_DrawList_AddRectFilled(dl,x,y,x+c.w,y+CELL_H,rgba(rr,gg,bb,255),3)
-  local span=c.b and s.bars[c.b] or s
+  local first,last=ui.range(c.j,c.b)
+  local span={a=s.bars[first].a,b=s.bars[last].b}
   if ui.play_pos and ui.play_pos>=span.a and ui.play_pos<span.b then ui.playback_glow(dl,x,y,c.w,CELL_H) end
-  local label=c.b and (c.b==1 and s.name or tostring(c.b)) or s.name
+  local measure=c.b and s.measures[s.bars[c.b].measure]
+  local label=not measure and s.name or (measure.open and (measure.number.."."..s.bars[c.b].beat) or tostring(measure.number))
+  if c.b==1 then label=s.name.." "..label end
   r.ImGui_DrawList_PushClipRect(dl,x+2,y,x+main_w-2,y+CELL_H,true)
   centered(dl,x,y,main_w,CELL_H,label,col)
   r.ImGui_DrawList_PopClipRect(dl)
   if not job and not pending_start then
-    if clicked and r.ImGui_IsKeyDown(ctx,r.ImGui_Mod_Shift()) then
+    if measure and hover and r.ImGui_IsMouseDoubleClicked(ctx,0) and stopped() and not ui.fine then
+      measure.open=not measure.open;put("beatopen:"..s.key..":"..measure.number,measure.open and 1 or 0)
+      if measure.open and measure.first==measure.last and num("beatsplit:"..s.key..":"..measure.number,0)==0 then
+        put("beatsplit:"..s.key..":"..measure.number,1);ui.beat_refresh=true
+      end
+      ui.section_hover=nil;stroke=nil;transition_start=nil;ui.pan_start=nil
+    elseif clicked and r.ImGui_IsKeyDown(ctx,r.ImGui_Mod_Shift()) then
       ui.section_hover=nil;play_section(s,1)
     elseif hover and not r.ImGui_IsMouseDown(ctx,0) then
       ui.section_hover={s=s,x=x,y=y,until_time=r.time_precise()+0.45}
@@ -2472,9 +2518,11 @@ local function set_pan(t,j,b,v)
   local first,last=j or 1,j or #sections
   for k=first,last do
     local s=sections[k]
-    for n=(j and b or 1),(j and b or #s.bars) do
+    local a,z=ui.range(k,j and b or nil)
+    for n=a,z do
       t.pans[k][n]=v;t.panramps[k][n]=0
-      put("pan:"..t.key..":"..s.key..":"..n,v);put("panramp:"..t.key..":"..s.key..":"..n,0)
+      local key=s.bars[n].key
+      put("pan:"..t.key..":"..s.key..":"..key,v);put("panramp:"..t.key..":"..s.key..":"..key,0)
     end
   end
   pan_dirty[t]=true
@@ -2485,14 +2533,15 @@ function ui.paint_pan_transition(t,j,b,k,n)
   for s=aj,zj do
     for p=(s==aj and ab or 1),(s==zj and zb or #sections[s].bars) do
       t.panramps[s][p]=id
-      put("panramp:"..t.key..":"..sections[s].key..":"..p,id)
+      put("panramp:"..t.key..":"..sections[s].key..":"..sections[s].bars[p].key,id)
     end
   end
   pan_dirty[t]=true;ui.pan_start=nil
 end
 function ui.pan_transition_cell(t,j,b)
   if not j then return false end
-  for n=b or 1,b or #sections[j].bars do
+  local a,z=ui.range(j,b)
+  for n=a,z do
     if t.panramps[j][n]~=0 then return true end
   end
   return false
@@ -2503,7 +2552,8 @@ end
 local function pan_summary(t,j,b)
   local value
   for k=j or 1,j or #sections do
-    for n=(j and b or 1),(j and b or #sections[k].bars) do
+    local a,z=ui.range(k,j and b or nil)
+    for n=a,z do
       local p=t.pans[k][n]
       if t.panramps[k][n]~=0 then return nil end
       if value~=nil and value~=p then return nil end
@@ -2527,7 +2577,7 @@ local function pan_cell(t,j,b,w,map)
   local split=x+w*((v or 0)+100)/200
   r.ImGui_DrawList_AddRectFilled(dl,x,y,x+w,y+CELL_H,light)
   if transition and map then
-    local first,last=b or 1,b or #sections[j].bars
+    local first,last=ui.range(j,b)
     local ta,tz=map[j][first].a,map[j][last].b
     for k=first,last do
       local p=map[j][k]
@@ -2545,12 +2595,15 @@ local function pan_cell(t,j,b,w,map)
   r.ImGui_DrawList_AddRect(dl,x,y,x+w,y+CELL_H,hover and 0xFFFFFFFF or 0x00000060,0,0,hover and 2 or 1)
   local label=not available and "No Pan FX" or v==nil and "Mixed" or v==0 and "C" or (v<0 and "L" or "R")..math.abs(v)
   if transition and available and map then
-    local a=map[j][b or 1].g0;local z=map[j][b or #sections[j].bars].g1
+    local first,last=ui.range(j,b)
+    local a=map[j][first].g0;local z=map[j][last].g1
     centered(dl,x,y,w,CELL_H,ui.pan_label(a).." > "..ui.pan_label(z),0x101010FF)
   else centered(dl,x,y,w,CELL_H,label,0x101010FF) end
   if not job and not pending_start then
     if available and hover and r.ImGui_IsMouseClicked(ctx,0) then
-      if ui.pan_transition then
+      if r.ImGui_IsKeyDown(ctx,r.ImGui_Mod_Alt()) then
+        ui.begin_fine(t,j,b,"pan",x,y,w,CELL_H,v or 0)
+      elseif ui.pan_transition then
         if j then ui.pan_stroke={t=t,j=j,b=b} else status="Select a section or bar for a pan transition." end
       else pan_drag={id=id} end
     end
@@ -2574,6 +2627,76 @@ local function pan_cell(t,j,b,w,map)
       r.ImGui_EndPopup(ctx)
     end
     r.ImGui_PopStyleColor(ctx,n)
+  end
+end
+-- ALT drag uses relative pointer motion; the enlarged visual is non-modal.
+function ui.begin_fine(t,j,b,kind,x,y,w,h,initial)
+  local mx,my=r.ImGui_GetMousePos(ctx)
+  local start=initial
+  if kind=="gain" then start=ui.summary(j,b,t.tweaks[j]) or 0 end
+  ui.fine={t=t,j=j,b=b,kind=kind,x=x+w/2,y=y+h/2,mx=mx,my=my,start=start or 0,value=start or 0}
+  if r.ImGui_IsMouseDoubleClicked(ctx,0) then ui.fine.reset=true end
+  stroke=nil;pan_drag=nil;ui.pan_stroke=nil;transition_start=nil;ui.pan_start=nil
+end
+function ui.draw_tweak(t,j,b,dl,x,y,w,h)
+  local v=ui.summary(j,b,t.tweaks[j])
+  local label
+  if v==nil then label="± dB" elseif math.abs(v)>0.0001 then label=string.format("%+.1f dB",v) end
+  if label then
+    local tw,th=r.ImGui_CalcTextSize(ctx,label)
+    local size=9;local scale=size/r.ImGui_GetFontSize(ctx)
+    if r.ImGui_DrawList_AddTextEx and r.ImGui_GetFont then
+      r.ImGui_DrawList_AddRectFilled(dl,x+w-tw*scale-4,y+h-th*scale-3,x+w-1,y+h-1,0x20262DE0,2)
+      r.ImGui_DrawList_AddTextEx(dl,r.ImGui_GetFont(ctx),size,x+w-tw*scale-2,y+h-th*scale-2,0xFFFFFFFF,label)
+    else r.ImGui_DrawList_AddText(dl,x+2,y+h-th,0xFFFFFFFF,label) end
+  end
+end
+function ui.service_fine()
+  local f=ui.fine
+  if not f then return end
+  if job or pending_start or not valid(f.t.track) or r.EnumProjects(-1,"")~=proj then ui.fine=nil;return end
+  local mx,my=r.ImGui_GetMousePos(ctx)
+  local gain=f.kind=="gain"
+  local v=f.reset and 0 or gain and clamp(math.floor((f.start+(f.my-my)*.1)*10+.5)/10,-12,6) or clamp(math.floor(f.start+(mx-f.mx)*.5+.5),-100,100)
+  f.value=v
+  if not r.ImGui_IsMouseDown(ctx,0) then
+    if v~=f.start or f.reset then
+      if gain then
+        local a,z=ui.range(f.j,f.b)
+        for k=a,z do
+          f.t.tweaks[f.j][k]=v
+          put("tweak:"..f.t.key..":"..sections[f.j].key..":"..sections[f.j].bars[k].key,v)
+        end
+        dirty[f.t]=true
+      else set_pan(f.t,f.j,f.b,v) end
+    end
+    ui.fine=nil;return
+  end
+  local dl=r.ImGui_GetForegroundDrawList(ctx)
+  local x,y=f.x,f.y
+  local w,h=gain and 100 or 246,gain and 208 or 82
+  -- Keep the overlay inside the main window bounds.
+  x=clamp(x-w/2,(ui.fine_wx or 0)+5,math.max((ui.fine_wx or 0)+5,(ui.fine_wx or 0)+(ui.fine_ww or 1000)-w-5))
+  y=clamp(y-h/2,(ui.fine_wy or 0)+5,math.max((ui.fine_wy or 0)+5,(ui.fine_wy or 0)+(ui.fine_wh or 500)-h-5))
+  r.ImGui_DrawList_AddRectFilled(dl,x,y,x+w,y+h,0x232D38FF,6)
+  r.ImGui_DrawList_AddRect(dl,x,y,x+w,y+h,0xB0C2D8FF,6)
+  centered(dl,x,y,w,25,gain and string.format("%+.1f dB",v) or ui.pan_label(v),0xFFFFFFFF)
+  if gain then
+    local top,bot=y+35,y+h-15
+    local cy=top+(6-v)/18*(bot-top)
+    r.ImGui_DrawList_AddLine(dl,x+w/2,top,x+w/2,bot,0x0C1118FF,6)
+    for _,n in ipairs({6,3,0,-3,-6,-9,-12}) do
+      local yy=top+(6-n)/18*(bot-top)
+      r.ImGui_DrawList_AddLine(dl,x+59,yy,x+66,yy,0xC0C8D0FF,1)
+      r.ImGui_DrawList_AddText(dl,x+69,yy-6,0xDDE5EEFF,tostring(n))
+    end
+    r.ImGui_DrawList_AddRectFilled(dl,x+30,cy-5,x+58,cy+5,0xCFDAE6FF,2)
+  else
+    local a,z=x+15,x+w-15
+    local cx=a+(v+100)/200*(z-a)
+    r.ImGui_DrawList_AddLine(dl,a,y+48,z,y+48,0x0C1118FF,6)
+    r.ImGui_DrawList_AddLine(dl,x+w/2,y+37,x+w/2,y+59,0xDDE5EEFF,1)
+    r.ImGui_DrawList_AddRectFilled(dl,cx-5,y+36,cx+5,y+60,0xCFDAE6FF,2)
   end
 end
 local function set_parameters_visible()
@@ -3021,12 +3144,13 @@ local function target_cell(t,j,b,w,plan,bus_offset)
   r.ImGui_DrawList_AddRectFilled(dl,x,y,x+w,y+TARGET_H,color,0)
   r.ImGui_DrawList_AddRect(dl,x,y,x+w,y+TARGET_H,0x00000050)
   local energy,duration=0,0
-  for k=b or 1,b or #s.bars do
+  local first,last=ui.range(j,b)
+  for k=first,last do
     local p=plan[j][k]
     local dt=(s.bars[k].b-s.bars[k].a)/16
     for i=1,16 do
       local u=(i-0.5)/16
-      if not p.mute then energy=energy+dt*10^((p.want(u)+bus_offset)/10) end
+      if not p.mute then energy=energy+dt*10^((p.want(u)+bus_offset+(t.tweaks[j][k] or 0))/10) end
       duration=duration+dt
     end
   end
@@ -3048,7 +3172,8 @@ local function target_section_cell(c,contour)
   local x,y=r.ImGui_GetCursorScreenPos(ctx)
   r.ImGui_Dummy(ctx,c.w,CELL_H)
   local energy,duration=0,0
-  for k=c.b or 1,c.b or #s.bars do
+  local first,last=ui.range(c.j,c.b)
+  for k=first,last do
     local d=contour[c.j][k]
     local dt=(d.b-d.a)/16
     for i=1,16 do
@@ -3277,6 +3402,7 @@ local function draw()
   if visible then
     local wx,wy=r.ImGui_GetWindowPos(ctx)
     local ww,wh=r.ImGui_GetWindowSize(ctx)
+    ui.fine_wx,ui.fine_wy,ui.fine_ww,ui.fine_wh=wx,wy,ww,wh
     alert_x,alert_y=wx+ww/2,wy+wh/2
     local hx,hy=r.ImGui_GetCursorScreenPos(ctx)
     local hw=r.ImGui_GetContentRegionAvail(ctx)
@@ -3376,9 +3502,11 @@ local function draw()
       local cols,total={},0
       for j,s in ipairs(sections) do
         if expanded[s.key] then
-          for b=1,#s.bars do
-            local w=b==1 and math.max(92,r.ImGui_CalcTextSize(ctx,s.name)+24) or 70
-            cols[#cols+1]={j=j,b=b,w=w};total=total+w+GAP
+          for _,m in ipairs(s.measures) do
+            for b=m.first,(m.open and m.last or m.first) do
+              local w=b==1 and math.max(110,r.ImGui_CalcTextSize(ctx,s.name)+48) or (m.open and 76 or 70)
+              cols[#cols+1]={j=j,b=b,w=w};total=total+w+GAP
+            end
           end
         else
           local w=math.max(94,r.ImGui_CalcTextSize(ctx,s.name)+24)
@@ -3539,6 +3667,7 @@ local function draw()
   end
   if target_popup then ui.section_hover=nil;master_options() else ui.section_play_strip() end
   alert_window()
+  ui.service_fine()
   if ui_font then r.ImGui_PopFont(ctx) end
   r.ImGui_PopStyleColor(ctx,5);r.ImGui_PopStyleVar(ctx,4)
   if not r.ImGui_IsMouseDown(ctx,0) then
@@ -3607,7 +3736,10 @@ local function loop()
   end
   r.SetExtState("N2N_EDITOR_WINDOWS","n2nmix:heartbeat",tostring(r.time_precise()),false)
   ui.service_panic()
-  if not job and not stroke and not transition_start and not ui.pan_start and not ui.pan_stroke and not next(dirty) and not next(pan_dirty) and not master_dirty and r.time_precise()>=refresh_at and stopped() then
+  if ui.beat_refresh and not job and not ui.fine and not next(dirty) and not next(pan_dirty) and not master_dirty then
+    ui.beat_refresh=nil;refresh()
+  end
+  if not job and not ui.fine and not stroke and not transition_start and not ui.pan_start and not ui.pan_stroke and not next(dirty) and not next(pan_dirty) and not master_dirty and r.time_precise()>=refresh_at and stopped() then
     refresh_at=r.time_precise()+0.75
     if ui.layout_waiting or project_layout_signature()~=layout_sig then ui.enh_invalidate();refresh() end
   end
