@@ -907,6 +907,19 @@ local function launch_topline(t,region)
         else r.DeleteExtState(sec,"request",false); r.MB("Could not launch N2N Topline.","N2N Tracks",0) end
     end
 end
+-- Stage 1 extension reuses the existing safe Topline request protocol.
+function export.OpenToplineTrackByGUID(guid)
+    local project=reaper.EnumProjects(-1,"")
+    for i=0,reaper.CountTracks(project)-1 do
+        local track=reaper.GetTrack(project,i)
+        local _,name=reaper.GetTrackName(track)
+        if reaper.GetTrackGUID(track)==guid and is_topline(track,name) then
+            launch_topline({track=track,guid=guid},-1)
+            return true
+        end
+    end
+    return false
+end
 local function topline_regions()
     local r=reaper
     local list,i={},0
@@ -2733,8 +2746,8 @@ local function replacement_list()
  table.sort(out,function(a,b)return a:lower()<b:lower() end)
  return out
 end
-function export.HasDrumInstrumentFallback()
-    return #kit_sync.pending > 0
+function export.DrumInstrumentFallbackToken()
+    return kit_sync.pending[1]
 end
 function export.ResetDrumFallbackGUI()
     for _,q in ipairs(kit_sync.pending) do q.opened=false end
