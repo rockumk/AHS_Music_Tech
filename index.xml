@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<index version="1" name="AHS_Music_Tech" commit="33868597d6e829272e9d3668c89e785ac3cdc163">
+<index version="1" name="AHS_Music_Tech" commit="eeea5a12e3d229882416042a68d6167a7249103c">
   <category name="Data/DrumArranger">
     <reapack name="[8-BIT] 01 Game Over.txt" type="midinotenames">
       <version name="1.2" author="Rock Kennedy" time="2026-03-31T03:52:35Z">
@@ -1939,6 +1939,11 @@
       <version name="0.2.41" author="Rock Kennedy" time="2026-12-04T15:26:47Z">
         <changelog><![CDATA[+ Measure-to-beat unfolding; ALT-drag fine gain and pan; persistent fine gain offsets.]]></changelog>
         <source main="main">https://github.com/rockumk/AHS_Music_Tech/raw/33868597d6e829272e9d3668c89e785ac3cdc163/Scripts/N2N%20Mix.lua</source>
+      </version>
+      <version name="0.2.42" author="Rock Kennedy" time="2026-12-04T15:41:39Z">
+        <changelog><![CDATA[+ Visible independent measure fold controls; fine fader overlay window; compact corner values.
++ Measure-to-beat unfolding; ALT-drag fine gain and pan; persistent fine gain offsets.]]></changelog>
+        <source main="main">https://github.com/rockumk/AHS_Music_Tech/raw/eeea5a12e3d229882416042a68d6167a7249103c/Scripts/N2N%20Mix.lua</source>
       </version>
     </reapack>
     <reapack name="N2N Topline.lua" type="script" desc="N2N Topline">
