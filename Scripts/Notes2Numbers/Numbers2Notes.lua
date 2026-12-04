@@ -1712,6 +1712,7 @@ function N2N_Lifecycle.hide_gui()
         if hwnd then r.JS_Window_Show(hwnd,"HIDE") end
     end
     if N2N_Lifecycle.opened then
+        pcall(config.SaveBuilderForProject)
         local ok,err=pcall(SaveLastNumbers2NotesChart)
         if not ok then r.ShowConsoleMsg("N2N chart save: "..tostring(err).."\n") end
     end
