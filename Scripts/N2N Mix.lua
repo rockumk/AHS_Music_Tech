@@ -1,7 +1,8 @@
 -- @description N2N Mix
 -- @author Rock Kennedy
--- @version 0.2.41
+-- @version 0.2.42
 -- @changelog
+--   + Visible independent measure fold controls; fine fader overlay window; compact corner values.
 --   + Measure-to-beat unfolding; ALT-drag fine gain and pan; persistent fine gain offsets.
 -- Live estimated Track/Master Squash; Auto Mix measures only the selected settings.
 local r=reaper
@@ -2379,6 +2380,14 @@ function ui.playback_glow(dl,x,y,w,h)
   r.ImGui_DrawList_AddRect(dl,x+1,y+1,x+w-1,y+h-1,0xFFFF40AA,3,0,2.5)
   r.ImGui_DrawList_AddRect(dl,x+1,y+1,x+w-1,y+h-1,0xFFFFA0FF,3,0,1)
 end
+function ui.toggle_measure(s,m)
+  if job or pending_start or not stopped() or ui.fine then return end
+  put("beatopen:"..s.key..":"..m.number,m.open and 0 or 1)
+  if not m.open then put("beatsplit:"..s.key..":"..m.number,1) end
+  -- Do not mutate the displayed range halfway through drawing the grid.
+  ui.beat_refresh=true
+  ui.section_hover=nil;stroke=nil;transition_start=nil;ui.pan_start=nil
+end
 local function color_header(c)
   local s=sections[c.j]
   local id="##sec"..c.j..":"..(c.b or 0)
@@ -2386,16 +2395,17 @@ local function color_header(c)
   local x,y=r.ImGui_GetCursorScreenPos(ctx)
   local rr,gg,bb=rgb(s.color)
   local col=contrast(rr,gg,bb)
-  local foldable=not c.b or c.b==1
-  local fold_w=foldable and 18 or 0
-  local main_w=c.w-fold_w
+  local measure=c.b and s.measures[s.bars[c.b].measure]
+  local section_fold=not c.b or c.b==1
+  local measure_fold=measure and c.b==measure.first
+  local fold_w=18
+  local main_w=c.w-(section_fold and fold_w or 0)-(measure_fold and fold_w or 0)
   local clicked=r.ImGui_InvisibleButton(ctx,id,main_w,CELL_H)
   local hover=r.ImGui_IsItemHovered(ctx)
   r.ImGui_DrawList_AddRectFilled(dl,x,y,x+c.w,y+CELL_H,rgba(rr,gg,bb,255),3)
   local first,last=ui.range(c.j,c.b)
   local span={a=s.bars[first].a,b=s.bars[last].b}
   if ui.play_pos and ui.play_pos>=span.a and ui.play_pos<span.b then ui.playback_glow(dl,x,y,c.w,CELL_H) end
-  local measure=c.b and s.measures[s.bars[c.b].measure]
   local label=not measure and s.name or (measure.open and (measure.number.."."..s.bars[c.b].beat) or tostring(measure.number))
   if c.b==1 then label=s.name.." "..label end
   r.ImGui_DrawList_PushClipRect(dl,x+2,y,x+main_w-2,y+CELL_H,true)
@@ -2403,11 +2413,7 @@ local function color_header(c)
   r.ImGui_DrawList_PopClipRect(dl)
   if not job and not pending_start then
     if measure and hover and r.ImGui_IsMouseDoubleClicked(ctx,0) and stopped() and not ui.fine then
-      measure.open=not measure.open;put("beatopen:"..s.key..":"..measure.number,measure.open and 1 or 0)
-      if measure.open and measure.first==measure.last and num("beatsplit:"..s.key..":"..measure.number,0)==0 then
-        put("beatsplit:"..s.key..":"..measure.number,1);ui.beat_refresh=true
-      end
-      ui.section_hover=nil;stroke=nil;transition_start=nil;ui.pan_start=nil
+      ui.toggle_measure(s,measure)
     elseif clicked and r.ImGui_IsKeyDown(ctx,r.ImGui_Mod_Shift()) then
       ui.section_hover=nil;play_section(s,1)
     elseif hover and not r.ImGui_IsMouseDown(ctx,0) then
@@ -2421,20 +2427,33 @@ local function color_header(c)
     end
     r.ImGui_PopStyleColor(ctx,n)
   end
-  if foldable then
-    -- Dedicated right-hand hit region; title clicks never expand the grid.
+  local fx=x+main_w
+  local function fold_button(suffix,is_open,tooltip,action)
     r.ImGui_SameLine(ctx,0,0)
-    local fold_clicked=r.ImGui_InvisibleButton(ctx,id.."fold",fold_w,CELL_H)
-    local fold_hover=r.ImGui_IsItemHovered(ctx)
-    if fold_hover then ui.section_hover=nil end
-    if fold_hover then r.ImGui_DrawList_AddRectFilled(dl,x+main_w,y,x+c.w,y+CELL_H,0xFFFFFF20,3) end
-    local tx,ty=x+c.w-5,y+CELL_H-5
-    if expanded[s.key] then
-      r.ImGui_DrawList_AddTriangleFilled(dl,tx-10,ty-1,tx,ty-1,tx-5,ty-8,col)
-    else
-      r.ImGui_DrawList_AddTriangleFilled(dl,tx,ty-9,tx,ty,tx-9,ty,col)
+    local pressed=r.ImGui_InvisibleButton(ctx,id..suffix,fold_w,CELL_H)
+    local over=r.ImGui_IsItemHovered(ctx)
+    if over then
+      ui.section_hover=nil
+      r.ImGui_DrawList_AddRectFilled(dl,fx,y,fx+fold_w,y+CELL_H,0xFFFFFF30,2)
+      r.ImGui_SetTooltip(ctx,tooltip)
     end
-    if fold_clicked and not job and not pending_start then expanded[s.key]=not expanded[s.key];put("expanded:"..s.key,expanded[s.key] and 1 or 0) end
+    r.ImGui_DrawList_AddLine(dl,fx,y+3,fx,y+CELL_H-3,0x00000040,1)
+    local tx,ty=fx+fold_w/2,y+CELL_H/2
+    if is_open then
+      r.ImGui_DrawList_AddTriangleFilled(dl,tx-4,ty+2,tx+4,ty+2,tx,ty-3,col)
+    else
+      r.ImGui_DrawList_AddTriangleFilled(dl,tx-3,ty-5,tx+3,ty,tx-3,ty+5,col)
+    end
+    if pressed and not job and not pending_start then action() end
+    fx=fx+fold_w
+  end
+  if measure_fold then
+    fold_button("beatfold",measure.open,measure.open and "Collapse measure to one cell" or "Expand measure to beats",function() ui.toggle_measure(s,measure) end)
+  end
+  if section_fold then
+    fold_button("sectionfold",expanded[s.key],expanded[s.key] and "Collapse section" or "Expand section to measures",function()
+      expanded[s.key]=not expanded[s.key];put("expanded:"..s.key,expanded[s.key] and 1 or 0)
+    end)
   end
 end
 -- A small input-capable floating strip, rather than a non-clickable tooltip.
@@ -2641,7 +2660,7 @@ end
 function ui.draw_tweak(t,j,b,dl,x,y,w,h)
   local v=ui.summary(j,b,t.tweaks[j])
   local label
-  if v==nil then label="± dB" elseif math.abs(v)>0.0001 then label=string.format("%+.1f dB",v) end
+  if v==nil then label="±" elseif math.abs(v)>0.0001 then label=string.format("%+.1f",v) end
   if label then
     local tw,th=r.ImGui_CalcTextSize(ctx,label)
     local size=9;local scale=size/r.ImGui_GetFontSize(ctx)
@@ -2672,12 +2691,24 @@ function ui.service_fine()
     end
     ui.fine=nil;return
   end
-  local dl=r.ImGui_GetForegroundDrawList(ctx)
   local x,y=f.x,f.y
   local w,h=gain and 100 or 246,gain and 208 or 82
   -- Keep the overlay inside the main window bounds.
   x=clamp(x-w/2,(ui.fine_wx or 0)+5,math.max((ui.fine_wx or 0)+5,(ui.fine_wx or 0)+(ui.fine_ww or 1000)-w-5))
   y=clamp(y-h/2,(ui.fine_wy or 0)+5,math.max((ui.fine_wy or 0)+5,(ui.fine_wy or 0)+(ui.fine_wh or 500)-h-5))
+  -- Use an actual top-level ReaImGui window, not a foreground draw list
+  -- (which may refer to a different viewport on desktop/docked setups).
+  local flags=r.ImGui_WindowFlags_NoTitleBar() | r.ImGui_WindowFlags_NoResize() |
+    r.ImGui_WindowFlags_NoMove() | r.ImGui_WindowFlags_NoCollapse() |
+    r.ImGui_WindowFlags_NoSavedSettings() | r.ImGui_WindowFlags_NoDocking() |
+    r.ImGui_WindowFlags_NoFocusOnAppearing() | r.ImGui_WindowFlags_NoInputs()
+  r.ImGui_SetNextWindowPos(ctx,x,y,r.ImGui_Cond_Always())
+  r.ImGui_SetNextWindowSize(ctx,w,h,r.ImGui_Cond_Always())
+  r.ImGui_SetNextWindowBgAlpha(ctx,1)
+  local visible=r.ImGui_Begin(ctx,"N2N Mix Fine Adjustment##fine",nil,flags)
+  if visible then
+  local dl=r.ImGui_GetWindowDrawList(ctx)
+  x,y=r.ImGui_GetWindowPos(ctx)
   r.ImGui_DrawList_AddRectFilled(dl,x,y,x+w,y+h,0x232D38FF,6)
   r.ImGui_DrawList_AddRect(dl,x,y,x+w,y+h,0xB0C2D8FF,6)
   centered(dl,x,y,w,25,gain and string.format("%+.1f dB",v) or ui.pan_label(v),0xFFFFFFFF)
@@ -2697,6 +2728,8 @@ function ui.service_fine()
     r.ImGui_DrawList_AddLine(dl,a,y+48,z,y+48,0x0C1118FF,6)
     r.ImGui_DrawList_AddLine(dl,x+w/2,y+37,x+w/2,y+59,0xDDE5EEFF,1)
     r.ImGui_DrawList_AddRectFilled(dl,cx-5,y+36,cx+5,y+60,0xCFDAE6FF,2)
+  end
+  r.ImGui_End(ctx)
   end
 end
 local function set_parameters_visible()
