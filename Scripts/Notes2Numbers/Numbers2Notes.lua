@@ -64,6 +64,7 @@
 --   + Added Section Transport with warnings for undefined sections.
 --   + Updated the config file to support N2N Topline.
 
+-- N2N_CORE_TRACKS_V1
 -- Stage 1 protocol: extension and Lua communicate via session-only ExtState.
 -- Without N2N Core installed, the original standalone GUI behavior remains.
 local N2N_Lifecycle = {
