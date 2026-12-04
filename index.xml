@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<index version="1" name="AHS_Music_Tech" commit="f6a624cc2323c29c2945f91d8cccfca7ef453ba1">
+<index version="1" name="AHS_Music_Tech" commit="f87c240117d8b8eb33bba0783baa8ec0943f5b05">
   <category name="Data/DrumArranger">
     <reapack name="[8-BIT] 01 Game Over.txt" type="midinotenames">
       <version name="1.2" author="Rock Kennedy" time="2026-03-31T03:52:35Z">
@@ -811,7 +811,7 @@
 {\colortbl;\red255\green0\blue0;\red0\green0\blue255;}
 \widowctrl\hyphauto
 
-{\pard \ql \f0 \sa180 \li0 \fi0 \outlinelevel0 \b \fs36 N2N Arp v12.4.0\par}
+{\pard \ql \f0 \sa180 \li0 \fi0 \outlinelevel0 \b \fs36 N2N Arp v12.4.2\par}
 {\pard \ql \f0 \sa0 \li360 \fi-360 \bullet \tx360\tab Shared song form, revised sections, independent OFF, and pattern library.\sa180\par}
 }
 ]]></description>
@@ -891,6 +891,12 @@
       <version name="12.4.0" author="Rock Kennedy" time="2026-12-01T04:06:25Z">
         <source>https://github.com/rockumk/AHS_Music_Tech/raw/76a0d841759bef5cbb933f34ad75e69700fda069/Effects/N2N%20Arp.jsfx</source>
       </version>
+      <version name="12.4.1" author="Rock Kennedy" time="2026-12-04T04:21:12Z">
+        <source>https://github.com/rockumk/AHS_Music_Tech/raw/002df51796cf61fa0e619aab5d225d03f4782b7c/Effects/N2N%20Arp.jsfx</source>
+      </version>
+      <version name="12.4.2" author="Rock Kennedy" time="2026-12-04T05:06:46Z">
+        <source>https://github.com/rockumk/AHS_Music_Tech/raw/dcb6f507c8d011e83c20be5ba5f13d50b5f712da/Effects/N2N%20Arp.jsfx</source>
+      </version>
     </reapack>
     <reapack name="N2N Drum Arranger.jsfx" type="effect" desc="N2N Drum Arranger">
       <metadata>
@@ -898,7 +904,7 @@
 {\colortbl;\red255\green0\blue0;\red0\green0\blue255;}
 \widowctrl\hyphauto
 
-{\pard \ql \f0 \sa180 \li0 \fi0 \outlinelevel0 \b \fs36 N2N Drum Arranger v7.8.1 -\par}
+{\pard \ql \f0 \sa180 \li0 \fi0 \outlinelevel0 \b \fs36 N2N Drum Arranger v7.8.3 -\par}
 {\pard \ql \f0 \sa180 \li0 \fi0 GMEM song-form following, independent power switch, and pattern library.\par}
 }
 ]]></description>
@@ -1220,6 +1226,14 @@
       <version name="7.8.1" author="Rock Kennedy" time="2026-12-01T23:29:21Z">
         <source>https://github.com/rockumk/AHS_Music_Tech/raw/27e37030597351e3fbd0d74ad2f6598973fce3be/Effects/N2N%20Drum%20Arranger.jsfx</source>
         <source type="data" file="AHS_Music_Tech/DrumArranger/Zero Based MIDI.txt">https://github.com/rockumk/AHS_Music_Tech/raw/27e37030597351e3fbd0d74ad2f6598973fce3be/Data/DrumArranger/Zero%20Based%20MIDI.txt</source>
+      </version>
+      <version name="7.8.2" author="Rock Kennedy" time="2026-12-04T04:21:14Z">
+        <source>https://github.com/rockumk/AHS_Music_Tech/raw/481009685bb80d96fd164a9e3f518b97ef35cfc5/Effects/N2N%20Drum%20Arranger.jsfx</source>
+        <source type="data" file="AHS_Music_Tech/DrumArranger/Zero Based MIDI.txt">https://github.com/rockumk/AHS_Music_Tech/raw/481009685bb80d96fd164a9e3f518b97ef35cfc5/Data/DrumArranger/Zero%20Based%20MIDI.txt</source>
+      </version>
+      <version name="7.8.3" author="Rock Kennedy" time="2026-12-04T05:06:49Z">
+        <source>https://github.com/rockumk/AHS_Music_Tech/raw/e458a868b3e8453bf35952760ca280329ee50faf/Effects/N2N%20Drum%20Arranger.jsfx</source>
+        <source type="data" file="AHS_Music_Tech/DrumArranger/Zero Based MIDI.txt">https://github.com/rockumk/AHS_Music_Tech/raw/e458a868b3e8453bf35952760ca280329ee50faf/Data/DrumArranger/Zero%20Based%20MIDI.txt</source>
       </version>
     </reapack>
     <reapack name="N2N Dynamics Lite.jsfx" type="effect" desc="N2N Dynamics Lite">
@@ -2071,7 +2085,7 @@
 {\colortbl;\red255\green0\blue0;\red0\green0\blue255;}
 \widowctrl\hyphauto
 
-{\pard \ql \f0 \sa180 \li0 \fi0 \outlinelevel0 \b \fs36 Numbers2Notes 2.0.6\par}
+{\pard \ql \f0 \sa180 \li0 \fi0 \outlinelevel0 \b \fs36 Numbers2Notes 2.0.10\par}
 {\pard \ql \f0 \sa180 \li0 \fi0 Nashville Number System Style Chord Charting for Reaper. Now includes automated setup wizard and non-destructive track handling.\par}
 }
 ]]></description>
@@ -2580,6 +2594,50 @@ Auto Reload of Last Numbers2Notes Session]]></changelog>
         <source file="numbers2notes_musictheory.lua">https://github.com/rockumk/AHS_Music_Tech/raw/f6a624cc2323c29c2945f91d8cccfca7ef453ba1/Scripts/Notes2Numbers/numbers2notes_musictheory.lua</source>
         <source file="numbers2notes_songs.lua">https://github.com/rockumk/AHS_Music_Tech/raw/f6a624cc2323c29c2945f91d8cccfca7ef453ba1/Scripts/Notes2Numbers/numbers2notes_songs.lua</source>
         <source file="numbers2notes_spectrum.lua">https://github.com/rockumk/AHS_Music_Tech/raw/f6a624cc2323c29c2945f91d8cccfca7ef453ba1/Scripts/Notes2Numbers/numbers2notes_spectrum.lua</source>
+      </version>
+      <version name="2.0.7" author="Rock Kennedy" time="2026-12-04T00:37:49Z">
+        <source main="main">https://github.com/rockumk/AHS_Music_Tech/raw/c40b2641d3b763d08a7300d96c6030d63c17c051/Scripts/Notes2Numbers/Numbers2Notes.lua</source>
+        <source file="numbers2notes_advanced_user_setup.lua">https://github.com/rockumk/AHS_Music_Tech/raw/c40b2641d3b763d08a7300d96c6030d63c17c051/Scripts/Notes2Numbers/numbers2notes_advanced_user_setup.lua</source>
+        <source file="numbers2notes_config.lua">https://github.com/rockumk/AHS_Music_Tech/raw/c40b2641d3b763d08a7300d96c6030d63c17c051/Scripts/Notes2Numbers/numbers2notes_config.lua</source>
+        <source file="numbers2notes_form.lua">https://github.com/rockumk/AHS_Music_Tech/raw/c40b2641d3b763d08a7300d96c6030d63c17c051/Scripts/Notes2Numbers/numbers2notes_form.lua</source>
+        <source file="numbers2notes_gmem.lua">https://github.com/rockumk/AHS_Music_Tech/raw/c40b2641d3b763d08a7300d96c6030d63c17c051/Scripts/Notes2Numbers/numbers2notes_gmem.lua</source>
+        <source file="numbers2notes_help.lua">https://github.com/rockumk/AHS_Music_Tech/raw/c40b2641d3b763d08a7300d96c6030d63c17c051/Scripts/Notes2Numbers/numbers2notes_help.lua</source>
+        <source file="numbers2notes_musictheory.lua">https://github.com/rockumk/AHS_Music_Tech/raw/c40b2641d3b763d08a7300d96c6030d63c17c051/Scripts/Notes2Numbers/numbers2notes_musictheory.lua</source>
+        <source file="numbers2notes_songs.lua">https://github.com/rockumk/AHS_Music_Tech/raw/c40b2641d3b763d08a7300d96c6030d63c17c051/Scripts/Notes2Numbers/numbers2notes_songs.lua</source>
+        <source file="numbers2notes_spectrum.lua">https://github.com/rockumk/AHS_Music_Tech/raw/c40b2641d3b763d08a7300d96c6030d63c17c051/Scripts/Notes2Numbers/numbers2notes_spectrum.lua</source>
+      </version>
+      <version name="2.0.8" author="Rock Kennedy" time="2026-12-04T01:58:28Z">
+        <source main="main">https://github.com/rockumk/AHS_Music_Tech/raw/01495d76d19f5684a92c8e833cfb0cc77887bdc5/Scripts/Notes2Numbers/Numbers2Notes.lua</source>
+        <source file="numbers2notes_advanced_user_setup.lua">https://github.com/rockumk/AHS_Music_Tech/raw/01495d76d19f5684a92c8e833cfb0cc77887bdc5/Scripts/Notes2Numbers/numbers2notes_advanced_user_setup.lua</source>
+        <source file="numbers2notes_config.lua">https://github.com/rockumk/AHS_Music_Tech/raw/01495d76d19f5684a92c8e833cfb0cc77887bdc5/Scripts/Notes2Numbers/numbers2notes_config.lua</source>
+        <source file="numbers2notes_form.lua">https://github.com/rockumk/AHS_Music_Tech/raw/01495d76d19f5684a92c8e833cfb0cc77887bdc5/Scripts/Notes2Numbers/numbers2notes_form.lua</source>
+        <source file="numbers2notes_gmem.lua">https://github.com/rockumk/AHS_Music_Tech/raw/01495d76d19f5684a92c8e833cfb0cc77887bdc5/Scripts/Notes2Numbers/numbers2notes_gmem.lua</source>
+        <source file="numbers2notes_help.lua">https://github.com/rockumk/AHS_Music_Tech/raw/01495d76d19f5684a92c8e833cfb0cc77887bdc5/Scripts/Notes2Numbers/numbers2notes_help.lua</source>
+        <source file="numbers2notes_musictheory.lua">https://github.com/rockumk/AHS_Music_Tech/raw/01495d76d19f5684a92c8e833cfb0cc77887bdc5/Scripts/Notes2Numbers/numbers2notes_musictheory.lua</source>
+        <source file="numbers2notes_songs.lua">https://github.com/rockumk/AHS_Music_Tech/raw/01495d76d19f5684a92c8e833cfb0cc77887bdc5/Scripts/Notes2Numbers/numbers2notes_songs.lua</source>
+        <source file="numbers2notes_spectrum.lua">https://github.com/rockumk/AHS_Music_Tech/raw/01495d76d19f5684a92c8e833cfb0cc77887bdc5/Scripts/Notes2Numbers/numbers2notes_spectrum.lua</source>
+      </version>
+      <version name="2.0.9" author="Rock Kennedy" time="2026-12-04T03:05:02Z">
+        <source main="main">https://github.com/rockumk/AHS_Music_Tech/raw/4b2471a7a0774c031d6690cf984842379f07bcca/Scripts/Notes2Numbers/Numbers2Notes.lua</source>
+        <source file="numbers2notes_advanced_user_setup.lua">https://github.com/rockumk/AHS_Music_Tech/raw/4b2471a7a0774c031d6690cf984842379f07bcca/Scripts/Notes2Numbers/numbers2notes_advanced_user_setup.lua</source>
+        <source file="numbers2notes_config.lua">https://github.com/rockumk/AHS_Music_Tech/raw/4b2471a7a0774c031d6690cf984842379f07bcca/Scripts/Notes2Numbers/numbers2notes_config.lua</source>
+        <source file="numbers2notes_form.lua">https://github.com/rockumk/AHS_Music_Tech/raw/4b2471a7a0774c031d6690cf984842379f07bcca/Scripts/Notes2Numbers/numbers2notes_form.lua</source>
+        <source file="numbers2notes_gmem.lua">https://github.com/rockumk/AHS_Music_Tech/raw/4b2471a7a0774c031d6690cf984842379f07bcca/Scripts/Notes2Numbers/numbers2notes_gmem.lua</source>
+        <source file="numbers2notes_help.lua">https://github.com/rockumk/AHS_Music_Tech/raw/4b2471a7a0774c031d6690cf984842379f07bcca/Scripts/Notes2Numbers/numbers2notes_help.lua</source>
+        <source file="numbers2notes_musictheory.lua">https://github.com/rockumk/AHS_Music_Tech/raw/4b2471a7a0774c031d6690cf984842379f07bcca/Scripts/Notes2Numbers/numbers2notes_musictheory.lua</source>
+        <source file="numbers2notes_songs.lua">https://github.com/rockumk/AHS_Music_Tech/raw/4b2471a7a0774c031d6690cf984842379f07bcca/Scripts/Notes2Numbers/numbers2notes_songs.lua</source>
+        <source file="numbers2notes_spectrum.lua">https://github.com/rockumk/AHS_Music_Tech/raw/4b2471a7a0774c031d6690cf984842379f07bcca/Scripts/Notes2Numbers/numbers2notes_spectrum.lua</source>
+      </version>
+      <version name="2.0.10" author="Rock Kennedy" time="2026-12-04T05:08:08Z">
+        <source main="main">https://github.com/rockumk/AHS_Music_Tech/raw/1b1f4c96cd5ba9db3971f8de92e06a6b78adbfa8/Scripts/Notes2Numbers/Numbers2Notes.lua</source>
+        <source file="numbers2notes_advanced_user_setup.lua">https://github.com/rockumk/AHS_Music_Tech/raw/1b1f4c96cd5ba9db3971f8de92e06a6b78adbfa8/Scripts/Notes2Numbers/numbers2notes_advanced_user_setup.lua</source>
+        <source file="numbers2notes_config.lua">https://github.com/rockumk/AHS_Music_Tech/raw/1b1f4c96cd5ba9db3971f8de92e06a6b78adbfa8/Scripts/Notes2Numbers/numbers2notes_config.lua</source>
+        <source file="numbers2notes_form.lua">https://github.com/rockumk/AHS_Music_Tech/raw/1b1f4c96cd5ba9db3971f8de92e06a6b78adbfa8/Scripts/Notes2Numbers/numbers2notes_form.lua</source>
+        <source file="numbers2notes_gmem.lua">https://github.com/rockumk/AHS_Music_Tech/raw/1b1f4c96cd5ba9db3971f8de92e06a6b78adbfa8/Scripts/Notes2Numbers/numbers2notes_gmem.lua</source>
+        <source file="numbers2notes_help.lua">https://github.com/rockumk/AHS_Music_Tech/raw/1b1f4c96cd5ba9db3971f8de92e06a6b78adbfa8/Scripts/Notes2Numbers/numbers2notes_help.lua</source>
+        <source file="numbers2notes_musictheory.lua">https://github.com/rockumk/AHS_Music_Tech/raw/1b1f4c96cd5ba9db3971f8de92e06a6b78adbfa8/Scripts/Notes2Numbers/numbers2notes_musictheory.lua</source>
+        <source file="numbers2notes_songs.lua">https://github.com/rockumk/AHS_Music_Tech/raw/1b1f4c96cd5ba9db3971f8de92e06a6b78adbfa8/Scripts/Notes2Numbers/numbers2notes_songs.lua</source>
+        <source file="numbers2notes_spectrum.lua">https://github.com/rockumk/AHS_Music_Tech/raw/1b1f4c96cd5ba9db3971f8de92e06a6b78adbfa8/Scripts/Notes2Numbers/numbers2notes_spectrum.lua</source>
       </version>
     </reapack>
   </category>
