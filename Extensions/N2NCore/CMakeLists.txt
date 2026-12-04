@@ -45,3 +45,9 @@ install(FILES
 install(FILES README.md DESTINATION .)
 
 install(FILES tests/N2N_Core_Smoke_Test.lua DESTINATION Tests)
+
+# Stage 2B matched JSFX; replace only these effects, not their presets or data.
+install(FILES
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../Effects/N2N Arp.jsfx"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../Effects/N2N Drum Arranger.jsfx"
+  DESTINATION ReplacementEffects)
