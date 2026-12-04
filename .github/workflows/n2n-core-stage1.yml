@@ -45,7 +45,7 @@ jobs:
       - run: cmake --install build/n2n-core --config Release --prefix stage1-package
       - name: Verify macOS architectures
         if: runner.os == 'macOS'
-        run: lipo -info stage1-package/UserPlugins/reaper_n2n_core.dylib && lipo -verify_arch arm64 x86_64 stage1-package/UserPlugins/reaper_n2n_core.dylib
+        run: lipo -info stage1-package/UserPlugins/reaper_n2n_core.dylib && lipo stage1-package/UserPlugins/reaper_n2n_core.dylib -verify_arch arm64 x86_64
       - name: Upload matched test package
         uses: actions/upload-artifact@v4
         with:
