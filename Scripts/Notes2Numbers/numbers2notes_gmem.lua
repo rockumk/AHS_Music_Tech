@@ -1584,7 +1584,7 @@ local function bank_ui(bank,id,key,phase,fraction,cmd)
     local r=reaper
     local b=bank.base
     r.gmem_write(b+9,id);r.gmem_write(b+10,key)
-    r.gmem_write(b+12,fraction or 0);r.gmem_write(b+13,cmd or 0)
+    r.gmem_write(b+12,phase>=1 and phase<=4 and math.min(fraction or 0,.99) or fraction or 0);r.gmem_write(b+13,cmd or 0)
     r.gmem_write(b+14,r.time_precise());r.gmem_write(b+11,phase)
 end
 local function bank_session_ui(bank,s,phase,fraction)
@@ -1881,10 +1881,12 @@ function DB.begin(project,t,cmd,key)
     if r.GetPlayStateEx(project)~=0 then error("Stop playback before saving or loading an entire drum pattern set.",0) end
     session.kit=DB.kit(t)
     if not DB.manual_choice(session,cmd) then bank_end(DB,session,6);return end
+    if r.EnumProjects(-1,"")~=project or locate(t)==nil then error("Project or Drum Arranger changed before transfer.",0) end
     if r.GetPlayStateEx(project)~=0 then error("Transport started before drum transfer.",0) end
     bank_session_ui(DB,session,2,0)
     session.prior_status=r.gmem_read(DB.base+2080+t.id)
     DB.status(t.id,2)
+    r.gmem_write(DB.base+8,r.time_precise())
     DB.send(session,1,-1)
 end
 function DB.advance(session)
@@ -2082,8 +2084,10 @@ function AB.begin(project,t,key,cmd)
         end
         if r.MB(prompt,"Load All Arp Patterns",4)~=6 then bank_end(AB,s,6);return end
     end
+    if r.EnumProjects(-1,"")~=project then error("Project changed before Arp transfer.",0) end
     if r.GetPlayStateEx(project)~=0 or AB.mode(t)~=s.mode then error("Transport or mode changed before Arp transfer.",0) end
     bank_session_ui(AB,s,2,0)
+    r.gmem_write(AB.base+8,r.time_precise())
     AB.send(s,1,-1)
 end
 function AB.advance(s)
@@ -2165,12 +2169,30 @@ transfer_busy=function()
     return DB.active~=nil or AB.active~=nil or r.gmem_read(DRUM_LIB)~=0 or r.gmem_read(ARP_LIB)~=0
 end
 local transfer_poll=-math.huge
+local transfer_initialized=false
+local function reset_bulk_bank(bank)
+    local r=reaper
+    local b=bank.base
+    local id,key,phase=r.gmem_read(b+9),r.gmem_read(b+10),r.gmem_read(b+11)
+    if phase>=1 and phase<=4 then
+        if id>=1 and id<=512 and id%1==0 then
+            local a=bank.slot(id)
+            if r.gmem_read(a)==key then r.gmem_write(a+2,0) end
+            bank_ui(bank,id,key,7,0,r.gmem_read(b+13))
+        else r.gmem_write(b+11,0) end
+    end
+    r.gmem_write(b,0)
+end
 function export.ServiceDrumPatternSets()
     local r=reaper
     local now=r.time_precise()
     if not DB.active and not AB.active and now-transfer_poll<.03 then return end
     transfer_poll=now
     r.gmem_attach("N2N_Ecosystem_RSKennedy")
+    if not transfer_initialized then
+        reset_bulk_bank(DB);reset_bulk_bank(AB)
+        transfer_initialized=true
+    end
     r.gmem_write(AB.base+8,now)
     r.gmem_write(AB.base+15,2);r.gmem_write(DB.base+15,2)
     -- Serialize the two bulk transfers. Both heartbeats remain live.
