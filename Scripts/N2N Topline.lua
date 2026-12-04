@@ -1,5 +1,5 @@
 -- @description N2N Topline
--- @version 5.4
+-- @version 5.5
 -- @author Rock Kennedy and Gemini 4 Hydrogen (which did an absolutely fabulous job of transforming the vision into solid Lua code)
 -- @about
 --   Numbers2Notes Topline Melody Editor (1200x640 minimum):
@@ -1100,7 +1100,53 @@ local function apply_n2n_default_key()
   for i, m in ipairs(CONFIG.modes) do if m.center_step == step then state.mode_idx = i break end end; rebuild_row_layout()
 end
 
+local function request_project_harmony()
+  local sec="N2N_HARMONY_REQUEST_V1"
+  local hb=tonumber(reaper.GetExtState("N2N_EDITOR_WINDOWS","numbers2notes:heartbeat"))
+  if not hb or math.abs(reaper.time_precise()-hb)>=3 then
+    -- Legacy standalone workflow: Update can still publish normally.
+    state.harmony_request=nil
+    return false
+  end
+  state.harmony_request=owner_project_key.."\t"..tostring(reaper.time_precise())
+  state.harmony_request_at=reaper.time_precise()
+  state.harmony_failed_revision=nil
+  state.gmem_guides={};state.gmem_song_end_qn=0;state.gmem_sig="";state.gmem_has_key=false
+  reaper.SetExtState(sec,"request",state.harmony_request,false)
+  state.status_msg="Restoring project harmony..."
+  return true
+end
+
 local function read_gmem_harmony(force_report)
+  if state.harmony_request then
+    local sec="N2N_HARMONY_REQUEST_V1"
+    local prefix=state.harmony_request.."\t"
+    local reply=reaper.GetExtState(sec,"reply")
+    if reply:sub(1,#prefix)==prefix then
+      state.harmony_request=nil
+      local result=reply:sub(#prefix+1)
+      if result~="ok" then
+        reaper.gmem_attach(GMEM_NAMESPACE)
+        state.harmony_failed_revision=reaper.gmem_read(GMEM_CHORD_BASE+4)
+        state.status_msg=result:gsub("^error:","Harmony: ")
+        return false
+      end
+      force_report=true
+    elseif reaper.time_precise()-state.harmony_request_at<10 then
+      return false
+    else
+      state.harmony_request=nil
+      reaper.gmem_attach(GMEM_NAMESPACE)
+      state.harmony_failed_revision=reaper.gmem_read(GMEM_CHORD_BASE+4)
+      state.status_msg="Harmony request timed out; use Refresh N2N gmem Now or Update"
+      return false
+    end
+  end
+  if state.harmony_failed_revision~=nil then
+    reaper.gmem_attach(GMEM_NAMESPACE)
+    if reaper.gmem_read(GMEM_CHORD_BASE+4)==state.harmony_failed_revision then return false end
+    state.harmony_failed_revision=nil
+  end
   reaper.gmem_attach(GMEM_NAMESPACE)
   local raw_cnt, rel_tonic, modal_center = reaper.gmem_read(GMEM_CHORD_BASE+1), reaper.gmem_read(GMEM_CHORD_BASE+2), reaper.gmem_read(GMEM_CHORD_BASE+3)
   local scale_cnt, rev_word = reaper.gmem_read(GMEM_SCALE_BASE+1), reaper.gmem_read(GMEM_CHORD_BASE+4)
@@ -2347,8 +2393,8 @@ local function draw_lanes_drawer()
   register_btn("harm_src", dx + 14, y, state.drawer_w - 28, 24, h_lbl, false, function(bx, by, bw, bh)
     gfx.x, gfx.y = bx, by + bh; local menu = ""; for _, hs in ipairs(CONFIG.harmony_sources) do menu = menu .. (state.harmony_source == hs.id and "!" or "") .. hs.label .. "|" end
     local c = gfx.showmenu(menu .. "|Refresh N2N gmem Now|Pull Selected Clip as Harmony Guides|Clear Manual Harmony Notes")
-    if c >= 1 and c <= #CONFIG.harmony_sources then state.harmony_source = CONFIG.harmony_sources[c].id; if state.harmony_source == "gmem" then read_gmem_harmony(true) end; save_project_state()
-    elseif c == #CONFIG.harmony_sources + 1 then state.harmony_source = "gmem"; read_gmem_harmony(true); save_project_state()
+    if c >= 1 and c <= #CONFIG.harmony_sources then state.harmony_source = CONFIG.harmony_sources[c].id; if state.harmony_source == "gmem" then request_project_harmony();read_gmem_harmony(true) end; save_project_state()
+    elseif c == #CONFIG.harmony_sources + 1 then state.harmony_source = "gmem"; request_project_harmony();read_gmem_harmony(true); save_project_state()
     elseif c == #CONFIG.harmony_sources + 2 then pull_clip_as_harmony_guides() elseif c == #CONFIG.harmony_sources + 3 then state.manual_harmony_notes = {}; save_project_state() end
   end); y = y + 28
 
@@ -3095,6 +3141,7 @@ local function init()
   refresh_regions_and_sections()
   if not had_proj_state then migrate_legacy_hidden_clip_if_needed() end
   refresh_chord_charts()
+  if state.harmony_source=="gmem" then request_project_harmony() end
   read_gmem_harmony(true)
   read_gmem_groove_and_swing()
   rebuild_row_layout()

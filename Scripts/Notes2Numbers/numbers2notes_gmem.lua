@@ -1,5 +1,5 @@
 -- @description numbers2notes_gmem
--- @version 1.9.66
+-- @version 1.9.67
 -- @author Rock Kennedy
 -- @noindex
 -- @about
@@ -113,7 +113,8 @@ function export.SendToGMEM(take, rel_tonic, modal_center)
         idx = idx + 4 
     end
     
-    r.gmem_write(OFFSET, 1) 
+    r.gmem_write(OFFSET, 1)
+    r.gmem_write(OFFSET+4,(r.gmem_read(OFFSET+4)+1)%1000000)
 end
 
 -- =========================================================
@@ -206,6 +207,138 @@ function export.SendScaleToGMEM(take, rel_tonic)
     r.gmem_write(OFFSET, 1) 
 end
 
+
+-- Stage 2C: restore only the existing rendered harmony. No track/item,
+-- tempo, project settings, or pattern changes. Never use the global chart.
+local HARMONY_SEC="N2N_HARMONY_REQUEST_V1"
+local harmony_poll=-math.huge
+local pc_names={"C","C#","D","Eb","E","F","F#","G","Ab","A","Bb","B"}
+local function harmony_take(project,id,name)
+    local r=reaper
+    local found
+    for i=0,r.CountTracks(project)-1 do
+        local tr=r.GetTrack(project,i)
+        local _,tag=r.GetSetMediaTrackInfo_String(tr,"P_EXT:N2N:ID","",false)
+        local _,label=r.GetTrackName(tr)
+        if tag==id or (tag=="" and label==name) then
+            if found then return nil,"Multiple "..name.." tracks" end
+            found=tr
+        end
+    end
+    if not found then return nil,"Missing "..name end
+    local take
+    for i=0,r.CountTrackMediaItems(found)-1 do
+        local item=r.GetTrackMediaItem(found,i)
+        local t=r.GetActiveTake(item)
+        if t and r.TakeIsMIDI(t) then
+            local ok,n=r.MIDI_CountEvts(t)
+            if ok and n>0 then
+                if take then return nil,"Multiple MIDI items on "..name end
+                take=t
+            end
+        end
+    end
+    return take,take and nil or "No rendered MIDI on "..name
+end
+-- The rendered relative grid is always in C. Compare its notes with the
+-- master MIDI (same positions/velocities), not the current chart or UI mode.
+local function harmony_key(project,take,count)
+    local r=reaper
+    local grid=harmony_take(project,"15_1","N2N Rel. Bckgrd Grid")
+    if grid then
+        local ok,n=r.MIDI_CountEvts(grid)
+        if ok and n==count then
+            -- MIDI sorting may reorder simultaneous pitches. Match multisets
+            -- by time, velocity, channel and pitch class for each possible shift.
+            local function counts(t,shift)
+                local result={}
+                for i=0,count-1 do
+                    local good,_,_,st,en,ch,p,v=r.MIDI_GetNote(t,i)
+                    if not good then return nil end
+                    local sq=r.MIDI_GetProjQNFromPPQPos(t,st)
+                    local eq=r.MIDI_GetProjQNFromPPQPos(t,en)
+                    local k=string.format("%.6f:%.6f:%d:%d:%d",sq,eq,ch,(p+shift)%12,v)
+                    result[k]=(result[k] or 0)+1
+                end
+                return result
+            end
+            local master=counts(take,0)
+            if master then
+                local match
+                for shift=0,11 do
+                    local candidate=counts(grid,shift)
+                    local same=candidate~=nil
+                    if same then
+                        for k,v in pairs(master) do
+                            if candidate[k]~=v then same=false;break end
+                        end
+                    end
+                    if same then
+                        if match~=nil then return nil,"Rendered key is ambiguous" end
+                        match=shift
+                    end
+                end
+                if match~=nil then return pc_names[match+1] end
+            end
+        end
+    end
+    -- Older relative projects may have no background grid. A receiver
+    -- with the enabled Back2Key FX provides independent evidence of C space.
+    local relative,absolute=false,false
+    for i=0,r.CountTracks(project)-1 do
+        local tr=r.GetTrack(project,i)
+        local _,tag=r.GetSetMediaTrackInfo_String(tr,"P_EXT:N2N:ID","",false)
+        if tag:match("^16_[1-9]") or tag:match("^17_[1-9]") or tag:match("^20_[1-9]") then
+            for fx=0,r.TrackFX_GetCount(tr)-1 do
+                local ok,label=r.TrackFX_GetFXName(tr,fx,"")
+                if ok and label:find("Back2Key_N2N",1,true) then
+                    if r.TrackFX_GetEnabled(tr,fx) then relative=true else absolute=true end
+                end
+            end
+        end
+    end
+    if relative and not absolute then return "C" end
+    return nil,"Rendered key could not be verified; use Numbers2Notes Update"
+end
+function export.PublishExistingHarmony(project)
+    local r=reaper
+    if r.EnumProjects(-1,"")~=project then return false,"Project changed" end
+    local take,why=harmony_take(project,"17_0","N2N MIDI Source")
+    if not take then return false,why end
+    local ok,count=r.MIDI_CountEvts(take)
+    -- Chord payload must not reach the adjacent scale memory block.
+    if not ok or count<1 or count>24997 then return false,"Invalid harmony MIDI size" end
+    local roots=0
+    for i=0,count-1 do
+        local valid,_,_,st,en,_,_,vel=r.MIDI_GetNote(take,i)
+        if not valid or en<=st then return false,"Invalid harmony MIDI note" end
+        if vel==89 then roots=roots+1 end
+    end
+    if roots==0 or roots>8192 then return false,"Invalid harmony root count" end
+    local key,reason=harmony_key(project,take,count)
+    if not key then return false,reason end
+    local tonic,center=export.Analyze(take,key)
+    r.gmem_attach("N2N_Ecosystem_RSKennedy")
+    export.SendToGMEM(take,tonic,center)
+    export.SendScaleToGMEM(take,tonic)
+    return true
+end
+function export.ServiceHarmonyRequest(render_busy)
+    local r=reaper
+    local now=r.time_precise()
+    if now-harmony_poll<.1 then return end
+    harmony_poll=now
+    local request=r.GetExtState(HARMONY_SEC,"request")
+    if request=="" or render_busy then return end
+    r.DeleteExtState(HARMONY_SEC,"request",false)
+    local project=r.EnumProjects(-1,"")
+    local owner,stamp=request:match("^([^\t]+)\t([^\t]+)$")
+    stamp=tonumber(stamp)
+    if owner~=tostring(project) or not stamp or math.abs(now-stamp)>10 then return end
+    local called,ok,why=pcall(export.PublishExistingHarmony,project)
+    local result=called and ok and "ok" or ("error:"..tostring(called and why or ok))
+    r.SetExtState(HARMONY_SEC,"reply",request.."\t"..result,false)
+end
 
 -- 4. Shared song-form protocol. Actual quarter-note boundaries, no MIDI cue track.
 -- 6000000: magic, revision (odd while writing), entry count; 6000011..6000522 instance keys.
