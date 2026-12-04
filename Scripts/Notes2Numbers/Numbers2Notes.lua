@@ -1,8 +1,8 @@
 -- @description Numbers2Notes
--- @version 2.0.9
+-- @version 2.0.10
 -- @author Rock Kennedy
 -- @about
---   # Numbers2Notes 2.0.9
+--   # Numbers2Notes 2.0.10
 --   Nashville Number System Style Chord Charting for Reaper.
 --   Now includes automated setup wizard and non-destructive track handling.
 -- @provides
@@ -16,6 +16,7 @@
 --   numbers2notes_spectrum.lua
 
 -- @changelog
+--   + Stage 2B: responsive pattern set transfers, shared arranger-local dialogs and drum map commit verification.
 --   + Stage 2A: share the native track registry, reduce redundant background polling and harden manual ID repair.
 --   + N2N Core Open Tracks command selects the existing Tracks tab and reveals the GUI.
 --   + Stage 1: extension-managed background lifecycle; recreate the GUI only when requested.
