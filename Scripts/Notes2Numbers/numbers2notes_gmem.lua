@@ -983,6 +983,7 @@ for i,default in ipairs(header_defaults) do
     header_widths[i]=math.max(10,math.min(500,tonumber(reaper.GetExtState("Numbers2Notes",HEADER_WIDTH_KEY..i)) or default))
 end
 function export.InitTrackFonts(ctx, family, normal_size, small_size)
+    track_fonts, track_small_fonts = {}, {}
     local cache = {}
     local function font_at(size)
         size=math.max(7,math.floor(size+.5))
@@ -2731,6 +2732,12 @@ local function replacement_list()
  end
  table.sort(out,function(a,b)return a:lower()<b:lower() end)
  return out
+end
+function export.HasDrumInstrumentFallback()
+    return #kit_sync.pending > 0
+end
+function export.ResetDrumFallbackGUI()
+    for _,q in ipairs(kit_sync.pending) do q.opened=false end
 end
 function export.DrawDrumInstrumentFallback(ctx)
  local r=reaper;local q=kit_sync.pending[1]
