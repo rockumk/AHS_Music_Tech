@@ -1,8 +1,8 @@
 desc:N2N Arp
-version: 12.4.1
+version: 12.4.2
 author: Rock Kennedy
 about:
-  # N2N Arp v12.4.1
+  # N2N Arp v12.4.2
   - Shared song form, revised sections, independent OFF, and pattern library.
 provides:
   [main] .
@@ -33,7 +33,7 @@ slider18:0<-500,500,1>-Visual Sync (ms)
 @init
 scale_dirty = 0;
 last_input_mode = -1;
-thisversion = "v12.4.1";
+thisversion = "v12.4.2";
 
 
 fontsize = 12;       // use 12 for PC and 11 for Mac
@@ -1342,21 +1342,21 @@ arp_stage_data=mem_pos; mem_pos+=TOTAL_TABS*(7+4*vel_stride_tab);
 arp_epoch+=1; arp_stage_token=0;
 // UI mailbox is independent of the existing record and commit protocol.
 function set_ui_busy(b) local(p) (
-    p=gmem[b+11];
-    gmem[b+15]==2 && p>=1 && p<=4;
+    p=gmem[b+18];
+    gmem[b+22]==3 && p>=1 && p<=4;
 );
 function arp_bank_request(cmd) local(a,now) (
     now=time_precise(); a=ARP_BANK+32+(my_slot-1)*4;
     my_slot>=1 && my_slot<=512 && gmem[reg_base+my_slot]==my_key &&
-    abs(now-gmem[ARP_BANK+8])<3 && gmem[ARP_BANK+15]==2 ? (
+    abs(now-gmem[ARP_BANK+8])<3 && gmem[ARP_BANK+22]==3 ? (
         set_ui_busy(ARP_BANK) || set_ui_busy(6600000) || gmem[a+2]!=0 ? (
             gfx_showmenu("#A pattern set operation is already in progress");
         ) : play_state!=0 ? (
             gfx_showmenu("#Stop playback before saving or loading a pattern set");
         ) : (
-            gmem[ARP_BANK+9]=my_slot;gmem[ARP_BANK+10]=my_key;
-            gmem[ARP_BANK+12]=0;gmem[ARP_BANK+13]=cmd;gmem[ARP_BANK+14]=now;
-            gmem[ARP_BANK+11]=1;
+            gmem[ARP_BANK+16]=my_slot;gmem[ARP_BANK+17]=my_key;
+            gmem[ARP_BANK+19]=0;gmem[ARP_BANK+20]=cmd;gmem[ARP_BANK+21]=now;
+            gmem[ARP_BANK+18]=1;
             gmem[a]=my_key;gmem[a+3]=now;gmem[a+2]=cmd;
         );
     ) : gfx_showmenu("#Open updated Numbers2Notes first");
@@ -4104,19 +4104,19 @@ help_active ? (
 );
 
  // Stage 2B: read-only bulk transfer status. No serialized UI or pattern changes.
- ARP_BANK_ui_phase=gmem[ARP_BANK+11];
- ARP_BANK_ui_owner=gmem[ARP_BANK+9]==my_slot && gmem[ARP_BANK+10]==my_key && my_slot>=1 && my_slot<=512 && gmem[reg_base+my_slot]==my_key;
- ARP_BANK_ui_owner && gmem[ARP_BANK+15]==2 && ARP_BANK_ui_phase>=1 && ARP_BANK_ui_phase<=7 &&
- (ARP_BANK_ui_phase<=4 || time_precise()-gmem[ARP_BANK+14]<6) ? (
+ ARP_BANK_ui_phase=gmem[ARP_BANK+18];
+ ARP_BANK_ui_owner=gmem[ARP_BANK+16]==my_slot && gmem[ARP_BANK+17]==my_key && my_slot>=1 && my_slot<=512 && gmem[reg_base+my_slot]==my_key;
+ ARP_BANK_ui_owner && gmem[ARP_BANK+22]==3 && ARP_BANK_ui_phase>=1 && ARP_BANK_ui_phase<=7 &&
+ (ARP_BANK_ui_phase<=4 || time_precise()-gmem[ARP_BANK+21]<2) ? (
     set_ui_p=ARP_BANK_ui_phase;
-    set_ui_f=max(0,min(1,gmem[ARP_BANK+12]));
+    set_ui_f=max(0,min(1,gmem[ARP_BANK+19]));
     set_ui_w=min(420,max(120,gfx_w-24));set_ui_h=92;
     set_ui_x=max(0,(gfx_w-set_ui_w)/2);set_ui_y=max(0,(gfx_h-set_ui_h)/2);
     rect(set_ui_x,set_ui_y,set_ui_w,set_ui_h,.07,.09,.12,1);
     gfx_set(.28,.36,.46,1);gfx_rect(set_ui_x,set_ui_y,set_ui_w,set_ui_h,0);
     gfx_setfont(1,os_font,max(12,min(18,fontsize+2)),'b');
-    gmem[ARP_BANK+13]==1 ? strcpy(#set_ui_title,"Saving all Arp patterns") : strcpy(#set_ui_title,"Loading all Arp patterns");
-    set_ui_p==5 ? (gmem[ARP_BANK+13]==1 ? strcpy(#set_ui_title,"Pattern set saved") : strcpy(#set_ui_title,"Pattern set loaded"););
+    gmem[ARP_BANK+20]==1 ? strcpy(#set_ui_title,"Saving all Arp patterns") : strcpy(#set_ui_title,"Loading all Arp patterns");
+    set_ui_p==5 ? (gmem[ARP_BANK+20]==1 ? strcpy(#set_ui_title,"Pattern set saved") : strcpy(#set_ui_title,"Pattern set loaded"););
     set_ui_p==6 ? strcpy(#set_ui_title,"Pattern set cancelled");
     set_ui_p==7 ? strcpy(#set_ui_title,"Pattern set failed - retry stopped");
     gfx_measurestr(#set_ui_title,set_ui_tw,set_ui_th);
