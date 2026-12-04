@@ -49,10 +49,13 @@
 #define REAPERAPI_WANT_TrackFX_Show
 #include "reaper_plugin.h"
 #include "reaper_plugin_functions.h"
+#ifdef _WIN32
+#include <commctrl.h>
+#endif
 
 namespace {
 namespace fs = std::filesystem;
-constexpr const char* kVersion = "0.1.1";
+constexpr const char* kVersion = "0.1.2";
 constexpr const char* kControl = "N2N_CORE_STAGE1";
 constexpr const char* kWindows = "N2N_EDITOR_WINDOWS";
 constexpr const char* kTopline = "N2N_TOPLINE_HUB";
@@ -67,6 +70,10 @@ bool bootAttempted = false;
 bool launchingMain = false;
 bool restartPending = false;
 bool hooksRegistered = false;
+#ifdef _WIN32
+bool menuSubclassInstalled = false;
+constexpr UINT_PTR kMenuSubclassID = 0x4e324e43;
+#endif
 double bootAt = 0.0;
 double firstLaunchAt = 0.0, firstHeartbeatAt = 0.0, lastLaunchMs = 0.0;
 double registryTotalMs = 0.0, registryMaxMs = 0.0;
@@ -365,7 +372,7 @@ void refreshRegistry(bool force=false) {
         tracks.push_back(std::move(entry));
     }
     const double elapsed=(time_precise()-scanAt)*1000.0;
-    ++registryScans; registryTotalMs+=elapsed; registryMaxMs=std::max(registryMaxMs,elapsed);
+    ++registryScans; registryTotalMs+=elapsed; registryMaxMs=(std::max)(registryMaxMs,elapsed);
 }
 MediaTrack* resolveTrack(ReaProject* project,const std::string& id) {
     if(!project || project!=EnumProjects(-1,nullptr,0) || id.empty()) return nullptr;
@@ -435,6 +442,9 @@ void diagnostics() {
                    running()?"running, unmanaged":"stopped")<<"\n";
     report<<"Lifecycle: "<<lastStatus<<"\n";
     report<<"Matched script: "<<(mainScriptPath.empty()?"not located":mainScriptPath.u8string())<<"\n";
+#ifdef _WIN32
+    report<<"Native popup state hook: "<<(menuSubclassInstalled?"installed":"unavailable")<<"\n";
+#endif
     report<<"Startup timing (relative to extension entry, not REAPER process start):\n";
     if(firstLaunchAt>0.0) report<<"  First hub launch requested: "<<(firstLaunchAt-bootAt)<<" s\n";
     if(firstHeartbeatAt>0.0) report<<"  First heartbeat observed: "<<(firstHeartbeatAt-bootAt)<<" s\n";
@@ -575,7 +585,24 @@ void updateLifecycleMenu(HMENU menu,int depth=0) {
         if(auto sub=GetSubMenu(menu,i)) updateLifecycleMenu(sub,depth+1);
     }
 }
+#ifdef _WIN32
+// Some REAPER menu paths do not send the flag=1 custom-menu callback for
+// Extensions submenus. The native popup notification is a second chance
+// to refresh only our own registered action IDs, never unrelated entries.
+LRESULT CALLBACK menuSubclass(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp,
+                             UINT_PTR id,DWORD_PTR) {
+    const auto result=DefSubclassProc(hwnd,msg,wp,lp);
+    if(msg==WM_INITMENUPOPUP && !HIWORD(lp))
+        updateLifecycleMenu(reinterpret_cast<HMENU>(wp));
+    return result;
+}
+#endif
 void menuHook(const char* name,HMENU menu,int flag) {
+    if(flag==1) {
+        // Match our own command IDs even when the host uses another menu name.
+        updateLifecycleMenu(menu);
+        return;
+    }
     if(!name || std::strcmp(name,kMenuName)!=0) return;
     if(flag==0) {
         auto root=appendSub(menu,"Numbers2Notes");
@@ -595,8 +622,6 @@ void menuHook(const char* name,HMENU menu,int flag) {
         appendAction(root,"Start Numbers2Notes (background)",Start);
         appendAction(root,"Restart Numbers2Notes",Restart);
         appendAction(root,"Shut Down Numbers2Notes",Quit);
-    } else if(flag==1) {
-        updateLifecycleMenu(menu);
     }
 }
 bool commandHook(int id,int) {
@@ -666,6 +691,12 @@ void timer() {
 }
 void unload() {
     if(!reg) return;
+#ifdef _WIN32
+    if(menuSubclassInstalled) {
+        RemoveWindowSubclass(mainHwnd,menuSubclass,kMenuSubclassID);
+        menuSubclassInstalled=false;
+    }
+#endif
     if(hooksRegistered) {
         reg("-timer",reinterpret_cast<void*>(timer));
         reg("-hookcustommenu",reinterpret_cast<void*>(menuHook));
@@ -695,5 +726,8 @@ extern "C" REAPER_PLUGIN_DLL_EXPORT int REAPER_PLUGIN_ENTRYPOINT(
     reg("timer",reinterpret_cast<void*>(timer));
     hooksRegistered=true;
     AddExtensionsMainMenu();
+#ifdef _WIN32
+    menuSubclassInstalled=SetWindowSubclass(mainHwnd,menuSubclass,kMenuSubclassID,0)!=FALSE;
+#endif
     return 1;
 }
