@@ -1699,11 +1699,18 @@ function N2N_Lifecycle.create_gui()
 end
 function N2N_Lifecycle.hide_gui()
     N2N_Lifecycle.gui=false
+    N2N_Lifecycle.reveal=true
     -- Finish the current frame before this function is called. No ImGui calls
     -- are made on subsequent hidden cycles; recreate all resources on reopen.
     for _,state in pairs(chart_editors) do state.active=false end
     if gmem_export.ResetDrumFallbackGUI then gmem_export.ResetDrumFallbackGUI() end
-    ctx,font,fontsmall,chart_callback=nil,nil,nil,nil
+    -- Keep the handles only for an immediate reopen. ReaImGui will collect
+    -- idle resources; create_gui validates them before reuse.
+    if not r.ImGui_ValidatePtr then ctx,font,fontsmall,chart_callback=nil,nil,nil,nil end
+    if r.JS_Window_Find and r.JS_Window_Show then
+        local hwnd=r.JS_Window_Find("Numbers2Notes - Nashville Number Charts for Reaper",true)
+        if hwnd then r.JS_Window_Show(hwnd,"HIDE") end
+    end
     if N2N_Lifecycle.opened then
         local ok,err=pcall(SaveLastNumbers2NotesChart)
         if not ok then r.ShowConsoleMsg("N2N chart save: "..tostring(err).."\n") end
@@ -2102,6 +2109,10 @@ function IM_GUI_Loop()
     local window_sec = "N2N_EDITOR_WINDOWS"
     reaper.SetExtState(window_sec,"numbers2notes:heartbeat",tostring(reaper.time_precise()),false)
     if N2N_Lifecycle.managed then
+        if not N2N_Lifecycle.protocol_reported then
+            r.SetExtState(N2N_Lifecycle.section,"protocol","1",false)
+            N2N_Lifecycle.protocol_reported=true
+        end
         local command = r.GetExtState(N2N_Lifecycle.section,"command")
         if command~="" then
             r.DeleteExtState(N2N_Lifecycle.section,"command",false)
@@ -2172,7 +2183,8 @@ function IM_GUI_Loop()
     N2N_Lifecycle.create_gui()
     N2N_Lifecycle.opened=true
     r.SetExtState(N2N_Lifecycle.section,"gui","1",false)
-    if focus_request~="" or arranger_focus then
+    if focus_request~="" or arranger_focus or N2N_Lifecycle.reveal then
+        N2N_Lifecycle.reveal=false
         r.ImGui_SetNextWindowFocus(ctx)
         Raise_N2N_Window("Numbers2Notes - Nashville Number Charts for Reaper")
     end
@@ -9971,6 +9983,7 @@ reaper.atexit(function()
     reaper.DeleteExtState("N2N_EDITOR_WINDOWS","numbers2notes:heartbeat",false)
     reaper.DeleteExtState("N2N_EDITOR_WINDOWS","numbers2notes:focus",false)
     reaper.DeleteExtState(N2N_Lifecycle.section,"gui",false)
+    reaper.DeleteExtState(N2N_Lifecycle.section,"protocol",false)
     reaper.DeleteExtState(N2N_Lifecycle.section,"command",false)
     reaper.DeleteExtState(N2N_Lifecycle.section,"topline_request",false)
     reaper.DeleteExtState(N2N_Lifecycle.section,"topline_project",false)
