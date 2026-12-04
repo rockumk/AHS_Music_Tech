@@ -1,5 +1,5 @@
 -- @description numbers2notes_gmem
--- @version 1.9.65
+-- @version 1.9.66
 -- @author Rock Kennedy
 -- @noindex
 -- @about
@@ -1576,16 +1576,16 @@ end
 local drum_bank={base=6600000,data=6604096,maxvalues=65544,poll=0,serial=0}
 local DB=drum_bank
 DB.setsig="N2N_DRUM_SET 1\n"
--- Stage 2B UI mailbox (bank +9..+15, outside request slots and payload).
+-- Stage 2B UI mailbox (bank +16..+22, outside request slots and payload).
 -- id, instance key, phase, fraction, operation, timestamp, protocol.
 -- phases: 1 opening, 2 capturing, 3 staging, 4 finalizing, 5 success,
 -- 6 cancelled, 7 failed. Terminal states do not hold the library lock.
 local function bank_ui(bank,id,key,phase,fraction,cmd)
     local r=reaper
     local b=bank.base
-    r.gmem_write(b+9,id);r.gmem_write(b+10,key)
-    r.gmem_write(b+12,phase>=1 and phase<=4 and math.min(fraction or 0,.99) or fraction or 0);r.gmem_write(b+13,cmd or 0)
-    r.gmem_write(b+14,r.time_precise());r.gmem_write(b+11,phase)
+    r.gmem_write(b+16,id);r.gmem_write(b+17,key)
+    r.gmem_write(b+19,phase>=1 and phase<=4 and math.min(fraction or 0,.99) or fraction or 0);r.gmem_write(b+20,cmd or 0)
+    r.gmem_write(b+21,r.time_precise());r.gmem_write(b+18,phase)
 end
 local function bank_session_ui(bank,s,phase,fraction)
     bank_ui(bank,s.id,s.key,phase,fraction,s.cmd)
@@ -1932,6 +1932,8 @@ function DB.advance(session)
     end
     r.gmem_write(DB.base,0)
     if session.pending==6 then
+        if session.switch_kit~=nil and DB.find_kit(session.t,session.target.kit)~=session.switch_kit then error("Saved drum map disappeared during commit.",0) end
+        if session.switch_kit~=nil and math.floor(r.TrackFX_GetParam(session.t.track,locate(session.t),9)+.5)~=session.switch_kit then error("Patterns committed, but the drum map selection was not confirmed.",0) end
         r.MarkProjectDirty(session.project)
         DB.finish(session);return
     end
@@ -2173,13 +2175,13 @@ local transfer_initialized=false
 local function reset_bulk_bank(bank)
     local r=reaper
     local b=bank.base
-    local id,key,phase=r.gmem_read(b+9),r.gmem_read(b+10),r.gmem_read(b+11)
+    local id,key,phase=r.gmem_read(b+16),r.gmem_read(b+17),r.gmem_read(b+18)
     if phase>=1 and phase<=4 then
         if id>=1 and id<=512 and id%1==0 then
             local a=bank.slot(id)
             if r.gmem_read(a)==key then r.gmem_write(a+2,0) end
-            bank_ui(bank,id,key,7,0,r.gmem_read(b+13))
-        else r.gmem_write(b+11,0) end
+            bank_ui(bank,id,key,7,0,r.gmem_read(b+20))
+        else r.gmem_write(b+18,0) end
     end
     r.gmem_write(b,0)
 end
@@ -2194,11 +2196,11 @@ function export.ServiceDrumPatternSets()
         transfer_initialized=true
     end
     r.gmem_write(AB.base+8,now)
-    r.gmem_write(AB.base+15,2);r.gmem_write(DB.base+15,2)
+    r.gmem_write(AB.base+22,3);r.gmem_write(DB.base+22,3)
     -- Expire a request whose instance disappeared before the host could claim it.
     for _,bank in ipairs({DB,AB}) do
         local b=bank.base
-        if not bank.active and r.gmem_read(b+11)==1 and now-r.gmem_read(b+14)>5 then
+        if not bank.active and r.gmem_read(b+18)==1 and now-r.gmem_read(b+21)>5 then
             reset_bulk_bank(bank)
         end
     end
@@ -3053,6 +3055,7 @@ function export.ServiceDrumKitSync()
     local now=r.time_precise()
     -- Also informs the optional Launchpad companion that the hub owns preset changes.
     r.gmem_write(6600009,now)
+    if DB.active then return end
     if now<kit_sync.poll then return end
     kit_sync.poll=now+.5
     local project=r.EnumProjects(-1,"")
