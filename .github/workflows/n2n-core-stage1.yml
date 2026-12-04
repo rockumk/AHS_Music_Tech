@@ -1,0 +1,53 @@
+name: N2N Core Stage 1 test build
+on:
+  push:
+    branches: [n2n-core-stage1]
+    paths:
+      - 'Extensions/N2NCore/**'
+      - 'Scripts/Notes2Numbers/Numbers2Notes.lua'
+      - 'Scripts/Notes2Numbers/numbers2notes_gmem.lua'
+      - '.github/workflows/n2n-core-stage1.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: n2n-core-stage1-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  lua-syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y lua5.4
+      - run: |
+          luac5.4 -p Scripts/Notes2Numbers/Numbers2Notes.lua
+          luac5.4 -p Scripts/Notes2Numbers/numbers2notes_gmem.lua
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            platform: windows-x64
+          - os: macos-latest
+            platform: macos-universal
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure (Windows x64)
+        if: runner.os == 'Windows'
+        run: cmake -S Extensions/N2NCore -B build/n2n-core -A x64
+      - name: Configure (macOS universal)
+        if: runner.os == 'macOS'
+        run: cmake -S Extensions/N2NCore -B build/n2n-core -DCMAKE_BUILD_TYPE=Release '-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64' -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
+      - run: cmake --build build/n2n-core --config Release --parallel
+      - run: cmake --install build/n2n-core --config Release --prefix stage1-package
+      - name: Verify macOS architectures
+        if: runner.os == 'macOS'
+        run: lipo -info stage1-package/UserPlugins/reaper_n2n_core.dylib && lipo -verify_arch arm64 x86_64 stage1-package/UserPlugins/reaper_n2n_core.dylib
+      - name: Upload matched test package
+        uses: actions/upload-artifact@v4
+        with:
+          name: N2N-Core-Stage1-${{ matrix.platform }}
+          path: stage1-package/
+          if-no-files-found: error
