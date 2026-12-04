@@ -43,3 +43,5 @@ install(FILES
   "${CMAKE_CURRENT_SOURCE_DIR}/../../Scripts/Notes2Numbers/numbers2notes_gmem.lua"
   DESTINATION ReplacementScripts/Notes2Numbers)
 install(FILES README.md DESTINATION .)
+
+install(FILES tests/N2N_Core_Smoke_Test.lua DESTINATION Tests)
