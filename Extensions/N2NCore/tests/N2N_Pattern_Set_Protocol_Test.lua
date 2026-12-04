@@ -78,11 +78,11 @@ end
 local function queue(bank,cmd)
     local id=bank==AB and 11 or 12
     local b,a=bank.base,bank.slot(id)
-    mem[b+9]=id;mem[b+10]=id+100;mem[b+11]=1
-    mem[b+12]=0;mem[b+13]=cmd;mem[b+14]=now
+    mem[b+16]=id;mem[b+17]=id+100;mem[b+18]=1
+    mem[b+19]=0;mem[b+20]=cmd;mem[b+21]=now
     mem[a+3]=now;mem[a+2]=cmd
 end
-local function phase(bank) return mem[bank.base+11] end
+local function phase(bank) return mem[bank.base+18] end
 local function wait_phase(bank,p)
     for i=1,100 do
         if phase(bank)==p then return end
@@ -118,21 +118,21 @@ local function run(bank,cmd,duplicate)
             mem[a+2]=cmd;mem[a+3]=now
         end
         ack(bank);service();steps=steps+1
-        local frac=mem[b+12]
+        local frac=mem[b+19]
         assert(frac>=last and frac<=1,"progress monotonic")
         assert(phase(bank)==5 or frac<1,"success not premature")
         last=frac
         assert(steps<300,"transfer stuck")
     end
     assert(phase(bank)==5,"operation did not complete")
-    assert(mem[b+12]==1 and mem[b]==0,"terminal acknowledgement")
+    assert(mem[b+19]==1 and mem[b]==0,"terminal acknowledgement")
     assert(now-start<steps*.015,"active service should not wait 30 ms per record")
     for i=1,70 do service() end
     assert(phase(bank)==5,"duplicate request restarted transfer")
     return steps
 end
 service()
-assert(mem[AB.base+15]==2 and mem[DB.base+15]==2)
+assert(mem[AB.base+22]==3 and mem[DB.base+22]==3)
 assert(run(AB,1,true)==129)
 local arpfile
 for p,data in pairs(saved) do if p:find(".n2arpset",1,true) then arpfile=data end end
