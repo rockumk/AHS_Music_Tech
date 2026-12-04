@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(N2NCore VERSION 0.1.2 LANGUAGES CXX)
+project(N2NCore VERSION 0.2.0 LANGUAGES CXX)
 if(NOT WIN32 AND NOT APPLE)
   message(FATAL_ERROR "Stage 1 targets Windows x64 and macOS only")
 endif()
