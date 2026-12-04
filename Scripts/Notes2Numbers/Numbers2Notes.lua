@@ -1,8 +1,8 @@
 -- @description Numbers2Notes
--- @version 2.0.7
+-- @version 2.0.8
 -- @author Rock Kennedy
 -- @about
---   # Numbers2Notes 2.0.7
+--   # Numbers2Notes 2.0.8
 --   Nashville Number System Style Chord Charting for Reaper.
 --   Now includes automated setup wizard and non-destructive track handling.
 -- @provides
@@ -16,6 +16,7 @@
 --   numbers2notes_spectrum.lua
 
 -- @changelog
+--   + N2N Core Open Tracks command selects the existing Tracks tab and reveals the GUI.
 --   + Stage 1: extension-managed background lifecycle; recreate the GUI only when requested.
 --   + Fix title-bar fold crash: ReaImGui already ends collapsed windows when Begin returns false.
 --   + Restore conditional End to prevent 'Calling End() too many times!' and startup failure.
@@ -2117,7 +2118,11 @@ function IM_GUI_Loop()
         local command = r.GetExtState(N2N_Lifecycle.section,"command")
         if command~="" then
             r.DeleteExtState(N2N_Lifecycle.section,"command",false)
-            if command=="quit" then
+            if command=="tracks" then
+                N2N_Lifecycle.gui=true
+                N2N_Lifecycle.select_tracks=true
+                r.SetExtState(window_sec,"numbers2notes:focus","1",false)
+            elseif command=="quit" then
                 N2N_Lifecycle.hide_gui()
                 return
             elseif command=="close" then
@@ -2786,8 +2791,10 @@ Form: I V C V C B C O]]
                 feedback_tab_mode = 1
                 r.ImGui_EndTabItem(ctx)
             end
-            if r.ImGui_BeginTabItem(ctx, "Tracks") then
+            local tracks_flags=N2N_Lifecycle.select_tracks and r.ImGui_TabItemFlags_SetSelected() or 0
+            if r.ImGui_BeginTabItem(ctx, "Tracks", nil, tracks_flags) then
                 feedback_tab_mode = 11
+                N2N_Lifecycle.select_tracks=false
                 r.ImGui_EndTabItem(ctx)
             end
             if r.ImGui_BeginTabItem(ctx, "Drums") then
