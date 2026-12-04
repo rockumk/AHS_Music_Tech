@@ -1,7 +1,8 @@
 -- @description N2N Mix
 -- @author Rock Kennedy
--- @version 0.2.42
+-- @version 0.2.43
 -- @changelog
+--   + Unified continuous dynamics: ALT edits the same musical level, with nearest icon, fill, performance and gain.
 --   + Visible independent measure fold controls; fine fader overlay window; compact corner values.
 --   + Measure-to-beat unfolding; ALT-drag fine gain and pan; persistent fine gain offsets.
 -- Live estimated Track/Master Squash; Auto Mix measures only the selected settings.
@@ -282,6 +283,26 @@ function ui.summary(j,b,values)
   for k=a+1,z do if values[k]~=v then return nil end end
   return v
 end
+-- Fixed levels are one continuous musical value. The legacy integer cell
+-- is retained as its nearest display/communication code, not a second gain.
+function ui.nearest_level(db)
+  return ({2,3,4,5,6,8})[clamp(math.floor((db+10)/5+0.5)+1,1,6)]
+end
+function ui.level_db(t,j,b)
+  local v=t.cells[j][b]
+  return t.dynamics[j][b] or levels[v] or 0
+end
+function ui.level_interp(db,values)
+  local p=clamp((db+10)/5,0,5)
+  local i=math.min(5,math.floor(p)+1)
+  return values[i]+(values[i+1]-values[i])*(p-i+1)
+end
+function ui.level_fill(db)
+  return ui.level_interp(db,{1/6,2/6,3/6,4/6,5/6,1})
+end
+function ui.level_perf(db)
+  return ui.level_interp(db,{-100,-50,0,33,67,100})
+end
 local function role_guess(t,name,bus)
   local n=name:lower()
   if n:find("lexikan",1,true) or n:find("reverb",1,true) or n:find("delay return",1,true) or n:find("fx return",1,true) or n:find("effects",1,true) then return 10 end
@@ -378,7 +399,7 @@ local function refresh()
       row.timbre_allowed=row.role~=10 and row.role~=12
       for j,s in ipairs(sections) do
         local prefix=row.key..":"..s.key
-        row.cells[j]={};row.ramps[j]={};row.pans[j]={};row.panramps[j]={};row.tweaks=row.tweaks or {};row.tweaks[j]={}
+        row.cells[j]={};row.ramps[j]={};row.pans[j]={};row.panramps[j]={};row.dynamics=row.dynamics or {};row.dynamics[j]={}
         for b=1,#s.bars do
           local span=s.bars[b]
           local function inherited(kind,default)
@@ -389,7 +410,19 @@ local function refresh()
           row.ramps[j][b]=inherited("ramp",0)
           row.pans[j][b]=clamp(inherited("pan",0),-100,100)
           row.panramps[j][b]=inherited("panramp",0)
-          row.tweaks[j][b]=clamp(inherited("tweak",0),-12,6)
+          local raw=get("dynamics:"..prefix..":"..span.key,nil)
+          if raw==nil then raw=get("dynamics:"..prefix..":"..span.measure,nil) end
+          -- Read the previous offset format once, without altering the
+          -- project's old keys. "standard" explicitly suppresses inheritance.
+          if v~=1 and v~=9 then
+            local db=tonumber(raw)
+            if raw==nil then db=(levels[row.cells[j][b]] or 0)+inherited("tweak",0) end
+            if db then
+              db=clamp(db,-10,15)
+              row.cells[j][b]=ui.nearest_level(db)
+              if math.abs(db-levels[row.cells[j][b]])>0.00001 then row.dynamics[j][b]=db end
+            end
+          end
         end
         local cached=tonumber(get("base:"..prefix,""))
         if cached and fx_index(row) then row.base[j]=cached end
@@ -720,7 +753,7 @@ local function make_perf_plan(t)
     map[j]={}
     for b,bar in ipairs(s.bars) do
       local v=t.cells[j][b]
-      local x={a=bar.a,b=bar.b,v=v,ramp=t.ramps[j][b] or 0,ignore=false,sec=section[j][b]}
+      local x={a=bar.a,b=bar.b,v=v,db=ui.level_db(t,j,b),ramp=t.ramps[j][b] or 0,ignore=false,sec=section[j][b]}
       all[#all+1]=x;map[j][b]=x
     end
   end
@@ -728,15 +761,16 @@ local function make_perf_plan(t)
   while i<=#all do
     local x=all[i]
     if x.v~=9 or x.ignore then
-      x.p0=x.ignore and 0 or (perf_levels[x.v] or 0);x.p1=x.p0
-      x.w0=x.ignore and 0 or (levels[x.v] or 0);x.w1=x.w0;i=i+1
+      x.p0=x.ignore and 0 or x.v==1 and 0 or ui.level_perf(x.db);x.p1=x.p0
+      x.w0=x.ignore and 0 or x.db;x.w1=x.w0;i=i+1
     else
       local spans,next_i=ramp_chain(all,i,9,track_fill,1,8)
       i=next_i
       for _,s in ipairs(spans) do
-        local p0=s.lv==1 and -100 or perf_levels[s.lv] or 0
-        local p1=s.rv==1 and -100 or perf_levels[s.rv] or 0
-        local w0,w1=levels[s.lv] or 0,levels[s.rv] or 0
+        local w0=s.left and s.left.db or levels[s.lv] or 0
+        local w1=s.right and s.right.db or levels[s.rv] or 0
+        local p0=s.lv==1 and -100 or ui.level_perf(w0)
+        local p1=s.rv==1 and -100 or ui.level_perf(w1)
         local a,z=all[s.first].a,all[s.last].b
         for k=s.first,s.last do
           local b=all[k];local u,v=(b.a-a)/(z-a),(b.b-a)/(z-a)
@@ -1015,7 +1049,7 @@ local function apply_row(t)
     for b,span in ipairs(s.bars) do
       local v=t.cells[j][b]
       local d=contour[j][b]
-      bars[#bars+1]={a=span.a,b=span.b,j=j,bar=b,v=v,ramp=t.ramps[j][b] or 0,f0=d.f0,f1=d.f1,ignore=false}
+      bars[#bars+1]={a=span.a,b=span.b,j=j,bar=b,v=v,db=ui.level_db(t,j,b),ramp=t.ramps[j][b] or 0,f0=d.f0,f1=d.f1,ignore=false}
     end
   end
   local function db_at(x,off)
@@ -1029,14 +1063,14 @@ local function apply_row(t)
   while i<=#bars do
     local x=bars[i]
     if x.v~=9 or x.ignore then
-      x.g0=db_at(x,offset(x.v));x.g1=x.g0;i=i+1
+      x.g0=db_at(x,x.db);x.g1=x.g0;i=i+1
     else
       local spans,next_i=ramp_chain(bars,i,9,track_fill,1,8)
       i=next_i
       local previous_end
       for _,span in ipairs(spans) do
-        local a=previous_end or (span.left and db_at(span.left,offset(span.lv)) or -60)
-        local z=span.right and db_at(span.right,offset(span.rv)) or
+        local a=previous_end or (span.left and db_at(span.left,span.left.db) or -60)
+        local z=span.right and db_at(span.right,span.right.db) or
           (span.rv==1 and -60 or db_at(bars[span.last],offset(span.rv)))
         local t0,t1=bars[span.first].a,bars[span.last].b
         for k=span.first,span.last do
@@ -1065,7 +1099,6 @@ local function apply_row(t)
       local g=b.g0+(b.g1-b.g0)*u
       if add_int and g>-60 then g=g+math.max(-3,section_db(b.f0+(b.f1-b.f0)*u)) end
       if pp and not pp.mute and g>-60 then g=g-perf_volume(t,pp.value(u)) end
-      if g>-59.9 then g=g+((t.tweaks and t.tweaks[b.j] and t.tweaks[b.j][b.bar]) or 0) end
       return clamp(g,-60,30)
     end
     for k=2,#cuts do
@@ -1132,6 +1165,7 @@ local function save_cells(t,j)
   for b,v in ipairs(t.cells[j]) do
     put("cell:"..t.key..":"..s.key..":"..s.bars[b].key,v)
     put("ramp:"..t.key..":"..s.key..":"..s.bars[b].key,t.ramps[j][b] or 0)
+    put("dynamics:"..t.key..":"..s.key..":"..s.bars[b].key,t.dynamics[j][b] or "standard")
   end
 end
 local function action_id()
@@ -1856,12 +1890,12 @@ local function edit_cell(t,j,b,chosen)
       do
         local x=k==start_j and start_b or 1
         local y=k==end_j and end_b or #sections[k].bars
-        for n=x or 1,y or #sections[k].bars do t.cells[k][n]=9;t.ramps[k][n]=ramp end
+        for n=x or 1,y or #sections[k].bars do t.cells[k][n]=9;t.ramps[k][n]=ramp;t.dynamics[k][n]=nil end
         save_cells(t,k)
       end
     end
   else
-    local a,z=ui.range(j,b);for k=a,z do t.cells[j][k]=chosen;t.ramps[j][k]=0 end
+    local a,z=ui.range(j,b);for k=a,z do t.cells[j][k]=chosen;t.ramps[j][k]=0;t.dynamics[j][k]=nil end
     save_cells(t,j)
   end
   dirty[t]=true
@@ -1939,7 +1973,7 @@ local function transition_fills(t)
     map[j]={}
     for b,bar in ipairs(s.bars) do
       local v=t.cells[j][b]
-      local x={a=bar.a,b=bar.b,v=v,ramp=t.ramps[j][b] or 0,ignore=false}
+      local x={a=bar.a,b=bar.b,v=v,db=ui.level_db(t,j,b),ramp=t.ramps[j][b] or 0,ignore=false}
       all[#all+1]=x;map[j][b]=x
     end
   end
@@ -1947,12 +1981,13 @@ local function transition_fills(t)
   while i<=#all do
     local x=all[i]
     if x.v~=9 or x.ignore then
-      x.f0=fill_for(x.ignore and 1 or x.v);x.f1=x.f0;i=i+1
+      x.f0=(x.ignore or x.v==1) and 0 or ui.level_fill(x.db);x.f1=x.f0;i=i+1
     else
       local spans,next_i=ramp_chain(all,i,9,fill_for,1,8)
       i=next_i
       for _,span in ipairs(spans) do
-        local a,z=fill_for(span.lv),fill_for(span.rv)
+        local a=span.left and (span.left.v==1 and 0 or ui.level_fill(span.left.db)) or fill_for(span.lv)
+        local z=span.right and (span.right.v==1 and 0 or ui.level_fill(span.right.db)) or fill_for(span.rv)
         local t0,t1=all[span.first].a,all[span.last].b
         for k=span.first,span.last do
           local b=all[k];b.f0=a+(z-a)*(b.a-t0)/(t1-t0);b.f1=a+(z-a)*(b.b-t0)/(t1-t0)
@@ -2112,7 +2147,7 @@ local function popup_level(t,j,b,v,id)
     end
     if r.ImGui_Selectable(ctx,"Transition",v==9) then
       local ramp=new_ramp()
-      local a,z=ui.range(j,b);for k=a,z do t.cells[j][k]=9;t.ramps[j][k]=ramp end
+      local a,z=ui.range(j,b);for k=a,z do t.cells[j][k]=9;t.ramps[j][k]=ramp;t.dynamics[j][k]=nil end
       save_cells(t,j);dirty[t]=true;transition_start=nil
     end
     plugin_menu(t,j,b)
@@ -2193,23 +2228,18 @@ local function cell(t,j,b,w,fills,ri,ci)
   local light=rgba(math.floor(rr*.55+110),math.floor(gg*.55+110),math.floor(bb*.55+110),255)
   local dark=rgba(math.floor(rr*.70),math.floor(gg*.70),math.floor(bb*.70),255)
   r.ImGui_DrawList_AddRectFilled(dl,x,y,x+w,y+h,light,0)
-  do
-    if v==9 then
-      local first,last=ui.range(j,b)
-      local ta,tz=s.bars[first].a,s.bars[last].b
-      for k=first,last do
-        local f0,f1=fills[j][k].f0,fills[j][k].f1
-        local xa=x+w*(s.bars[k].a-ta)/(tz-ta)
-        local xb=x+w*(s.bars[k].b-ta)/(tz-ta)
-        if f0>0 or f1>0 then
-          if f0==0 then r.ImGui_DrawList_AddTriangleFilled(dl,xa,y+h,xb,y+h*(1-f1),xb,y+h,dark)
-          elseif f1==0 then r.ImGui_DrawList_AddTriangleFilled(dl,xa,y+h*(1-f0),xb,y+h,xa,y+h,dark)
-          else r.ImGui_DrawList_AddQuadFilled(dl,xa,y+h*(1-f0),xb,y+h*(1-f1),xb,y+h,xa,y+h,dark) end
-        end
-      end
-    else
-      local f=fill_for(v)
-      if f>0 then r.ImGui_DrawList_AddRectFilled(dl,x,y+h*(1-f),x+w,y+h,dark,0) end
+  local first,last=ui.range(j,b)
+  local fine=ui.fine
+  local preview=fine and fine.kind=="gain" and fine.t==t and fine.j==j and fine.b==b and fine.changed
+  if preview then v=ui.nearest_level(fine.value) end
+  local ta,tz=s.bars[first].a,s.bars[last].b
+  for k=first,last do
+    local f0,f1=fills[j][k].f0,fills[j][k].f1
+    if preview then f0=ui.level_fill(fine.value);f1=f0 end
+    local xa=x+w*(s.bars[k].a-ta)/(tz-ta)
+    local xb=x+w*(s.bars[k].b-ta)/(tz-ta)
+    if f0>0 or f1>0 then
+      r.ImGui_DrawList_AddQuadFilled(dl,xa,y+h*(1-f0),xb,y+h*(1-f1),xb,y+h,xa,y+h,dark)
     end
   end
   r.ImGui_DrawList_AddRect(dl,x,y,x+w,y+h,hovered and 0xFFFFFFFF or 0x00000050,0,0,hovered and 2 or 1)
@@ -2652,15 +2682,38 @@ end
 function ui.begin_fine(t,j,b,kind,x,y,w,h,initial)
   local mx,my=r.ImGui_GetMousePos(ctx)
   local start=initial
-  if kind=="gain" then start=ui.summary(j,b,t.tweaks[j]) or 0 end
+  if kind=="gain" then
+    local a,z=ui.range(j,b)
+    local plan=make_perf_plan(t)
+    local sum,duration=0,0
+    for k=a,z do
+      local span=sections[j].bars[k]
+      local p=plan[j][k]
+      local db=p.mute and -10 or (p.w0+p.w1)/2
+      local dt=span.b-span.a
+      sum=sum+dt*db;duration=duration+dt
+    end
+    start=clamp(math.floor((duration>0 and sum/duration or 0)*10+0.5)/10,-10,15)
+  end
   ui.fine={t=t,j=j,b=b,kind=kind,x=x+w/2,y=y+h/2,mx=mx,my=my,start=start or 0,value=start or 0}
   if r.ImGui_IsMouseDoubleClicked(ctx,0) then ui.fine.reset=true end
   stroke=nil;pan_drag=nil;ui.pan_stroke=nil;transition_start=nil;ui.pan_start=nil
 end
 function ui.draw_tweak(t,j,b,dl,x,y,w,h)
-  local v=ui.summary(j,b,t.tweaks[j])
+  local a,z=ui.range(j,b)
+  local v,any,mixed
+  for k=a,z do
+    local db=ui.level_db(t,j,k)
+    if t.dynamics[j][k]~=nil then any=true end
+    if v~=nil and v~=db then mixed=true end
+    v=db
+  end
+  local f=ui.fine
+  if f and f.kind=="gain" and f.t==t and f.j==j and f.b==b and f.changed then
+    v=f.value;mixed=false;any=math.abs(v-levels[ui.nearest_level(v)])>0.00001
+  end
   local label
-  if v==nil then label="±" elseif math.abs(v)>0.0001 then label=string.format("%+.1f",v) end
+  if any then label=mixed and "±" or string.format("%+.1f",v) end
   if label then
     local tw,th=r.ImGui_CalcTextSize(ctx,label)
     local size=9;local scale=size/r.ImGui_GetFontSize(ctx)
@@ -2676,17 +2729,19 @@ function ui.service_fine()
   if job or pending_start or not valid(f.t.track) or r.EnumProjects(-1,"")~=proj then ui.fine=nil;return end
   local mx,my=r.ImGui_GetMousePos(ctx)
   local gain=f.kind=="gain"
-  local v=f.reset and 0 or gain and clamp(math.floor((f.start+(f.my-my)*.1)*10+.5)/10,-12,6) or clamp(math.floor(f.start+(mx-f.mx)*.5+.5),-100,100)
-  f.value=v
+  local v=f.reset and (gain and levels[ui.nearest_level(f.start)] or 0) or gain and clamp(math.floor((f.start+(f.my-my)*.1)*10+.5)/10,-10,15) or clamp(math.floor(f.start+(mx-f.mx)*.5+.5),-100,100)
+  f.value=v;f.changed=v~=f.start or f.reset
   if not r.ImGui_IsMouseDown(ctx,0) then
     if v~=f.start or f.reset then
       if gain then
         local a,z=ui.range(f.j,f.b)
         for k=a,z do
-          f.t.tweaks[f.j][k]=v
-          put("tweak:"..f.t.key..":"..sections[f.j].key..":"..sections[f.j].bars[k].key,v)
+          local nearest=ui.nearest_level(v)
+          f.t.cells[f.j][k]=nearest
+          f.t.ramps[f.j][k]=0
+          f.t.dynamics[f.j][k]=math.abs(v-levels[nearest])>0.00001 and v or nil
         end
-        dirty[f.t]=true
+        save_cells(f.t,f.j);dirty[f.t]=true
       else set_pan(f.t,f.j,f.b,v) end
     end
     ui.fine=nil;return
@@ -2714,10 +2769,10 @@ function ui.service_fine()
   centered(dl,x,y,w,25,gain and string.format("%+.1f dB",v) or ui.pan_label(v),0xFFFFFFFF)
   if gain then
     local top,bot=y+35,y+h-15
-    local cy=top+(6-v)/18*(bot-top)
+    local cy=top+(15-v)/25*(bot-top)
     r.ImGui_DrawList_AddLine(dl,x+w/2,top,x+w/2,bot,0x0C1118FF,6)
-    for _,n in ipairs({6,3,0,-3,-6,-9,-12}) do
-      local yy=top+(6-n)/18*(bot-top)
+    for _,n in ipairs({15,10,5,0,-5,-10}) do
+      local yy=top+(15-n)/25*(bot-top)
       r.ImGui_DrawList_AddLine(dl,x+59,yy,x+66,yy,0xC0C8D0FF,1)
       r.ImGui_DrawList_AddText(dl,x+69,yy-6,0xDDE5EEFF,tostring(n))
     end
@@ -3183,7 +3238,7 @@ local function target_cell(t,j,b,w,plan,bus_offset)
     local dt=(s.bars[k].b-s.bars[k].a)/16
     for i=1,16 do
       local u=(i-0.5)/16
-      if not p.mute then energy=energy+dt*10^((p.want(u)+bus_offset+(t.tweaks[j][k] or 0))/10) end
+      if not p.mute then energy=energy+dt*10^((p.want(u)+bus_offset)/10) end
       duration=duration+dt
     end
   end
