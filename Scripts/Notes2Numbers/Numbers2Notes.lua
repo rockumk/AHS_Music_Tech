@@ -75,8 +75,8 @@ local N2N_Lifecycle = {
 }
 if N2N_Lifecycle.managed then
     local request = reaper.GetExtState(N2N_Lifecycle.section,"command")
-    N2N_Lifecycle.gui = request ~= "start"
-    if reaper.set_action_options then reaper.set_action_options(2) end
+    N2N_Lifecycle.gui = request ~= "start" and request ~= "close" and request ~= "quit"
+    if reaper.set_action_options then reaper.set_action_options(2|4) end
     local hb = tonumber(reaper.GetExtState(N2N_Lifecycle.window_section,"numbers2notes:heartbeat"))
     if hb and math.abs(reaper.time_precise()-hb)<3 then
         if request ~= "start" then
@@ -774,7 +774,8 @@ Form: # I V C V C B C O]]
             end
         end
         -- 3. Send to GMEM immediately so plugins update
-        Export_Groove_To_GMEM()
+        -- A headless start must not apply another project's last chart groove.
+        if not N2N_Lifecycle.managed or N2N_Lifecycle.gui then Export_Groove_To_GMEM() end
     end
 end
 
@@ -1671,7 +1672,7 @@ local function insert_number_text(value)
 end
 local chart_callback
 function N2N_Lifecycle.create_gui()
-    if ctx and r.ImGui_ValidatePtr(ctx,"ImGui_Context*") then return end
+    if ctx and (not r.ImGui_ValidatePtr or r.ImGui_ValidatePtr(ctx,"ImGui_Context*")) then return end
     ctx = r.ImGui_CreateContext("Numbers2Notes")
     font = r.ImGui_CreateFont(font_name,font_size)
     fontsmall = r.ImGui_CreateFont(font_name,font_small_size)
@@ -2116,6 +2117,19 @@ function IM_GUI_Loop()
             end
         end
     end
+    if N2N_Lifecycle.managed then
+        local guid=r.GetExtState(N2N_Lifecycle.section,"topline_request")
+        if guid~="" then
+            local path=r.GetExtState(N2N_Lifecycle.section,"topline_project")
+            local stamp=tonumber(r.GetExtState(N2N_Lifecycle.section,"topline_stamp"))
+            r.DeleteExtState(N2N_Lifecycle.section,"topline_request",false)
+            local _,current_path=r.EnumProjects(-1,"")
+            if current_path==path and stamp and math.abs(r.time_precise()-stamp)<5
+                and gmem_export.OpenToplineTrackByGUID then
+                gmem_export.OpenToplineTrackByGUID(guid)
+            end
+        end
+    end
     local focus_request = reaper.GetExtState(window_sec,"numbers2notes:focus")
     local arranger_focus,arranger_mix
     if gmem_export and gmem_export.ServiceArrangerUIRequests then
@@ -2143,8 +2157,12 @@ function IM_GUI_Loop()
     end
     -- A drum instrument selection requires a visible modal. Reveal the GUI
     -- only when a real arranger request needs user input.
-    if gmem_export.HasDrumInstrumentFallback and gmem_export.HasDrumInstrumentFallback() then
-        N2N_Lifecycle.gui=true
+    if gmem_export.DrumInstrumentFallbackToken then
+        local pending=gmem_export.DrumInstrumentFallbackToken()
+        if pending and pending~=N2N_Lifecycle.last_fallback then
+            N2N_Lifecycle.gui=true
+        end
+        N2N_Lifecycle.last_fallback=pending
     end
     if not N2N_Lifecycle.gui then
         r.SetExtState(N2N_Lifecycle.section,"gui","0",false)
@@ -9948,11 +9966,15 @@ end
 -- _______________________________________________________________________ MAIN FUNCTION  ____________________
 --Initialize_Track_Setup()
 reaper.atexit(function()
-    config.SaveBuilderForProject()
+    pcall(config.SaveBuilderForProject)
+    if N2N_Lifecycle.managed and N2N_Lifecycle.opened then pcall(SaveLastNumbers2NotesChart) end
     reaper.DeleteExtState("N2N_EDITOR_WINDOWS","numbers2notes:heartbeat",false)
     reaper.DeleteExtState("N2N_EDITOR_WINDOWS","numbers2notes:focus",false)
     reaper.DeleteExtState(N2N_Lifecycle.section,"gui",false)
     reaper.DeleteExtState(N2N_Lifecycle.section,"command",false)
+    reaper.DeleteExtState(N2N_Lifecycle.section,"topline_request",false)
+    reaper.DeleteExtState(N2N_Lifecycle.section,"topline_project",false)
+    reaper.DeleteExtState(N2N_Lifecycle.section,"topline_stamp",false)
 end)
 LoadLastNumbers2NotesChart()
 if gmem_export.StartDrumCatalog then gmem_export.StartDrumCatalog() end
