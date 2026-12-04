@@ -1,8 +1,8 @@
 -- @description Numbers2Notes
--- @version 2.0.6
+-- @version 2.0.7
 -- @author Rock Kennedy
 -- @about
---   # Numbers2Notes 2.0.6
+--   # Numbers2Notes 2.0.7
 --   Nashville Number System Style Chord Charting for Reaper.
 --   Now includes automated setup wizard and non-destructive track handling.
 -- @provides
@@ -16,6 +16,7 @@
 --   numbers2notes_spectrum.lua
 
 -- @changelog
+--   + Stage 1: extension-managed background lifecycle; recreate the GUI only when requested.
 --   + Fix title-bar fold crash: ReaImGui already ends collapsed windows when Begin returns false.
 --   + Restore conditional End to prevent 'Calling End() too many times!' and startup failure.
 --   + Temporarily exclude TickleWhale from automatic dynamics selection; use N2N Dynamics or Lite.
@@ -62,6 +63,28 @@
 --   + Added Section Transport with warnings for undefined sections.
 --   + Updated the config file to support N2N Topline.
 
+-- Stage 1 protocol: extension and Lua communicate via session-only ExtState.
+-- Without N2N Core installed, the original standalone GUI behavior remains.
+local N2N_Lifecycle = {
+    section = "N2N_CORE_STAGE1",
+    window_section = "N2N_EDITOR_WINDOWS",
+    managed = reaper.APIExists("N2N_OpenGUI"),
+    gui = true,
+    audit_done = false,
+    opened = false,
+}
+if N2N_Lifecycle.managed then
+    local request = reaper.GetExtState(N2N_Lifecycle.section,"command")
+    N2N_Lifecycle.gui = request ~= "start"
+    if reaper.set_action_options then reaper.set_action_options(2) end
+    local hb = tonumber(reaper.GetExtState(N2N_Lifecycle.window_section,"numbers2notes:heartbeat"))
+    if hb and math.abs(reaper.time_precise()-hb)<3 then
+        if request ~= "start" then
+            reaper.SetExtState(N2N_Lifecycle.window_section,"numbers2notes:focus","1",false)
+        end
+        return
+    end
+end
 package.path = reaper.ImGui_GetBuiltinPath() .. "/?.lua"
 local ImGui = require "imgui" "0.8.6" -- Version of IMGUI used during development.
 
@@ -885,8 +908,7 @@ end
 
 render_feedback = ""
 r = reaper
-local ctx = r.ImGui_CreateContext("Numbers2Notes")
-local main_viewport = r.ImGui_GetMainViewport(ctx)
+local ctx
 
 -- DETECT OS AND SET FONT
 local os_name = reaper.GetOS()
@@ -901,28 +923,15 @@ if os_name:match("OSX") or os_name:match("macOS") then
     font_small_size = 9
 end
 
-local font = r.ImGui_CreateFont(font_name, font_size)
-local fontsmall = r.ImGui_CreateFont(font_name, font_small_size)
-r.ImGui_Attach(ctx, font)
-r.ImGui_Attach(ctx, fontsmall)
-if gmem_export.InitTrackFonts then gmem_export.InitTrackFonts(ctx, font_name, font_size, font_small_size) end
+local font, fontsmall
 
 local click_count, text = 0, ""
 local window_flags =  r.ImGui_WindowFlags_NoResize() | r.ImGui_WindowFlags_MenuBar()
 
 local win_w, win_h = 1305, 805
 
-local mainwindow = r.ImGui_GetMainViewport(ctx)
-local vp_x, vp_y = r.ImGui_Viewport_GetPos(mainwindow)
-local screen_w, screen_h = r.ImGui_Viewport_GetSize(mainwindow)
-
-local x = vp_x + ((screen_w - win_w) / 2)
-local y = vp_y + ((screen_h - win_h) / 2)
-
-r.ImGui_SetNextWindowSize(ctx, win_w, win_h, r.ImGui_Cond_Always())
-r.ImGui_SetNextWindowPos(ctx, x, y, r.ImGui_Cond_FirstUseEver())
-r.ImGui_SetNextWindowCollapsed(ctx, false, r.ImGui_Cond_FirstUseEver())
-r.ImGui_SetNextWindowBgAlpha(ctx, 1)
+-- The ImGui context and resources are created on demand, not at startup.
+-- A hidden context may be collected by ReaImGui, so do not retain its handles.
 
 GridTrueFalse = true
 ChordsTrueFalse = true
@@ -1660,7 +1669,16 @@ local function insert_number_text(value)
         queue_chart_insert(numbers_to_letters(set_the_key(header_area),value),7)
     else queue_chart_insert(value,1) end
 end
-local chart_callback=r.ImGui_CreateFunctionFromEEL([[
+local chart_callback
+function N2N_Lifecycle.create_gui()
+    if ctx and r.ImGui_ValidatePtr(ctx,"ImGui_Context*") then return end
+    ctx = r.ImGui_CreateContext("Numbers2Notes")
+    font = r.ImGui_CreateFont(font_name,font_size)
+    fontsmall = r.ImGui_CreateFont(font_name,font_small_size)
+    r.ImGui_Attach(ctx,font)
+    r.ImGui_Attach(ctx,fontsmall)
+    if gmem_export.InitTrackFonts then gmem_export.InitTrackFonts(ctx,font_name,font_size,font_small_size) end
+    chart_callback=r.ImGui_CreateFunctionFromEEL([[
     callback_ran=1;
     saved_first=min(SelectionStart,SelectionEnd);
     saved_last=max(SelectionStart,SelectionEnd);
@@ -1669,7 +1687,29 @@ local chart_callback=r.ImGui_CreateFunctionFromEEL([[
         saved_last=CursorPos;
     );
 ]])
-r.ImGui_Attach(ctx,chart_callback)
+    r.ImGui_Attach(ctx,chart_callback)
+    local vp = r.ImGui_GetMainViewport(ctx)
+    local vx,vy = r.ImGui_Viewport_GetPos(vp)
+    local vw,vh = r.ImGui_Viewport_GetSize(vp)
+    r.ImGui_SetNextWindowSize(ctx,win_w,win_h,r.ImGui_Cond_Always())
+    r.ImGui_SetNextWindowPos(ctx,vx+(vw-win_w)/2,vy+(vh-win_h)/2,r.ImGui_Cond_FirstUseEver())
+    r.ImGui_SetNextWindowCollapsed(ctx,false,r.ImGui_Cond_FirstUseEver())
+    r.ImGui_SetNextWindowBgAlpha(ctx,1)
+end
+function N2N_Lifecycle.hide_gui()
+    N2N_Lifecycle.gui=false
+    -- Finish the current frame before this function is called. No ImGui calls
+    -- are made on subsequent hidden cycles; recreate all resources on reopen.
+    for _,state in pairs(chart_editors) do state.active=false end
+    if gmem_export.ResetDrumFallbackGUI then gmem_export.ResetDrumFallbackGUI() end
+    ctx,font,fontsmall,chart_callback=nil,nil,nil,nil
+    if N2N_Lifecycle.opened then
+        local ok,err=pcall(SaveLastNumbers2NotesChart)
+        if not ok then r.ShowConsoleMsg("N2N chart save: "..tostring(err).."\n") end
+    end
+    N2N_Lifecycle.opened=false
+    r.SetExtState(N2N_Lifecycle.section,"gui","0",false)
+end
 local function draw_chart_editor(mode,width,height)
     local state=chart_editors[mode]
     local buffer=get_chart_text(mode)
@@ -2060,6 +2100,22 @@ function IM_GUI_Loop()
     N2N_Service_MIDI_Panic()
     local window_sec = "N2N_EDITOR_WINDOWS"
     reaper.SetExtState(window_sec,"numbers2notes:heartbeat",tostring(reaper.time_precise()),false)
+    if N2N_Lifecycle.managed then
+        local command = r.GetExtState(N2N_Lifecycle.section,"command")
+        if command~="" then
+            r.DeleteExtState(N2N_Lifecycle.section,"command",false)
+            if command=="quit" then
+                N2N_Lifecycle.hide_gui()
+                return
+            elseif command=="close" then
+                N2N_Lifecycle.hide_gui()
+                r.DeleteExtState(window_sec,"numbers2notes:focus",false)
+            elseif command=="open" then
+                N2N_Lifecycle.gui=true
+                r.SetExtState(window_sec,"numbers2notes:focus","1",false)
+            end
+        end
+    end
     local focus_request = reaper.GetExtState(window_sec,"numbers2notes:focus")
     local arranger_focus,arranger_mix
     if gmem_export and gmem_export.ServiceArrangerUIRequests then
@@ -2068,8 +2124,7 @@ function IM_GUI_Loop()
     if arranger_mix then Open_N2N_Mix() end
     if focus_request ~= "" or arranger_focus then
         reaper.DeleteExtState(window_sec,"numbers2notes:focus",false)
-        reaper.ImGui_SetNextWindowFocus(ctx)
-        Raise_N2N_Window("Numbers2Notes - Nashville Number Charts for Reaper")
+        N2N_Lifecycle.gui=true
     end
     if gmem_export then
         gmem_export.PublishSongForm(Get_Stretched_ABCD_Index, false)
@@ -2078,6 +2133,34 @@ function IM_GUI_Loop()
         if gmem_export.ServiceDrumPatternSets then gmem_export.ServiceDrumPatternSets() end
         if gmem_export.ServiceDrumCatalog then gmem_export.ServiceDrumCatalog() end
         if gmem_export.ServiceDrumKitSync then gmem_export.ServiceDrumKitSync() end
+    end
+    -- A delayed audition mute is a service, not a drawing operation.
+    if audition_mute_time and reaper.time_precise() > audition_mute_time then
+        if audition_track and reaper.ValidatePtr(audition_track,"MediaTrack*") then
+            reaper.SetMediaTrackInfo_Value(audition_track,"B_MUTE",1)
+        end
+        audition_mute_time=nil
+    end
+    -- A drum instrument selection requires a visible modal. Reveal the GUI
+    -- only when a real arranger request needs user input.
+    if gmem_export.HasDrumInstrumentFallback and gmem_export.HasDrumInstrumentFallback() then
+        N2N_Lifecycle.gui=true
+    end
+    if not N2N_Lifecycle.gui then
+        r.SetExtState(N2N_Lifecycle.section,"gui","0",false)
+        r.defer(IM_GUI_Loop)
+        return
+    end
+    N2N_Lifecycle.create_gui()
+    N2N_Lifecycle.opened=true
+    r.SetExtState(N2N_Lifecycle.section,"gui","1",false)
+    if focus_request~="" or arranger_focus then
+        r.ImGui_SetNextWindowFocus(ctx)
+        Raise_N2N_Window("Numbers2Notes - Nashville Number Charts for Reaper")
+    end
+    if not N2N_Lifecycle.audit_done then
+        N2N_Lifecycle.audit_done=true
+        if Check_Plugins_On_Startup() then modal_on=true end
     end
     local rv
     local rc
@@ -2105,13 +2188,6 @@ function IM_GUI_Loop()
 
     if visible then
     
-    -- Execute Delayed Audition Mute
-    if audition_mute_time and reaper.time_precise() > audition_mute_time then
-        if audition_track and reaper.ValidatePtr(audition_track, "MediaTrack*") then
-            reaper.SetMediaTrackInfo_Value(audition_track, "B_MUTE", 1)
-        end
-        audition_mute_time = nil
-    end
     
         -- Handle global Hotkeys
         local is_shift_down = reaper.ImGui_IsKeyDown(ctx, reaper.ImGui_Mod_Shift())
@@ -4168,6 +4244,9 @@ Form: I V C V C B C O]]
     reaper.ImGui_PopStyleColor(ctx, 23)
     r.ImGui_PopFont(ctx)
     if open then
+        r.defer(IM_GUI_Loop)
+    elseif N2N_Lifecycle.managed then
+        N2N_Lifecycle.hide_gui()
         r.defer(IM_GUI_Loop)
     else
         reaper.DeleteExtState("N2N_EDITOR_WINDOWS","numbers2notes:heartbeat",false)
@@ -9872,14 +9951,10 @@ reaper.atexit(function()
     config.SaveBuilderForProject()
     reaper.DeleteExtState("N2N_EDITOR_WINDOWS","numbers2notes:heartbeat",false)
     reaper.DeleteExtState("N2N_EDITOR_WINDOWS","numbers2notes:focus",false)
+    reaper.DeleteExtState(N2N_Lifecycle.section,"gui",false)
+    reaper.DeleteExtState(N2N_Lifecycle.section,"command",false)
 end)
 LoadLastNumbers2NotesChart()
 if gmem_export.StartDrumCatalog then gmem_export.StartDrumCatalog() end
-
--- RUN THE STARTUP AUDIT
-local errors_found = Check_Plugins_On_Startup()
-if errors_found then
-    modal_on = true -- Force the GUI to open the error popup immediately
-end
-
+-- Startup audit inserts a temporary track; run only when the GUI is requested.
 IM_GUI_Loop()
