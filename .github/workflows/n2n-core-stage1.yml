@@ -22,6 +22,7 @@ jobs:
       - run: |
           luac5.4 -p Scripts/Notes2Numbers/Numbers2Notes.lua
           luac5.4 -p Scripts/Notes2Numbers/numbers2notes_gmem.lua
+          luac5.4 -p Extensions/N2NCore/tests/N2N_Core_Smoke_Test.lua
   build:
     strategy:
       fail-fast: false
