@@ -4,6 +4,8 @@ on:
     branches: [n2n-core-stage1]
     paths:
       - 'Extensions/N2NCore/**'
+      - 'Effects/N2N Arp.jsfx'
+      - 'Effects/N2N Drum Arranger.jsfx'
       - 'Scripts/Notes2Numbers/Numbers2Notes.lua'
       - 'Scripts/Notes2Numbers/numbers2notes_gmem.lua'
       - '.github/workflows/n2n-core-stage1.yml'
@@ -23,6 +25,7 @@ jobs:
           luac5.4 -p Scripts/Notes2Numbers/Numbers2Notes.lua
           luac5.4 -p Scripts/Notes2Numbers/numbers2notes_gmem.lua
           luac5.4 -p Extensions/N2NCore/tests/N2N_Core_Smoke_Test.lua
+          lua5.4 Extensions/N2NCore/tests/N2N_Pattern_Set_Protocol_Test.lua
   build:
     strategy:
       fail-fast: false
