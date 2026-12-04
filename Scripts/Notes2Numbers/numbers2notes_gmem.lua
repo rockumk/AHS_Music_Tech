@@ -2195,6 +2195,13 @@ function export.ServiceDrumPatternSets()
     end
     r.gmem_write(AB.base+8,now)
     r.gmem_write(AB.base+15,2);r.gmem_write(DB.base+15,2)
+    -- Expire a request whose instance disappeared before the host could claim it.
+    for _,bank in ipairs({DB,AB}) do
+        local b=bank.base
+        if not bank.active and r.gmem_read(b+11)==1 and now-r.gmem_read(b+14)>5 then
+            reset_bulk_bank(bank)
+        end
+    end
     -- Serialize the two bulk transfers. Both heartbeats remain live.
     if AB.active then
         r.gmem_write(DB.base+8,r.time_precise())
