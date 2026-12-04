@@ -52,7 +52,7 @@
 
 namespace {
 namespace fs = std::filesystem;
-constexpr const char* kVersion = "0.1.0";
+constexpr const char* kVersion = "0.1.1";
 constexpr const char* kControl = "N2N_CORE_STAGE1";
 constexpr const char* kWindows = "N2N_EDITOR_WINDOWS";
 constexpr const char* kTopline = "N2N_TOPLINE_HUB";
@@ -68,6 +68,9 @@ bool launchingMain = false;
 bool restartPending = false;
 bool hooksRegistered = false;
 double bootAt = 0.0;
+double firstLaunchAt = 0.0, firstHeartbeatAt = 0.0, lastLaunchMs = 0.0;
+double registryTotalMs = 0.0, registryMaxMs = 0.0;
+unsigned registryScans = 0;
 double launchUntil = 0.0;
 double restartDeadline = 0.0;
 int mainScriptAction = 0;
@@ -105,7 +108,8 @@ bool compatibleMain(const fs::path& path) {
     std::array<char,16384> buffer{};
     input.read(buffer.data(),static_cast<std::streamsize>(buffer.size()));
     const std::string text(buffer.data(),static_cast<std::size_t>(input.gcount()));
-    return text.find("N2N_CORE_STAGE1")!=std::string::npos;
+    return text.find("N2N_CORE_STAGE1")!=std::string::npos &&
+        text.find("N2N_CORE_TRACKS_V1")!=std::string::npos;
 }
 
 // Prefer the standard ReaPack installation. Do not choose arbitrarily between
@@ -158,11 +162,11 @@ bool launchMain(const char* mode) {
                 mainScriptAction=AddRemoveReaScript(true,0,utf8.c_str(),true);
             }
         }
-        if(std::strcmp(mode,"open")==0) set(kControl,"command","open");
+        if(std::strcmp(mode,"start")!=0) set(kControl,"command",mode);
         return true;
     }
     if(time_precise()<launchUntil) {
-        if(std::strcmp(mode,"open")==0) set(kControl,"command","open");
+        if(std::strcmp(mode,"start")!=0) set(kControl,"command",mode);
         return true;
     }
     if(!getApi("ImGui_GetBuiltinPath") || !EnumProjects(-1,nullptr,0)) {
@@ -180,7 +184,10 @@ bool launchMain(const char* mode) {
     set(kControl,"command",mode);
     launchUntil=time_precise()+5.0;
     launchingMain=true;
+    const double launchAt=time_precise();
+    if(firstLaunchAt==0.0) firstLaunchAt=launchAt;
     Main_OnCommand(mainScriptAction,0);
+    lastLaunchMs=(time_precise()-launchAt)*1000.0;
     launchingMain=false;
     lastStatus="Start request sent";
     return true;
@@ -194,6 +201,11 @@ bool apiOpen() {
     bootAttempted=true;
     restartPending=false;
     return launchMain("open");
+}
+bool apiOpenTracks() {
+    bootAttempted=true;
+    restartPending=false;
+    return launchMain("tracks");
 }
 bool apiClose() {
     if(running() && !managedRunning()) return false;
@@ -221,6 +233,7 @@ struct ApiEntry {
 };
 const ApiEntry apis[]={
     {"N2N_OpenGUI",apiOpen,vararg0<apiOpen>,"bool\0\0\0Request Numbers2Notes GUI open/focus; start the hub if necessary. Returns request accepted."},
+    {"N2N_OpenTracks",apiOpenTracks,vararg0<apiOpenTracks>,"bool\0\0\0Open Numbers2Notes directly to the Tracks tab."},
     {"N2N_CloseGUI",apiClose,vararg0<apiClose>,"bool\0\0\0Request GUI close without stopping the hub."},
     {"N2N_Start",apiStart,vararg0<apiStart>,"bool\0\0\0Start Numbers2Notes without opening its GUI; no-op if running."},
     {"N2N_Quit",apiQuit,vararg0<apiQuit>,"bool\0\0\0Request complete Numbers2Notes shutdown; no automatic restart."},
@@ -299,6 +312,7 @@ void refreshRegistry(bool force=false) {
     const int change=GetProjectStateChangeCount(project);
     if(!force && project==registryProject && change==registryChange) return;
     registryProject=project; registryChange=change;
+    const double scanAt=time_precise();
     tracks.clear(); arrangerCounts.clear();
     for(int i=0;i<CountTracks(project);++i) {
         auto* tr=GetTrack(project,i);
@@ -350,6 +364,8 @@ void refreshRegistry(bool force=false) {
             for(auto& fx:entry.fx) fx.instrument=fx.index==knownIndex;
         tracks.push_back(std::move(entry));
     }
+    const double elapsed=(time_precise()-scanAt)*1000.0;
+    ++registryScans; registryTotalMs+=elapsed; registryMaxMs=std::max(registryMaxMs,elapsed);
 }
 MediaTrack* resolveTrack(ReaProject* project,const std::string& id) {
     if(!project || project!=EnumProjects(-1,nullptr,0) || id.empty()) return nullptr;
@@ -419,6 +435,11 @@ void diagnostics() {
                    running()?"running, unmanaged":"stopped")<<"\n";
     report<<"Lifecycle: "<<lastStatus<<"\n";
     report<<"Matched script: "<<(mainScriptPath.empty()?"not located":mainScriptPath.u8string())<<"\n";
+    report<<"Startup timing (relative to extension entry, not REAPER process start):\n";
+    if(firstLaunchAt>0.0) report<<"  First hub launch requested: "<<(firstLaunchAt-bootAt)<<" s\n";
+    if(firstHeartbeatAt>0.0) report<<"  First heartbeat observed: "<<(firstHeartbeatAt-bootAt)<<" s\n";
+    report<<"  Last script launch call: "<<lastLaunchMs<<" ms\n";
+    report<<"  Registry scans: "<<registryScans<<", total "<<registryTotalMs<<" ms, max "<<registryMaxMs<<" ms\n";
     report<<"Active project tracks: "<<tracks.size()<<"\n";
     report<<"Arp/drum instance IDs:\n";
     int duplicates=0;
@@ -436,7 +457,7 @@ void diagnostics() {
 }
 
 enum ActionIndex { Open, Mix, Topline, Close, Start, Quit, Restart, Status,
-                   BindOpen, BindMix, BindTopline, TrackAnchor, ActionCount };
+                   BindOpen, BindMix, BindTopline, OpenTracks, BindTracks, ActionCount };
 struct Action { const char* key; const char* description; gaccel_register_t accel{}; int id=0; bool registered=false; };
 Action actions[ActionCount]={
     {"N2NCOREOpenGUI","Numbers2Notes: Open Numbers2Notes"},
@@ -450,7 +471,8 @@ Action actions[ActionCount]={
     {"N2NCOREBindOpen","Numbers2Notes: Assign shortcut to Open Numbers2Notes"},
     {"N2NCOREBindMix","Numbers2Notes: Assign shortcut to Open N2N Mix"},
     {"N2NCOREBindTopline","Numbers2Notes: Assign shortcut to Open N2N Topline"},
-    {"N2NCORETrackList","Numbers2Notes: Show current track list"}
+    {"N2NCORETrackList","Numbers2Notes: Open N2N Tracks"},
+    {"N2NCOREBindTracks","Numbers2Notes: Assign shortcut to Open N2N Tracks"}
 };
 bool registerActions() {
     for(auto& action:actions) {
@@ -468,37 +490,6 @@ void unregisterActions() {
         reg("-gaccel",&action.accel);
         action.registered=false;
     }
-}
-struct DynamicTarget { ReaProject* project{}; std::string track,fx; bool topline=false; };
-std::vector<int> dynamicIds;
-std::map<int,DynamicTarget> targets;
-int dynamicCommand(const DynamicTarget& target) {
-    constexpr std::size_t limit=4096;
-    const std::size_t slot=targets.size();
-    if(slot>=limit) return 0;
-    if(slot==dynamicIds.size()) {
-        const std::string name="N2NCOREMenuItem"+std::to_string(slot);
-        const int id=reg("command_id",const_cast<char*>(name.c_str()));
-        if(id<=0 || id>65535) return 0;
-        dynamicIds.push_back(id);
-    }
-    const int id=dynamicIds[slot];
-    targets[id]=target;
-    return id;
-}
-void performTarget(const DynamicTarget& target) {
-    auto* track=resolveTrack(target.project,target.track);
-    if(!track) {
-        notifyFailure("The project or track changed. Reopen the Track List.");return;
-    }
-    if(target.topline) {
-        openToplineTrack(target.project,target.track);return;
-    }
-    const int fx=resolveFX(track,target.fx);
-    if(fx<0) {
-        notifyFailure("The effect changed. Reopen the Track List.");return;
-    }
-    TrackFX_Show(track,fx,3);
 }
 
 #ifdef _WIN32
@@ -547,47 +538,42 @@ HMENU appendSub(HMENU menu,const std::string& label) {
 void appendAction(HMENU menu,const char* label,ActionIndex which) {
     append(menu,label,actions[which].id);
 }
-void appendTarget(HMENU menu,const std::string& label,const Track& track,const Fx* fx) {
-    const int id=dynamicCommand({registryProject,track.id,fx?fx->id:"",fx==nullptr});
-    if(id>0) append(menu,label,id);
-}
-void fillTracks(HMENU menu) {
-    refreshRegistry(true);
-    targets.clear();
-    for(const auto& track:tracks) {
-        if(!track.visible || track.id.empty()) continue;
-        if(!track.topline && track.fx.empty()) {
-            // Keep tracks without an applicable editor out of this command menu.
-            continue;
-        }
-        auto sub=appendSub(menu,std::to_string(track.number)+". "+literalLabel(track.name));
-        if(track.topline) appendTarget(sub,"Open in Topline",track,nullptr);
-        for(const auto& fx:track.fx) {
-            if(fx.kind==Kind::Other) continue;
-            std::string label=fx.kind==Kind::Arp?"Open N2N Arp":"Open N2N Drum Arranger";
-            if(fx.arrangerID>0) label+=" (ID "+std::to_string(fx.arrangerID)+")";
-            appendTarget(sub,label,track,&fx);
-        }
-        for(const auto& fx:track.fx) if(fx.instrument) {
-            appendTarget(sub,"Open Instrument",track,&fx);break;
-        }
-        if(!track.fx.empty()) {
-            auto fxMenu=appendSub(sub,"FX");
-            for(const auto& fx:track.fx)
-                appendTarget(fxMenu,literalLabel(fx.name),track,&fx);
-        }
-        if(targets.size()>=4096) break;
+bool actionAvailable(int which) {
+    const bool busy=restartPending || (!running() && time_precise()<launchUntil);
+    const bool managed=managedRunning();
+    switch(which) {
+    case Close: return !busy && managed && guiOpen();
+    case Start: return !busy && !running();
+    case Quit: case Restart: return !busy && managed;
+    default: return true;
     }
-    if(targets.empty()) append(menu,"No applicable tracks");
 }
-HMENU findAnchor(HMENU menu,int depth=0) {
-    if(!menu || depth>12) return nullptr;
-    const int count=GetMenuItemCount(menu);
-    for(int i=0;i<count;++i) {
-        if(GetMenuItemID(menu,i)==actions[TrackAnchor].id) return menu;
-        if(auto found=findAnchor(GetSubMenu(menu,i),depth+1)) return found;
+void updateLifecycleMenu(HMENU menu,int depth=0) {
+    if(!menu || depth>12) return;
+    for(int i=0;i<GetMenuItemCount(menu);++i) {
+        const auto id=GetMenuItemID(menu,i);
+        for(int which:{Close,Start,Restart,Quit}) {
+            if(id!=actions[which].id) continue;
+            NativeMenuInfo info{};
+            info.cbSize=sizeof(info);
+            info.fMask=MIIM_STATE;
+#ifdef _WIN32
+            if(GetMenuItemInfoW(menu,i,TRUE,&info)) {
+#else
+            if(GetMenuItemInfo(menu,i,TRUE,&info)) {
+#endif
+                info.fState &= ~(MFS_DISABLED | MFS_GRAYED);
+                if(!actionAvailable(which)) info.fState |= MFS_DISABLED;
+#ifdef _WIN32
+                SetMenuItemInfoW(menu,i,TRUE,&info);
+#else
+                SetMenuItemInfo(menu,i,TRUE,&info);
+#endif
+            }
+            break;
+        }
+        if(auto sub=GetSubMenu(menu,i)) updateLifecycleMenu(sub,depth+1);
     }
-    return nullptr;
 }
 void menuHook(const char* name,HMENU menu,int flag) {
     if(!name || std::strcmp(name,kMenuName)!=0) return;
@@ -596,13 +582,13 @@ void menuHook(const char* name,HMENU menu,int flag) {
         appendAction(root,"Open Numbers2Notes",Open);
         appendAction(root,"Open N2N Mix",Mix);
         appendAction(root,"Open N2N Topline",Topline);
+        appendAction(root,"Open N2N Tracks",OpenTracks);
         append(root,"",0,nullptr,true);
-        auto list=appendSub(root,"Track List");
-        appendAction(list,"Show / Refresh Track List...",TrackAnchor);
         auto keys=appendSub(root,"Key Commands");
         appendAction(keys,"Open Numbers2Notes...",BindOpen);
         appendAction(keys,"Open N2N Mix...",BindMix);
         appendAction(keys,"Open N2N Topline...",BindTopline);
+        appendAction(keys,"Open N2N Tracks...",BindTracks);
         append(root,"",0,nullptr,true);
         appendAction(root,"System Status / Diagnostics",Status);
         appendAction(root,"Close Numbers2Notes GUI",Close);
@@ -610,40 +596,16 @@ void menuHook(const char* name,HMENU menu,int flag) {
         appendAction(root,"Restart Numbers2Notes",Restart);
         appendAction(root,"Shut Down Numbers2Notes",Quit);
     } else if(flag==1) {
-        // REAPER may reuse/customize the static menu. Locate our dynamic
-        // submenu by its registered anchor, not a stale menu handle.
-        if(auto list=findAnchor(menu)) {
-            for(int i=GetMenuItemCount(list)-1;i>=0;--i)
-                if(GetMenuItemID(list,i)!=actions[TrackAnchor].id) DeleteMenu(list,i,MF_BYPOSITION);
-            fillTracks(list);
-        }
+        updateLifecycleMenu(menu);
     }
-}
-void showTrackPopup() {
-    auto menu=CreatePopupMenu();
-    fillTracks(menu);
-    POINT pos{};
-    GetCursorPos(&pos);
-    const int id=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY,pos.x,pos.y,0,mainHwnd,nullptr);
-    // Copy before calling any action that might re-enter a menu hook.
-    const auto found=targets.find(id);
-    DynamicTarget target;
-    const bool valid=found!=targets.end();
-    if(valid) target=found->second;
-    DestroyMenu(menu);
-    if(valid) performTarget(target);
 }
 bool commandHook(int id,int) {
     if(mainScriptAction>0 && id==mainScriptAction && !launchingMain) {
         if(!apiOpen()) notifyFailure(lastStatus);
         return true;
     }
-    if(auto found=targets.find(id);found!=targets.end()) {
-        const auto target=found->second;
-        performTarget(target);
-        return true;
-    }
     for(int i=0;i<ActionCount;++i) if(actions[i].id==id) {
+        if(!actionAvailable(i)) return true;
         switch(i) {
         case Open: if(!apiOpen()) notifyFailure(lastStatus);break;
         case Mix: openMix();break;
@@ -658,13 +620,13 @@ bool commandHook(int id,int) {
             } else notifyFailure("Close the unmanaged Numbers2Notes script first.");
             break;
         case Status: diagnostics();break;
-        case BindOpen: case BindMix: case BindTopline: {
-            const auto which=i==BindOpen?Open:i==BindMix?Mix:Topline;
+        case BindOpen: case BindMix: case BindTopline: case BindTracks: {
+            const auto which=i==BindOpen?Open:i==BindMix?Mix:i==BindTopline?Topline:OpenTracks;
             if(auto* section=SectionFromUniqueID(0))
                 DoActionShortcutDialog(mainHwnd,section,actions[which].id,-1);
             break;
         }
-        case TrackAnchor: showTrackPopup();break;
+        case OpenTracks: if(!apiOpenTracks()) notifyFailure(lastStatus);break;
         default: break;
         }
         return true;
@@ -675,6 +637,7 @@ void timer() {
     refreshRegistry();
     const double now=time_precise();
     if(managedRunning()) {
+        if(firstHeartbeatAt==0.0) firstHeartbeatAt=now;
         launchUntil=0.0;
         lastStatus="Managed hub responding";
     }
@@ -711,7 +674,7 @@ void unload() {
     }
     registerApis(false);
     unregisterActions();
-    tracks.clear();targets.clear();
+    tracks.clear();
     reg=nullptr;getApi=nullptr;
 }
 } // namespace
