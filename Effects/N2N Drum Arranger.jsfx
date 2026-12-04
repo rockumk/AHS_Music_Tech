@@ -1,8 +1,8 @@
 desc: N2N Drum Arranger
-version: 7.8.1
+version: 7.8.3
 author: Rock Kennedy
 about:
-  # N2N Drum Arranger v7.8.1 -
+  # N2N Drum Arranger v7.8.3 -
   GMEM song-form following, independent power switch, and pattern library.
 provides:[data] ../Data/DrumArranger/Busk Stop - Default.txt > AHS_Music_Tech/DrumArranger/Busk Stop - Default.txt
 provides:[data] ../Data/DrumArranger/Captain's Kit - Default.txt > AHS_Music_Tech/DrumArranger/Captain's Kit - Default.txt
@@ -1549,11 +1549,25 @@ function factory_pattern(p,t) local(r,n,kick,snare,hat,i,step,sub,hit,v,ptr,name
 // The set mailbox has a per-instance command and one globally owned transfer.
 // Metadata record -1: globals, 10 row attributes, UTF-8 row names.
 // Section records 0..79: six raw overrides, count, sparse row/step tuples.
+// UI mailbox is independent of the existing record and commit protocol.
+function set_ui_busy(b) local(p) (
+    p=gmem[b+18];
+    gmem[b+22]==3 && p>=1 && p<=4;
+);
 function bank_request(cmd) local(addr,now) (
-    now=time_precise();addr=BANK_BASE+32+(my_slot-1)*4;
-    abs(now-gmem[BANK_BASE+8])<3 && my_slot>=1 && my_slot<=512 &&
-        gmem[reg_base+my_slot]==my_key ? (
-        gmem[addr]=my_key;gmem[addr+3]=now;gmem[addr+2]=cmd;
+    now=time_precise(); addr=BANK_BASE+32+(my_slot-1)*4;
+    my_slot>=1 && my_slot<=512 && gmem[reg_base+my_slot]==my_key &&
+    abs(now-gmem[BANK_BASE+8])<3 && gmem[BANK_BASE+22]==3 ? (
+        set_ui_busy(BANK_BASE) || set_ui_busy(6700000) || gmem[addr+2]!=0 ? (
+            gfx_showmenu("#A pattern set operation is already in progress");
+        ) : play_state!=0 ? (
+            gfx_showmenu("#Stop playback before saving or loading a pattern set");
+        ) : (
+            gmem[BANK_BASE+16]=my_slot;gmem[BANK_BASE+17]=my_key;
+            gmem[BANK_BASE+19]=0;gmem[BANK_BASE+20]=cmd;gmem[BANK_BASE+21]=now;
+            gmem[BANK_BASE+18]=1;
+            gmem[addr]=my_key;gmem[addr+3]=now;gmem[addr+2]=cmd;
+        );
     ) : gfx_showmenu("#Open updated Numbers2Notes first");
 );
 function bank_read_record(t) local(i,j,n,p,v,g,l,base) (
@@ -1623,12 +1637,14 @@ function bank_stage_record(t,n) local(i,j,p,base,cnt,ok,pos,l,idx) (
     ok ? mem[bank_seen+t+1]=1;
     ok;
 );
-function bank_apply_staged() local(i,j,l,pos,ok,kit_request,kit_handle) (
+function bank_apply_staged() local(i,j,l,pos,ok,kit_request,kit_handle,old_kit) (
     i=0;ok=1;loop(TOTAL_TABS+1,!mem[bank_seen+i] ? ok=0;i+=1;);
     kit_request=gmem[BANK_BASE+7];
     // The optional original-kit request uses a verified file index plus one.
     ok && kit_request>0 ? (
-        kit_handle=file_open(kit_request-1);
+        old_kit=slider10;slider10=kit_request-1;
+        kit_handle=file_open(slider10);
+        slider10=old_kit;
         kit_handle>0 ? file_close(kit_handle) : ok=0;
     );
     ok && play_state==0 && bank_stage_epoch==bank_epoch ? (
@@ -1718,6 +1734,10 @@ function library_request(op,t,entry,revision) (
 
 
 function show_pattern_library(t) local(base,rev,count,k,j,n,addr,builtins,first_file,sel,mode,p) (
+    // Prevent single-pattern or repeated bulk edits while a set is in flight.
+    set_ui_busy(BANK_BASE) || set_ui_busy(6700000) ? (
+        gfx_showmenu("#Pattern set operation in progress");
+    ) : (
     mode=0;
     strcpy(#lib_menu,"Save Pattern...|Load Pattern...||Save All Patterns...|Load All Patterns...||Export Pattern to Presets...|Browse Presets...||Force Silence|Inherit (clear pattern)||#PRESETS");
     strcat(#lib_menu,"|Backbeat|Four on the Floor|Half-Time|Double-Time|Shuffle|Basic Funk|Basic Hip-Hop|Count-In"); builtins=8;
@@ -1758,6 +1778,7 @@ function show_pattern_library(t) local(base,rev,count,k,j,n,addr,builtins,first_
     ) :
     sel>9+builtins && sel<=9+builtins+count ? (
         library_request(6,t,sel-9-builtins,rev);
+    );
     );
 );
 
@@ -4684,3 +4705,43 @@ help_active ? (
 
 // Draw the display-only hover popup last so it stays above the section grid.
 tip_draw();
+
+ // Stage 2B: read-only bulk transfer status. No serialized UI or pattern changes.
+ BANK_BASE_ui_phase=gmem[BANK_BASE+18];
+ BANK_BASE_ui_owner=gmem[BANK_BASE+16]==my_slot && gmem[BANK_BASE+17]==my_key && my_slot>=1 && my_slot<=512 && gmem[reg_base+my_slot]==my_key;
+ BANK_BASE_ui_owner && gmem[BANK_BASE+22]==3 && BANK_BASE_ui_phase>=1 && BANK_BASE_ui_phase<=7 &&
+ (BANK_BASE_ui_phase<=4 || time_precise()-gmem[BANK_BASE+21]<2) ? (
+    set_ui_p=BANK_BASE_ui_phase;
+    set_ui_f=max(0,min(1,gmem[BANK_BASE+19]));
+    set_ui_w=min(420,max(120,gfx_w-24));set_ui_h=92;
+    set_ui_x=max(0,(gfx_w-set_ui_w)/2);set_ui_y=max(0,(gfx_h-set_ui_h)/2);
+    rect(set_ui_x,set_ui_y,set_ui_w,set_ui_h,.07,.09,.12,1);
+    gfx_set(.28,.36,.46,1);gfx_rect(set_ui_x,set_ui_y,set_ui_w,set_ui_h,0);
+    gfx_setfont(1,os_font,max(12,min(18,fontsize+2)),'b');
+    gmem[BANK_BASE+20]==1 ? strcpy(#set_ui_title,"Saving all Drum patterns") : strcpy(#set_ui_title,"Loading all Drum patterns");
+    set_ui_p==5 ? (gmem[BANK_BASE+20]==1 ? strcpy(#set_ui_title,"Pattern set saved") : strcpy(#set_ui_title,"Pattern set loaded"););
+    set_ui_p==6 ? strcpy(#set_ui_title,"Pattern set cancelled");
+    set_ui_p==7 ? strcpy(#set_ui_title,"Pattern set failed - retry stopped");
+    gfx_measurestr(#set_ui_title,set_ui_tw,set_ui_th);
+    draw_text(set_ui_x+max(8,(set_ui_w-set_ui_tw)/2),set_ui_y+8,#set_ui_title,set_ui_p==7?1:.85,set_ui_p==5?1:.88,set_ui_p==5?.65:.95);
+    gfx_setfont(1,os_font,max(10,min(14,fontsize)));
+    set_ui_p==1 ? strcpy(#set_ui_sub,"Opening library / choosing file...") :
+    set_ui_p==2 ? strcpy(#set_ui_sub,"Capturing current patterns...") :
+    set_ui_p==3 ? strcpy(#set_ui_sub,"Preparing new patterns...") :
+    set_ui_p==4 ? strcpy(#set_ui_sub,"Finalizing - please wait...") :
+    set_ui_p==5 ? strcpy(#set_ui_sub,"Complete - playback is safe") :
+    set_ui_p==6 ? strcpy(#set_ui_sub,"No pattern set was loaded or saved") :
+    strcpy(#set_ui_sub,"Check Numbers2Notes and transport");
+    draw_text(set_ui_x+12,set_ui_y+33,#set_ui_sub,.83,.86,.9);
+    rect(set_ui_x+12,set_ui_y+54,set_ui_w-24,9,.22,.25,.3,1);
+    set_ui_p==1 ? (
+        set_ui_span=(set_ui_w-24)*.22;
+        rect(set_ui_x+12+((sin(time_precise()*5)+1)/2)*(set_ui_w-24-set_ui_span),set_ui_y+54,set_ui_span,9,.35,.64,.9,1);
+    ) : set_ui_p!=6 && set_ui_p!=7 ? (
+        rect(set_ui_x+12,set_ui_y+54,(set_ui_w-24)*set_ui_f,9,.35,set_ui_p==5?.8:.64,set_ui_p==5?.4:.9,1);
+    );
+    set_ui_p<=4 ? (
+        set_ui_p==1 ? strcpy(#set_ui_footer,"Keep playback stopped") : sprintf(#set_ui_footer,"%d%%  -  keep playback stopped",floor(set_ui_f*100));
+        draw_text(set_ui_x+12,set_ui_y+70,#set_ui_footer,.8,.8,.8);
+    );
+ );

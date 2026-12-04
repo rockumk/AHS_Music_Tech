@@ -1,5 +1,5 @@
 -- @description numbers2notes_gmem
--- @version 1.9.63
+-- @version 1.9.66
 -- @author Rock Kennedy
 -- @noindex
 -- @about
@@ -15,6 +15,8 @@
 
 
 local export = {}
+local scan -- shared active-project inventory, assigned below
+local transfer_busy -- assigned after the two bulk transfer services are defined
 
 local note_map = {
     ["C"]=0, ["C#"]=1, ["Db"]=1, ["D"]=2, ["D#"]=3, ["Eb"]=3,
@@ -245,7 +247,7 @@ export.SectionSlot = section_slot
 function export.PublishSongForm(stretched_index, force)
     local r = reaper
     local now = r.time_precise()
-    if not force and now-last_poll < 0.5 then return end
+    if not force and now-last_poll < 0.25 then return end
     last_poll = now
     r.gmem_attach("N2N_Ecosystem_RSKennedy")
     local project = r.EnumProjects(-1, "")
@@ -282,18 +284,12 @@ function export.PublishSongForm(stretched_index, force)
         end
         if #spans>FORM_MAX then return false,"Song form exceeds 4096 spans" end
     end
-    for i=0,r.CountTracks(project)-1 do
-        local tr=r.GetTrack(project,i)
-        for fx=0,r.TrackFX_GetCount(tr)-1 do
-            local _,name=r.TrackFX_GetFXName(tr,fx,"")
-            if name:lower():find("n2n drum arranger",1,true) or name:lower():find("n2n rhythm",1,true) or name:lower():find("n2n arp",1,true) then
-                local id=math.floor(r.TrackFX_GetParam(tr,fx,4)+0.5)
-                if id>=1 and id<=512 then
-                    local key=r.gmem_read(8000000+id)
-                    id_counts[id]=(id_counts[id] or 0)+1
-                    if key>0 then keys[id]=key end
-                end
-            end
+    local inventory,counts=scan(project,force)
+    for id,n in pairs(counts) do
+        if id>=1 and id<=512 then
+            id_counts[id]=n
+            local key=r.gmem_read(8000000+id)
+            if n==1 and key>0 then keys[id]=key end
         end
     end
     for id,n in pairs(id_counts) do if n>1 then keys[id]=nil end end
@@ -327,6 +323,7 @@ local ARP_MODES = {[0]="Chords", [1]="Split", [2]="Bass"}
 -- Each mode: revision, count, then up to 100 records of 100 bytes (length + text).
 local CATALOG_OFFSET, CATALOG_STRIDE, CATALOG_MAX, RECORD_SIZE = 100000, 16384, 100, 100
 local catalogues, catalog_poll = {}, -math.huge
+local library_poll = -math.huge
 local function pattern_path(is_arp, mode, factory)
     local p=reaper.GetResourcePath().."/Data/AHS_Music_Tech/"..(is_arp and "Arp" or "DrumArranger").."/Patterns"
     if factory then p=p.."/Factory" end
@@ -503,9 +500,12 @@ end
 
 function export.ServicePatternLibrary()
     local r=reaper
+    local now=r.time_precise()
+    if now-library_poll<.1 then return end
+    library_poll=now
     r.gmem_attach("N2N_Ecosystem_RSKennedy")
-    if r.time_precise()-catalog_poll>=2 then
-        catalog_poll=r.time_precise()
+    if now-catalog_poll>=2 and (r.GetPlayState()&5)==0 then
+        catalog_poll=now
         -- Directory access failures must not interfere with song-form publishing.
         pcall(update_catalogue,DRUM_LIB,false,0)
         for mode=0,2 do pcall(update_catalogue,ARP_LIB,true,mode) end
@@ -519,6 +519,7 @@ local INFO_BASE, REG_BASE, INV_BASE, EDIT_BASE = 8200000, 8000000, 7500000, 8300
 local tracks, duplicate, last_project_tracks = {}, {}, nil
 local show_other_mixer_tracks = reaper.GetExtState("Numbers2Notes","TracksShowOtherMixerTracks") ~= "0"
 local identity_last_poll = -math.huge
+local identity_generation=nil
 local fx_hover, hover_until, hover_pos, id_popup, id_popup_open, id_suggestion
 local function kind_of(track,fx)
     local ok, name = reaper.TrackFX_GetFXName(track,fx,"")
@@ -544,7 +545,7 @@ local function is_sustained(tr,name)
     local lower=(name or ""):lower()
     return lower:find("^n2n%s+sust%.?%s+chord")~=nil or lower:find("^n2n%s+sust%.?%s+bass")~=nil
 end
-local function scan(project)
+local function scan_lua(project)
     local result, counts={},{}
     for i=0,reaper.CountTracks(project)-1 do
         local tr=reaper.GetTrack(project,i)
@@ -564,7 +565,8 @@ local function scan(project)
         for fx=0,reaper.TrackFX_GetCount(tr)-1 do
             local kind=kind_of(tr,fx)
             if kind then
-                local id=math.floor(reaper.TrackFX_GetParam(tr,fx,4)+.5)
+                local raw=reaper.TrackFX_GetNumParams(tr,fx)>4 and reaper.TrackFX_GetParam(tr,fx,4) or -1
+                local id=type(raw)=="number" and raw==raw and math.abs(raw)<=1000000 and math.floor(raw+.5) or -1
                 local guid=reaper.TrackFX_GetFXGUID(tr,fx)
                 result[#result+1]={track=tr,fx=fx,guid=guid,name=name,number=i+1,kind=kind,id=id,r=red,g=green,b=blue}
                 counts[id]=(counts[id] or 0)+1
@@ -575,6 +577,78 @@ local function scan(project)
         end
     end
     return result,counts
+end
+
+-- The extension owns one read-only native inventory of the active project.
+-- Lua still owns gmem and all musical data. Parse a snapshot only on a new
+-- generation; never retain pointers across projects without validation.
+local native_cache={project=nil,generation=nil,tracks=nil,counts=nil}
+local registry_section="N2N_CORE_REGISTRY_V1"
+local function native_inventory(project,force)
+    local r=reaper
+    if project~=r.EnumProjects(-1,"") or not r.APIExists("N2N_RefreshRegistry") then return end
+    local refresh=force and r.N2N_RefreshRegistryNow or r.N2N_RefreshRegistry
+    if not refresh or not refresh() then return end
+    local generation=r.GetExtState(registry_section,"generation")
+    if generation=="" then return end
+    if native_cache.project==project and native_cache.generation==generation then
+        return native_cache.tracks,native_cache.counts,generation
+    end
+    local snapshot=r.GetExtState(registry_section,"snapshot")
+    if snapshot:sub(1,3)~="V1\n" or snapshot:sub(-4)~="END\n" then return end
+    local result,counts,by_number={}, {}, {}
+    local function finish_track(t)
+        if t and #result==t.before and t.visible then
+            result[#result+1]={track=t.track,guid=t.guid,name=t.name,number=t.number,kind="Other",r=t.r,g=t.g,b=t.b}
+        end
+    end
+    local current,track_count=nil,0
+    for line in snapshot:gmatch("[^\n]+") do
+        if line:sub(1,2)=="T\t" then
+            finish_track(current)
+            local n,guid=line:match("^T\t(%d+)\t([^\t]+)$")
+            n=tonumber(n)
+            if not n or n~=track_count+1 then return end
+            local tr=r.GetTrack(project,n-1)
+            if not tr or r.GetTrackGUID(tr):upper()~=guid:upper() then return end
+            local _,name=r.GetTrackName(tr)
+            local native=r.GetTrackColor(tr)
+            local red,green,blue=.5,.5,.5
+            if native and native~=0 then
+                local rr,gg,bb=r.ColorFromNative(native)
+                red,green,blue=rr/255,gg/255,bb/255
+            end
+            current={track=tr,guid=r.GetTrackGUID(tr),name=name,number=n,r=red,g=green,b=blue,
+                before=#result,visible=r.GetMediaTrackInfo_Value(tr,"B_SHOWINMIXER")>0}
+            by_number[n]=current
+            track_count=track_count+1
+            local kind=is_topline(tr,name) and "Topline" or is_sustained(tr,name) and "Sustained" or nil
+            if kind then
+                result[#result+1]={track=tr,guid=current.guid,name=name,number=n,kind=kind,r=red,g=green,b=blue}
+            end
+        elseif line:sub(1,2)=="F\t" then
+            local n,fx,guid,kind,id=line:match("^F\t(%d+)\t(%d+)\t([^\t]+)\t([^\t]+)\t(-?%d+)$")
+            n,fx,id=tonumber(n),tonumber(fx),tonumber(id)
+            local t=n and by_number[n]
+            if not t or t~=current or not fx or not id or (kind~="ARP" and kind~="DRUM") then return end
+            local live_guid=r.TrackFX_GetFXGUID(t.track,fx)
+            if not live_guid or live_guid:upper()~=guid:upper() then return end
+            result[#result+1]={track=t.track,fx=fx,guid=live_guid,name=t.name,number=n,kind=kind,id=id,r=t.r,g=t.g,b=t.b}
+            counts[id]=(counts[id] or 0)+1
+        elseif line~="V1" and line~="END" then return end
+    end
+    finish_track(current)
+    if track_count~=r.CountTracks(project) then return end
+    native_cache={project=project,generation=generation,tracks=result,counts=counts}
+    return result,counts,generation
+end
+local function invalidate_inventory()
+    native_cache={project=nil,generation=nil,tracks=nil,counts=nil}
+end
+scan=function(project,force)
+    local a,b,g=native_inventory(project,force)
+    if a then return a,b,g end
+    return scan_lua(project)
 end
 local function locate(t)
     local project=reaper.EnumProjects(-1,"")
@@ -587,6 +661,7 @@ end
 -- 1 instrument, 2 hub, 3 mixer, 4 section playback (tab*3 + pre-roll bars), 5 stop, 6 pause.
 local HUB_UI_BASE=8320000
 local pending_arranger_play
+local arranger_ui_poll=-math.huge
 -- Negative payload is a failure acknowledgement, consumed by the requesting FX.
 local function arranger_play_failed(id,key,stamp,payload)
     local r=reaper
@@ -664,6 +739,8 @@ function export.ServiceArrangerUIRequests(stretched_index,panic)
     local r=reaper
     local project=r.EnumProjects(-1,"")
     local now=r.time_precise()
+    if now-arranger_ui_poll<.03 then return false,false end
+    arranger_ui_poll=now
     r.gmem_attach("N2N_Ecosystem_RSKennedy")
     r.gmem_write(HUB_UI_BASE,now)
     local raise,mix=false,false
@@ -674,7 +751,7 @@ function export.ServiceArrangerUIRequests(stretched_index,panic)
             local key,stamp,payload=r.gmem_read(base),r.gmem_read(base+2),r.gmem_read(base+3)
             r.gmem_write(base+1,0)
             if (cmd==1 or cmd==2 or cmd==3 or cmd==4 or cmd==5 or cmd==6 or cmd==7) and key>0 and key==r.gmem_read(REG_BASE+id) and math.abs(now-stamp)<2 then
-                local inventory,counts=scan(project)
+                local inventory,counts=scan(project,true)
                 if counts[id]==1 then
                     for _,t in ipairs(inventory) do
                         if t.id==id and locate(t) then
@@ -734,10 +811,15 @@ function export.PublishTrackIdentity(force)
     local r=reaper
     local now=r.time_precise()
     local project=r.EnumProjects(-1,"")
-    if not force and project==last_project_tracks and now-identity_last_poll<.5 then return end
+    if not force and project==last_project_tracks then
+        if (r.GetPlayStateEx(project)&5)~=0 or now-identity_last_poll<1 then return end
+    end
+    local project_changed=project~=last_project_tracks
     identity_last_poll,last_project_tracks=now,project
     r.gmem_attach("N2N_Ecosystem_RSKennedy")
-    tracks,duplicate=scan(project)
+    local inventory,counts,generation=scan(project,force)
+    if not force and not project_changed and generation and generation==identity_generation then return end
+    tracks,duplicate,identity_generation=inventory,counts,generation
     local slots={}
     for _,t in ipairs(tracks) do
         if t.id and t.id>=1 and t.id<=512 and duplicate[t.id]==1 then slots[t.id]=t end
@@ -770,10 +852,11 @@ local function find_free_id()
     while true do
         local proj=reaper.EnumProjects(i,"")
         if not proj then break end
-        local _,counts=scan(proj)
+        local _,counts=scan_lua(proj)
         for id in pairs(counts) do used[id]=true end
         i=i+1
     end
+    reaper.gmem_attach("N2N_Ecosystem_RSKennedy")
     for id=1,512 do
         if not used[id] and reaper.gmem_read(REG_BASE+id)==0 then return id end
     end
@@ -907,6 +990,19 @@ local function launch_topline(t,region)
         else r.DeleteExtState(sec,"request",false); r.MB("Could not launch N2N Topline.","N2N Tracks",0) end
     end
 end
+-- Stage 1 extension reuses the existing safe Topline request protocol.
+function export.OpenToplineTrackByGUID(guid)
+    local project=reaper.EnumProjects(-1,"")
+    for i=0,reaper.CountTracks(project)-1 do
+        local track=reaper.GetTrack(project,i)
+        local _,name=reaper.GetTrackName(track)
+        if reaper.GetTrackGUID(track)==guid and is_topline(track,name) then
+            launch_topline({track=track,guid=guid},-1)
+            return true
+        end
+    end
+    return false
+end
 local function topline_regions()
     local r=reaper
     local list,i={},0
@@ -983,6 +1079,7 @@ for i,default in ipairs(header_defaults) do
     header_widths[i]=math.max(10,math.min(500,tonumber(reaper.GetExtState("Numbers2Notes",HEADER_WIDTH_KEY..i)) or default))
 end
 function export.InitTrackFonts(ctx, family, normal_size, small_size)
+    track_fonts, track_small_fonts = {}, {}
     local cache = {}
     local function font_at(size)
         size=math.max(7,math.floor(size+.5))
@@ -1378,17 +1475,29 @@ function export.DrawTracks(ctx,font,open_topline)
             end
             r.ImGui_TextWrapped(ctx,"Assign a free ID while transport is stopped. Existing patterns are preserved.")
             local free=id_suggestion
-            local disabled=not fx or not free or r.GetPlayState()~=0
+            local busy=transfer_busy and transfer_busy()
+            if busy then r.ImGui_TextWrapped(ctx,"Finish the current pattern transfer before changing IDs.") end
+            local disabled=not fx or not free or r.GetPlayState()~=0 or busy
             if disabled then r.ImGui_BeginDisabled(ctx) end
             if r.ImGui_Button(ctx,free and ("Assign ID "..free) or "No free registered ID") then
                 local now_free=find_free_id()
-                if now_free==free then
-                    r.Undo_BeginBlock()
-                    local ok=r.TrackFX_SetParam(t.track,fx,4,free)
-                    r.Undo_EndBlock("N2N: Reassign arranger instance ID",-1)
-                    export.PublishTrackIdentity(true)
-                    if ok then id_popup=nil; r.ImGui_CloseCurrentPopup(ctx)
-                    else r.MB("The instance rejected the ID change.","N2N Tracks",0) end
+                local project=r.EnumProjects(-1,"")
+                fx=locate(t)
+                if now_free==free and fx~=nil and r.GetPlayStateEx(project)==0 and not (transfer_busy and transfer_busy()) then
+                    -- Validate the exact GUID and original ID immediately before writing.
+                    local live_id=math.floor(r.TrackFX_GetParam(t.track,fx,4)+.5)
+                    if live_id~=t.id or kind_of(t.track,fx)~=t.kind then
+                        r.MB("The arranger identity changed. Reopen the ID dialog.","N2N Tracks",0)
+                    else
+                        r.Undo_BeginBlock2(project)
+                        local ok=r.TrackFX_SetParam(t.track,fx,4,free)
+                        local verified=ok and math.floor(r.TrackFX_GetParam(t.track,fx,4)+.5)==free
+                        r.Undo_EndBlock2(project,"N2N: Reassign arranger instance ID",-1)
+                        invalidate_inventory()
+                        export.PublishTrackIdentity(true)
+                        if verified then id_popup=nil; r.ImGui_CloseCurrentPopup(ctx)
+                        else r.MB("The new ID could not be verified. Check the arranger before continuing.","N2N Tracks",0) end
+                    end
                 else id_suggestion=now_free end
             end
             if disabled then r.ImGui_EndDisabled(ctx) end
@@ -1467,6 +1576,113 @@ end
 local drum_bank={base=6600000,data=6604096,maxvalues=65544,poll=0,serial=0}
 local DB=drum_bank
 DB.setsig="N2N_DRUM_SET 1\n"
+-- Stage 2B UI mailbox (bank +16..+22, outside request slots and payload).
+-- id, instance key, phase, fraction, operation, timestamp, protocol.
+-- phases: 1 opening, 2 capturing, 3 staging, 4 finalizing, 5 success,
+-- 6 cancelled, 7 failed. Terminal states do not hold the library lock.
+local function bank_ui(bank,id,key,phase,fraction,cmd)
+    local r=reaper
+    local b=bank.base
+    r.gmem_write(b+16,id);r.gmem_write(b+17,key)
+    r.gmem_write(b+19,phase>=1 and phase<=4 and math.min(fraction or 0,.99) or fraction or 0);r.gmem_write(b+20,cmd or 0)
+    r.gmem_write(b+21,r.time_precise());r.gmem_write(b+18,phase)
+end
+local function bank_session_ui(bank,s,phase,fraction)
+    bank_ui(bank,s.id,s.key,phase,fraction,s.cmd)
+end
+local function bank_end(bank,s,phase)
+    local r=reaper
+    local a=bank.slot(s.id)
+    -- Discard repeat clicks made during this same operation, not other owners.
+    if r.gmem_read(a)==s.key then r.gmem_write(a+2,0) end
+    bank_session_ui(bank,s,phase,phase==5 and 1 or 0)
+    bank.active=nil
+end
+-- Shared, nonblocking arranger-local dialogs. A separate ReaImGui context
+-- works even with the main Numbers2Notes window hidden.
+local bulk_dialog={}
+function bulk_dialog.ask(s,title,message,choices,default)
+    local r=reaper
+    if not r.ImGui_CreateContext or not r.ImGui_Begin then
+        if default~=nil then return r.GetUserInputs(title,1,"Set name:",default) end
+        if #choices==3 then message=message.."\n\nYES: Switch kit. NO: Keep current kit. CANCEL: Cancel." end
+        return r.MB(message,title,#choices==3 and 3 or 4)
+    end
+    local q={session=s,title=title,message=message,choices=choices,value=default}
+    if default~=nil then q.input=true end
+    return coroutine.yield(q)
+end
+function bulk_dialog.draw(q)
+    local r=reaper
+    if not bulk_dialog.ctx or (r.ImGui_ValidatePtr and not r.ImGui_ValidatePtr(bulk_dialog.ctx,"ImGui_Context*")) then bulk_dialog.ctx=r.ImGui_CreateContext("N2N Pattern Set Dialog") end
+    local c=bulk_dialog.ctx
+    if not q.positioned then
+        q.positioned=true
+        local fx=locate(q.session.t)
+        local hwnd=fx~=nil and r.TrackFX_GetFloatingWindow(q.session.t.track,fx)
+        if not hwnd and r.GetMainHwnd then hwnd=r.GetMainHwnd() end
+        if hwnd and r.JS_Window_GetRect then
+            local ok,l,t,rr,b=r.JS_Window_GetRect(hwnd)
+            if ok and rr>l and math.abs(b-t)>0 then
+                q.cx,q.cy=(l+rr)/2,(t+b)/2
+                if r.ImGui_PointConvertNative then q.cx,q.cy=r.ImGui_PointConvertNative(c,q.cx,q.cy,false) end
+            end
+        end
+        r.ImGui_SetNextWindowFocus(c)
+    end
+    if q.cx then r.ImGui_SetNextWindowPos(c,q.cx,q.cy,r.ImGui_Cond_Always(),.5,.5) end
+    local flags=r.ImGui_WindowFlags_AlwaysAutoResize()|r.ImGui_WindowFlags_NoSavedSettings()
+    if r.ImGui_WindowFlags_TopMost then flags=flags|r.ImGui_WindowFlags_TopMost() end
+    local shown,open=r.ImGui_Begin(c,q.title.."##N2NBulkDialog",true,flags)
+    local result,name
+    if shown then
+        r.ImGui_PushTextWrapPos(c,r.ImGui_GetCursorPosX(c)+420)
+        if q.message and q.message~="" then r.ImGui_TextWrapped(c,q.message) end
+        r.ImGui_PopTextWrapPos(c)
+        if q.input then
+            r.ImGui_SetNextItemWidth(c,420)
+            if not q.focused then r.ImGui_SetKeyboardFocusHere(c);q.focused=true end
+            local entered
+            entered,q.value=r.ImGui_InputText(c,"##setname",q.value,r.ImGui_InputTextFlags_EnterReturnsTrue())
+            if entered or r.ImGui_Button(c,"Save",110,0) then result=true;name=q.value end
+            r.ImGui_SameLine(c)
+            if r.ImGui_Button(c,"Cancel",110,0) then result=false end
+        else
+            for _,choice in ipairs(q.choices) do
+                if r.ImGui_Button(c,choice[1],420,0) then result=choice[2] end
+            end
+        end
+        if r.ImGui_IsKeyPressed(c,r.ImGui_Key_Escape()) then result=q.input and false or 2;if q.input then result=false end end
+        r.ImGui_End(c)
+    end
+    if not open then if q.input then result=false else result=2 end end
+    if result~=nil then return true,result,name end
+    return false
+end
+function bulk_dialog.resume(bank,...)
+    local ok,q=coroutine.resume(bank.dialog_co,...)
+    if not ok then bank.dialog_co=nil;bank.dialog=nil;error(q,0) end
+    if coroutine.status(bank.dialog_co)=="dead" then bank.dialog_co=nil;bank.dialog=nil
+    else bank.dialog=q end
+end
+function bulk_dialog.start(bank,fn,...)
+    bank.dialog_co=coroutine.create(fn)
+    bulk_dialog.resume(bank,...)
+end
+function bulk_dialog.tick(bank)
+    if not bank.dialog_co then return false end
+    local q=bank.dialog
+    local s=bank.active
+    if not s or reaper.EnumProjects(-1,"")~=s.project or locate(s.t)==nil then
+        bank.dialog_co=nil;bank.dialog=nil;error("Project or arranger changed; operation cancelled.",0)
+    end
+    if reaper.GetPlayStateEx(s.project)~=0 then
+        bank.dialog_co=nil;bank.dialog=nil;error("Transport started; operation cancelled.",0)
+    end
+    local done,a,b=bulk_dialog.draw(q)
+    if done then bulk_dialog.resume(bank,a,b) end
+    return true
+end
 function DB.slot(id) return DB.base+32+(id-1)*4 end
 function DB.status(id,value) reaper.gmem_write(DB.base+2080+id,value) end
 function DB.safe_id(value)
@@ -1698,33 +1914,34 @@ function DB.abort(message)
     if not s then return end
     if r.gmem_read(DB.base+6)==s.token then r.gmem_write(DB.base,0) end
     DB.status(s.id,0)
-    DB.active=nil
+    DB.dialog_co=nil;DB.dialog=nil
+    bank_end(DB,s,7)
     r.MB(tostring(message),"Drum Pattern Set",0)
 end
 function DB.finish(session)
     DB.status(session.id,0)
-    DB.active=nil
+    bank_end(DB,session,5)
 end
 function DB.manual_choice(session,cmd)
     local r=reaper
     local dir=r.GetResourcePath().."/Data/AHS_Music_Tech/DrumArranger/Pattern Sets"
     r.RecursiveCreateDirectory(dir,0)
     if cmd==1 then
-        local accepted,name=r.GetUserInputs("Save Drum Pattern Set",1,"Set name:","My Arrangement")
+        local accepted,name=bulk_dialog.ask(session,"Save All Drum Patterns","Pattern set name",nil,"My Arrangement")
         if not accepted then return false end
         name=name:match("^%s*(.-)%s*$")
         if name=="" or name=="." or name==".." or name:find("[/\\:*?\"<>|%c]") then error("Invalid pattern set name",0) end
         if name:sub(-10):lower()~=".n2drumset" then name=name..".n2drumset" end
         session.savepath=dir.."/"..name
         local f=io.open(session.savepath,"rb")
-        if f then f:close();if r.MB("Replace the existing pattern set?","Save Pattern Set",4)~=6 then return false end end
+        if f then f:close();if bulk_dialog.ask(session,"Replace Drum Pattern Set","Replace the existing pattern set?",{{"Replace",6},{"Cancel",7}})~=6 then return false end end
     else
         if r.GetPlayStateEx(session.project)~=0 then error("Stop playback before loading or restoring a drum pattern set.",0) end
             local accepted,path=browse_pattern_file(dir,"Load Drum Pattern Set",".n2drumset")
             if not accepted then return false end
             session.target=DB.unpack_set(DB.read(path,45000000))
         if session.target.kit~=session.kit then
-            local answer=r.MB("Saved kit: "..session.target.kit.."\nCurrent kit: "..session.kit.."\n\nYES: Switch to the saved kit and load all patterns.\nNO: Keep the current kit and load all patterns.\nCANCEL: Do not load.\n\nSave your project first if you want to keep the current arrangement.","Different Drum Kit",3)
+            local answer=bulk_dialog.ask(session,"Different Drum Kit","Saved kit: "..session.target.kit.."\nCurrent kit: "..session.kit.."\n\nSave your project first if you want to keep the current arrangement.",{{"Switch Kit & Load",6},{"Keep Current Kit & Load",7},{"Cancel",2}})
             if answer==2 then return false end
             if answer==6 then
                 local supported=r.gmem_read(DB.base+3120+session.id)==session.key
@@ -1732,10 +1949,10 @@ function DB.manual_choice(session,cmd)
                 if index~=nil then session.switch_kit=index
                 else
                     local why=supported and "The saved kit could not be uniquely located on this system." or "Update Drum Arranger to enable automatic kit switching."
-                    if r.MB(why.."\n\nLoad with the current kit instead?\nChoose No to cancel and select the saved kit manually.","Saved Kit Unavailable",4)~=6 then return false end
+                    if bulk_dialog.ask(session,"Saved Kit Unavailable",why.."\n\nLoad with the current kit instead?",{{"Keep Current Kit & Load",6},{"Cancel",7}})~=6 then return false end
                 end
             elseif answer~=7 then return false end
-        elseif r.MB("Replace all section patterns and row settings? Save your project first if you want to keep the current arrangement.","Load Drum Pattern Set",4)~=6 then return false end
+        elseif bulk_dialog.ask(session,"Load All Drum Patterns","Replace all section patterns and row settings? Save your project first if you want to keep the current arrangement.",{{"Load",6},{"Cancel",7}})~=6 then return false end
     end
     return true
 end
@@ -1745,11 +1962,17 @@ function DB.begin(project,t,cmd,key)
     local token=math.floor(r.time_precise()*1000)%1000000000+DB.serial
     local session={project=project,t=t,id=t.id,key=key,token=token,manual=cmd>0,
         duekey=tostring(project)..":"..t.guid,phase="capture",record=-1,records={}}
-    DB.active=session
+    DB.active=session;session.cmd=cmd
+    bank_session_ui(DB,session,1,0)
+    if r.GetPlayStateEx(project)~=0 then error("Stop playback before saving or loading an entire drum pattern set.",0) end
     session.kit=DB.kit(t)
-    if not DB.manual_choice(session,cmd) then DB.active=nil;return end
+    if not DB.manual_choice(session,cmd) then bank_end(DB,session,6);return end
+    if r.EnumProjects(-1,"")~=project or locate(t)==nil then error("Project or Drum Arranger changed before transfer.",0) end
+    if r.GetPlayStateEx(project)~=0 then error("Transport started before drum transfer.",0) end
+    bank_session_ui(DB,session,2,0)
     session.prior_status=r.gmem_read(DB.base+2080+t.id)
     DB.status(t.id,2)
+    r.gmem_write(DB.base+8,r.time_precise())
     DB.send(session,1,-1)
 end
 function DB.advance(session)
@@ -1763,6 +1986,7 @@ function DB.advance(session)
         if r.time_precise()>session.deadline then error("Drum-set transfer timed out. Enable FX processing while stopped and retry.",0) end
         return
     end
+    if session.pending~=6 and r.GetPlayStateEx(session.project)~=0 then error("Transport started during drum transfer; operation cancelled.",0) end
     if session.phase=="capture" then
         local n=r.gmem_read(DB.base+4)
         local epoch=r.gmem_read(DB.base+5)
@@ -1774,13 +1998,14 @@ function DB.advance(session)
         local blob=table.concat(parts)
         DB.values(blob,session.record)
         session.records[session.record+2]=blob
+        bank_session_ui(DB,session,2,(session.record+2)/(session.target and 162 or 81))
         r.gmem_write(DB.base,0)
         if session.record<79 then
             session.record=session.record+1;DB.send(session,1,session.record);return
         end
         if DB.kit(session.t)~=session.kit then error("Drum map changed during transfer; retry manually.",0) end
         -- A manual Save All is independent of automatic recovery storage.
-        if session.savepath then DB.write_manual(session.savepath,DB.pack_set(session)) end
+        if session.savepath then bank_session_ui(DB,session,4,1);DB.write_manual(session.savepath,DB.pack_set(session)) end
         if not session.target then DB.finish(session);return end
         if session.target.kit~=session.kit and session.switch_kit==nil then
             session.target=DB.remap_set(session.target,session)
@@ -1788,10 +2013,13 @@ function DB.advance(session)
         -- Begin staged load after validated capture for kit remapping.
         if r.GetPlayStateEx(session.project)~=0 then error("Transport started; pattern set was not loaded.",0) end
         session.phase="stage";session.record=-1
+        bank_session_ui(DB,session,3,.5)
         DB.send(session,3,-1);return
     end
     r.gmem_write(DB.base,0)
     if session.pending==6 then
+        if session.switch_kit~=nil and DB.find_kit(session.t,session.target.kit)~=session.switch_kit then error("Saved drum map disappeared during commit.",0) end
+        if session.switch_kit~=nil and math.floor(r.TrackFX_GetParam(session.t.track,locate(session.t),9)+.5)~=session.switch_kit then error("Patterns committed, but the drum map selection was not confirmed.",0) end
         r.MarkProjectDirty(session.project)
         DB.finish(session);return
     end
@@ -1800,11 +2028,13 @@ function DB.advance(session)
         session.record=-1
     else session.record=session.record+1 end
     if r.GetPlayStateEx(session.project)~=0 or DB.kit(session.t)~=session.kit then error("Transport or kit changed during load; no staged load was committed.",0) end
+    bank_session_ui(DB,session,3,(81+session.record+1)/162)
     if session.record<=79 then DB.send(session,4,session.record,session.target.records[session.record+2])
     else
         if session.switch_kit~=nil and DB.find_kit(session.t,session.target.kit)~=session.switch_kit then
             error("The saved kit is no longer available. No staged load was committed.",0)
         end
+        bank_session_ui(DB,session,4,1)
         DB.send(session,6,-1)
     end
 end
@@ -1818,21 +2048,28 @@ function DB.tick()
         if DB.active then DB.abort("Project changed; transfer cancelled.") end
         DB.project=project;DB.poll=0;r.gmem_write(DB.base,0)
     end
-    if DB.active then DB.advance(DB.active);return end
+    if DB.active then if not bulk_dialog.tick(DB) then DB.advance(DB.active) end;return end
     if now<DB.poll then return end
-    DB.poll=now+.25
-    local inventory,counts=scan(project)
-    for _,t in ipairs(inventory) do
-        if t.kind=="DRUM" and t.id>=1 and t.id<=512 and counts[t.id]==1 then
-            local addr=DB.slot(t.id)
-            local key=r.gmem_read(REG_BASE+t.id)
-            if key>0 and key==r.gmem_read(addr) and math.abs(now-r.gmem_read(addr+1))<3 then
-                local cmd=r.gmem_read(addr+2)
-                if cmd>=1 and cmd<=2 then
-                    r.gmem_write(addr+2,0)
-                    if math.abs(now-r.gmem_read(addr+3))<30 then DB.begin(project,t,cmd,key);return end
+    DB.poll=now+.1
+    -- No inventory scan on the idle path. Validate the exact target only
+    -- once a real request arrives.
+    for id=1,512 do
+        local addr=DB.slot(id)
+        local cmd=r.gmem_read(addr+2)
+        if (cmd==1 or cmd==2) and now-r.gmem_read(addr+3)>=.12 then
+            local key=r.gmem_read(REG_BASE+id)
+            r.gmem_write(addr+2,0)
+            if key>0 and key==r.gmem_read(addr) and key==r.gmem_read(REG_BASE+id)
+                and math.abs(now-r.gmem_read(addr+1))<3
+                and math.abs(now-r.gmem_read(addr+3))<5 then
+                local inventory,counts=scan(project,true)
+                if counts[id]==1 then
+                    for _,t in ipairs(inventory) do
+                        if t.kind=="DRUM" and t.id==id and locate(t)~=nil then bulk_dialog.start(DB,DB.begin,project,t,cmd,key);return end
+                    end
                 end
             end
+            bank_ui(DB,id,r.gmem_read(addr),7,0,cmd)
         end
     end
 end
@@ -1900,40 +2137,46 @@ function AB.abort(message)
     local r=reaper
     local s=AB.active
     if s and r.gmem_read(AB.base+6)==s.token then r.gmem_write(AB.base,0) end
-    AB.active=nil
+    AB.dialog_co=nil;AB.dialog=nil
+    if s then bank_end(AB,s,7) end
     if s then r.MB(tostring(message),"Arp Pattern Set",0) end
 end
 function AB.begin(project,t,key,cmd)
     local r=reaper
     AB.serial=AB.serial+1
     local s={project=project,t=t,id=t.id,key=key,token=math.floor(r.time_precise()*1000)%1000000000+AB.serial,
-        phase="capture",record=-1,records={},mode=AB.mode(t)}
+        phase="capture",record=-1,records={},cmd=cmd}
     AB.active=s
+    bank_session_ui(AB,s,1,0)
+    s.mode=AB.mode(t)
     if r.GetPlayStateEx(project)~=0 then error("Stop playback before saving or loading an entire Arp pattern set.",0) end
     local root=r.GetResourcePath().."/Data/AHS_Music_Tech/Arp/Pattern Sets"
     local dir=root.."/"..ARP_MODES[s.mode]
     r.RecursiveCreateDirectory(dir,0)
     if cmd==1 then
-        local ok,name=r.GetUserInputs("Save All Arp Patterns",1,"Set name:","My Arrangement")
-        if not ok then AB.active=nil;return end
+        local ok,name=bulk_dialog.ask(s,"Save All Arp Patterns","Pattern set name",nil,"My Arrangement")
+        if not ok then bank_end(AB,s,6);return end
         name=name:match("^%s*(.-)%s*$")
         if name=="" or name=="." or name==".." or name:find("[/\\:*?\"<>|%c]") then error("Invalid Arp set name",0) end
         if name:sub(-9):lower()~=".n2arpset" then name=name..".n2arpset" end
         s.path=dir.."/"..name
         local f=io.open(s.path,"rb")
-        if f then f:close();if r.MB("Replace the existing Arp set?","Save All Arp Patterns",4)~=6 then AB.active=nil;return end end
+        if f then f:close();if bulk_dialog.ask(s,"Replace Arp Pattern Set","Replace the existing Arp set?",{{"Replace",6},{"Cancel",7}})~=6 then bank_end(AB,s,6);return end end
     else
         local ok,path=browse_pattern_file(dir,"Load All Arp Patterns",".n2arpset")
-        if not ok then AB.active=nil;return end
+        if not ok then bank_end(AB,s,6);return end
         s.target=AB.unpack(DB.read(path,70000000))
         local targetmode=AB.values(s.target[1],-1)[9]
         local prompt="Replace all Arp patterns and musical settings? Save your project first if you want to keep the current arrangement."
         if targetmode~=s.mode then
             prompt="Saved mode: "..ARP_MODES[targetmode].."\nCurrent mode: "..ARP_MODES[s.mode].."\n\nSwitch to the saved mode and load all patterns? Save your project first if you want to keep the current arrangement."
         end
-        if r.MB(prompt,"Load All Arp Patterns",4)~=6 then AB.active=nil;return end
+        if bulk_dialog.ask(s,"Load All Arp Patterns",prompt,{{"Load",6},{"Cancel",7}})~=6 then bank_end(AB,s,6);return end
     end
+    if r.EnumProjects(-1,"")~=project then error("Project changed before Arp transfer.",0) end
     if r.GetPlayStateEx(project)~=0 or AB.mode(t)~=s.mode then error("Transport or mode changed before Arp transfer.",0) end
+    bank_session_ui(AB,s,2,0)
+    r.gmem_write(AB.base+8,r.time_precise())
     AB.send(s,1,-1)
 end
 function AB.advance(s)
@@ -1952,7 +2195,7 @@ function AB.advance(s)
         return
     end
     if s.pending==6 then
-        r.gmem_write(AB.base,0);r.MarkProjectDirty(s.project);AB.active=nil;return
+        r.gmem_write(AB.base,0);r.MarkProjectDirty(s.project);bank_end(AB,s,5);return
     end
     if r.GetPlayStateEx(s.project)~=0 or AB.mode(s.t)~=s.mode then error("Transport or mode changed during Arp transfer; operation cancelled.",0) end
     if s.phase=="capture" then
@@ -1965,24 +2208,26 @@ function AB.advance(s)
         local blob=table.concat(parts)
         AB.values(blob,s.record)
         s.records[s.record+2]=blob
+        bank_session_ui(AB,s,2,(s.record+2)/(s.target and 258 or 129))
         r.gmem_write(AB.base,0)
         if s.record<127 then s.record=s.record+1;AB.send(s,1,s.record);return end
-        if s.path then DB.write_manual(s.path,AB.pack(s.records));AB.active=nil;return end
-        s.phase="stage";s.record=-1;AB.send(s,3,-1);return
+        if s.path then bank_session_ui(AB,s,4,1);DB.write_manual(s.path,AB.pack(s.records));bank_end(AB,s,5);return end
+        s.phase="stage";s.record=-1;bank_session_ui(AB,s,3,.5);AB.send(s,3,-1);return
     end
     r.gmem_write(AB.base,0)
     if s.pending==3 then
         if r.gmem_read(AB.base+5)~=s.epoch then error("Arp state changed before load; no patterns changed.",0) end
         s.record=-1
     else s.record=s.record+1 end
+    bank_session_ui(AB,s,3,(129+s.record+1)/258)
     if s.record<=127 then AB.send(s,4,s.record,s.target[s.record+2])
-    else AB.send(s,6,-1) end
+    else bank_session_ui(AB,s,4,1);AB.send(s,6,-1) end
 end
 function AB.tick()
     local r=reaper
     local now=r.time_precise()
     local project=r.EnumProjects(-1,"")
-    if AB.active then AB.advance(AB.active);return end
+    if AB.active then if not bulk_dialog.tick(AB) then AB.advance(AB.active) end;return end
     if DB.active then return end
     if now<AB.poll then return end
     AB.poll=now+.1
@@ -1990,24 +2235,62 @@ function AB.tick()
     for id=1,512 do
         local a=AB.slot(id)
         local cmd=r.gmem_read(a+2)
-        if cmd==1 or cmd==2 then
+        if (cmd==1 or cmd==2) and now-r.gmem_read(a+3)>=.12 then
             local key=r.gmem_read(a)
             r.gmem_write(a+2,0)
-            if key>0 and key==r.gmem_read(REG_BASE+id) and math.abs(now-r.gmem_read(a+1))<4 and math.abs(now-r.gmem_read(a+3))<30 then
-                local inventory,counts=scan(project)
+            if key>0 and key==r.gmem_read(a) and key==r.gmem_read(REG_BASE+id)
+                and math.abs(now-r.gmem_read(a+1))<4
+                and math.abs(now-r.gmem_read(a+3))<5 then
+                local inventory,counts=scan(project,true)
                 if counts[id]==1 then
                     for _,t in ipairs(inventory) do
-                        if t.kind=="ARP" and t.id==id and locate(t)~=nil then AB.begin(project,t,key,cmd);return end
+                        if t.kind=="ARP" and t.id==id and locate(t)~=nil then bulk_dialog.start(AB,AB.begin,project,t,key,cmd);return end
                     end
                 end
             end
+            bank_ui(AB,id,r.gmem_read(a),7,0,cmd)
         end
     end
 end
-function export.ServiceDrumPatternSets()
+transfer_busy=function()
     local r=reaper
     r.gmem_attach("N2N_Ecosystem_RSKennedy")
-    r.gmem_write(AB.base+8,r.time_precise())
+    return DB.active~=nil or AB.active~=nil or r.gmem_read(DRUM_LIB)~=0 or r.gmem_read(ARP_LIB)~=0
+end
+local transfer_poll=-math.huge
+local transfer_initialized=false
+local function reset_bulk_bank(bank)
+    local r=reaper
+    local b=bank.base
+    local id,key,phase=r.gmem_read(b+16),r.gmem_read(b+17),r.gmem_read(b+18)
+    if phase>=1 and phase<=4 then
+        if id>=1 and id<=512 and id%1==0 then
+            local a=bank.slot(id)
+            if r.gmem_read(a)==key then r.gmem_write(a+2,0) end
+            bank_ui(bank,id,key,7,0,r.gmem_read(b+20))
+        else r.gmem_write(b+18,0) end
+    end
+    r.gmem_write(b,0)
+end
+function export.ServiceDrumPatternSets()
+    local r=reaper
+    local now=r.time_precise()
+    if not DB.active and not AB.active and now-transfer_poll<.03 then return end
+    transfer_poll=now
+    r.gmem_attach("N2N_Ecosystem_RSKennedy")
+    if not transfer_initialized then
+        reset_bulk_bank(DB);reset_bulk_bank(AB)
+        transfer_initialized=true
+    end
+    r.gmem_write(AB.base+8,now)
+    r.gmem_write(AB.base+22,3);r.gmem_write(DB.base+22,3)
+    -- Expire a request whose instance disappeared before the host could claim it.
+    for _,bank in ipairs({DB,AB}) do
+        local b=bank.base
+        if not bank.active and r.gmem_read(b+18)==1 and now-r.gmem_read(b+21)>5 then
+            reset_bulk_bank(bank)
+        end
+    end
     -- Serialize the two bulk transfers. Both heartbeats remain live.
     if AB.active then
         r.gmem_write(DB.base+8,r.time_precise())
@@ -2516,7 +2799,7 @@ function export.StartDrumCatalog()
  drum.job=coroutine.create(drum.build_catalog)
 end
 function export.ServiceDrumCatalog()
- if not drum.job then return end
+ if not drum.job or (reaper.GetPlayState()&5)~=0 then return end
  local ok,why=coroutine.resume(drum.job)
  if not ok or coroutine.status(drum.job)=="dead" then
   drum.job=nil
@@ -2732,6 +3015,12 @@ local function replacement_list()
  table.sort(out,function(a,b)return a:lower()<b:lower() end)
  return out
 end
+function export.DrumInstrumentFallbackToken()
+    return kit_sync.pending[1]
+end
+function export.ResetDrumFallbackGUI()
+    for _,q in ipairs(kit_sync.pending) do q.opened=false end
+end
 function export.DrawDrumInstrumentFallback(ctx)
  local r=reaper;local q=kit_sync.pending[1]
  if not q then return end
@@ -2853,8 +3142,9 @@ function export.ServiceDrumKitSync()
     local now=r.time_precise()
     -- Also informs the optional Launchpad companion that the hub owns preset changes.
     r.gmem_write(6600009,now)
+    if DB.active then return end
     if now<kit_sync.poll then return end
-    kit_sync.poll=now+.1
+    kit_sync.poll=now+.5
     local project=r.EnumProjects(-1,"")
     if kit_sync.project~=project then kit_sync.project=project;kit_sync.seen={} end
     local inventory,counts=scan(project)
