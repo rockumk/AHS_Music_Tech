@@ -153,4 +153,47 @@ transport=0
 queue(DB,1);wait_phase(DB,2);ack(DB);project="other";service()
 assert(phase(DB)==7 and mem[DB.base]==0)
 assert(dirty==2)
-print("PASS: Arp and Drum full save/load, progress, acknowledgement, fast active service, duplicate suppression, cancellation, transport and project changes")
+-- Exercise the new nonblocking dialog handshake without pretending to test
+-- the actual ImGui renderer. Native browsing remains a separate user step.
+project="project";transport=0;service()
+local dlg=up(AB.tick,"bulk_dialog")
+reaper.ImGui_CreateContext=function() end
+reaper.ImGui_Begin=function() end
+local dialog_draws=0
+dlg.draw=function(q)
+    dialog_draws=dialog_draws+1
+    if dialog_draws==1 then return false end
+    assert(q.input and q.title=="Save All Arp Patterns")
+    return true,true,"Dialog Test"
+end
+queue(AB,1)
+for i=1,40 do service();if AB.dialog then break end end
+assert(AB.dialog and AB.active and phase(AB)==1)
+service();assert(AB.dialog and phase(AB)==1)
+service();assert(not AB.dialog and phase(AB)==2)
+while phase(AB)>=2 and phase(AB)<=4 do ack(AB);service() end
+assert(phase(AB)==5 and dialog_draws==2)
+-- A different drum map must be resolved, carried into the final commit,
+-- and confirmed by the host before the UI announces success.
+reaper.ImGui_CreateContext=nil;reaper.ImGui_Begin=nil
+local kit_index=0
+local old_param=reaper.TrackFX_GetParam
+reaper.TrackFX_GetParam=function(t,f,p)
+    if t=="drum" and p==9 then return kit_index,0,1 end
+    return old_param(t,f,p)
+end
+reaper.TrackFX_GetFormattedParamValue=function() return true,kit_index==0 and "Test Kit" or "Other Kit" end
+reaper.TrackFX_FormatParamValue=function(_,_,_,i) return true,i==0 and "Test Kit" or "Other Kit" end
+local snapshot=DB.unpack_set(drumfile)
+snapshot.kit="Other Kit";filedata=DB.pack_set(snapshot)
+mem[DB.base+3120+12]=112
+queue(DB,2);wait_phase(DB,2)
+while phase(DB)>=2 and phase(DB)<=4 do
+    if mem[DB.base]==6 then
+        assert(mem[DB.base+7]==2)
+        kit_index=1
+    end
+    ack(DB);service()
+end
+assert(phase(DB)==5 and kit_index==1)
+print("PASS: Arp and Drum full save/load, progress, acknowledgement, fast active service, duplicate suppression, cancellation, project/transport checks, nonblocking dialog handshake, and drum map commit verification")
