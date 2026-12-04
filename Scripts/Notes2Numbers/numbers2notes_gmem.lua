@@ -1598,6 +1598,91 @@ local function bank_end(bank,s,phase)
     bank_session_ui(bank,s,phase,phase==5 and 1 or 0)
     bank.active=nil
 end
+-- Shared, nonblocking arranger-local dialogs. A separate ReaImGui context
+-- works even with the main Numbers2Notes window hidden.
+local bulk_dialog={}
+function bulk_dialog.ask(s,title,message,choices,default)
+    local r=reaper
+    if not r.ImGui_CreateContext or not r.ImGui_Begin then
+        if default~=nil then return r.GetUserInputs(title,1,"Set name:",default) end
+        if #choices==3 then message=message.."\n\nYES: Switch kit. NO: Keep current kit. CANCEL: Cancel." end
+        return r.MB(message,title,#choices==3 and 3 or 4)
+    end
+    local q={session=s,title=title,message=message,choices=choices,value=default}
+    if default~=nil then q.input=true end
+    return coroutine.yield(q)
+end
+function bulk_dialog.draw(q)
+    local r=reaper
+    if not bulk_dialog.ctx or (r.ImGui_ValidatePtr and not r.ImGui_ValidatePtr(bulk_dialog.ctx,"ImGui_Context*")) then bulk_dialog.ctx=r.ImGui_CreateContext("N2N Pattern Set Dialog") end
+    local c=bulk_dialog.ctx
+    if not q.positioned then
+        q.positioned=true
+        local fx=locate(q.session.t)
+        local hwnd=fx~=nil and r.TrackFX_GetFloatingWindow(q.session.t.track,fx)
+        if not hwnd and r.GetMainHwnd then hwnd=r.GetMainHwnd() end
+        if hwnd and r.JS_Window_GetRect then
+            local ok,l,t,rr,b=r.JS_Window_GetRect(hwnd)
+            if ok and rr>l and math.abs(b-t)>0 then
+                q.cx,q.cy=(l+rr)/2,(t+b)/2
+                if r.ImGui_PointConvertNative then q.cx,q.cy=r.ImGui_PointConvertNative(c,q.cx,q.cy,false) end
+            end
+        end
+        r.ImGui_SetNextWindowFocus(c)
+    end
+    if q.cx then r.ImGui_SetNextWindowPos(c,q.cx,q.cy,r.ImGui_Cond_Always(),.5,.5) end
+    local flags=r.ImGui_WindowFlags_AlwaysAutoResize()|r.ImGui_WindowFlags_NoSavedSettings()
+    if r.ImGui_WindowFlags_TopMost then flags=flags|r.ImGui_WindowFlags_TopMost() end
+    local shown,open=r.ImGui_Begin(c,q.title.."##N2NBulkDialog",true,flags)
+    local result,name
+    if shown then
+        r.ImGui_PushTextWrapPos(c,r.ImGui_GetCursorPosX(c)+420)
+        if q.message and q.message~="" then r.ImGui_TextWrapped(c,q.message) end
+        r.ImGui_PopTextWrapPos(c)
+        if q.input then
+            r.ImGui_SetNextItemWidth(c,420)
+            if not q.focused then r.ImGui_SetKeyboardFocusHere(c);q.focused=true end
+            local entered
+            entered,q.value=r.ImGui_InputText(c,"##setname",q.value,r.ImGui_InputTextFlags_EnterReturnsTrue())
+            if entered or r.ImGui_Button(c,"Save",110,0) then result=true;name=q.value end
+            r.ImGui_SameLine(c)
+            if r.ImGui_Button(c,"Cancel",110,0) then result=false end
+        else
+            for _,choice in ipairs(q.choices) do
+                if r.ImGui_Button(c,choice[1],420,0) then result=choice[2] end
+            end
+        end
+        if r.ImGui_IsKeyPressed(c,r.ImGui_Key_Escape()) then result=q.input and false or 2;if q.input then result=false end end
+        r.ImGui_End(c)
+    end
+    if not open then if q.input then result=false else result=2 end end
+    if result~=nil then return true,result,name end
+    return false
+end
+function bulk_dialog.resume(bank,...)
+    local ok,q=coroutine.resume(bank.dialog_co,...)
+    if not ok then bank.dialog_co=nil;bank.dialog=nil;error(q,0) end
+    if coroutine.status(bank.dialog_co)=="dead" then bank.dialog_co=nil;bank.dialog=nil
+    else bank.dialog=q end
+end
+function bulk_dialog.start(bank,fn,...)
+    bank.dialog_co=coroutine.create(fn)
+    bulk_dialog.resume(bank,...)
+end
+function bulk_dialog.tick(bank)
+    if not bank.dialog_co then return false end
+    local q=bank.dialog
+    local s=bank.active
+    if not s or reaper.EnumProjects(-1,"")~=s.project or locate(s.t)==nil then
+        bank.dialog_co=nil;bank.dialog=nil;error("Project or arranger changed; operation cancelled.",0)
+    end
+    if reaper.GetPlayStateEx(s.project)~=0 then
+        bank.dialog_co=nil;bank.dialog=nil;error("Transport started; operation cancelled.",0)
+    end
+    local done,a,b=bulk_dialog.draw(q)
+    if done then bulk_dialog.resume(bank,a,b) end
+    return true
+end
 function DB.slot(id) return DB.base+32+(id-1)*4 end
 function DB.status(id,value) reaper.gmem_write(DB.base+2080+id,value) end
 function DB.safe_id(value)
@@ -1829,6 +1914,7 @@ function DB.abort(message)
     if not s then return end
     if r.gmem_read(DB.base+6)==s.token then r.gmem_write(DB.base,0) end
     DB.status(s.id,0)
+    DB.dialog_co=nil;DB.dialog=nil
     bank_end(DB,s,7)
     r.MB(tostring(message),"Drum Pattern Set",0)
 end
@@ -1841,21 +1927,21 @@ function DB.manual_choice(session,cmd)
     local dir=r.GetResourcePath().."/Data/AHS_Music_Tech/DrumArranger/Pattern Sets"
     r.RecursiveCreateDirectory(dir,0)
     if cmd==1 then
-        local accepted,name=r.GetUserInputs("Save Drum Pattern Set",1,"Set name:","My Arrangement")
+        local accepted,name=bulk_dialog.ask(session,"Save All Drum Patterns","Pattern set name",nil,"My Arrangement")
         if not accepted then return false end
         name=name:match("^%s*(.-)%s*$")
         if name=="" or name=="." or name==".." or name:find("[/\\:*?\"<>|%c]") then error("Invalid pattern set name",0) end
         if name:sub(-10):lower()~=".n2drumset" then name=name..".n2drumset" end
         session.savepath=dir.."/"..name
         local f=io.open(session.savepath,"rb")
-        if f then f:close();if r.MB("Replace the existing pattern set?","Save Pattern Set",4)~=6 then return false end end
+        if f then f:close();if bulk_dialog.ask(session,"Replace Drum Pattern Set","Replace the existing pattern set?",{{"Replace",6},{"Cancel",7}})~=6 then return false end end
     else
         if r.GetPlayStateEx(session.project)~=0 then error("Stop playback before loading or restoring a drum pattern set.",0) end
             local accepted,path=browse_pattern_file(dir,"Load Drum Pattern Set",".n2drumset")
             if not accepted then return false end
             session.target=DB.unpack_set(DB.read(path,45000000))
         if session.target.kit~=session.kit then
-            local answer=r.MB("Saved kit: "..session.target.kit.."\nCurrent kit: "..session.kit.."\n\nYES: Switch to the saved kit and load all patterns.\nNO: Keep the current kit and load all patterns.\nCANCEL: Do not load.\n\nSave your project first if you want to keep the current arrangement.","Different Drum Kit",3)
+            local answer=bulk_dialog.ask(session,"Different Drum Kit","Saved kit: "..session.target.kit.."\nCurrent kit: "..session.kit.."\n\nSave your project first if you want to keep the current arrangement.",{{"Switch Kit & Load",6},{"Keep Current Kit & Load",7},{"Cancel",2}})
             if answer==2 then return false end
             if answer==6 then
                 local supported=r.gmem_read(DB.base+3120+session.id)==session.key
@@ -1863,10 +1949,10 @@ function DB.manual_choice(session,cmd)
                 if index~=nil then session.switch_kit=index
                 else
                     local why=supported and "The saved kit could not be uniquely located on this system." or "Update Drum Arranger to enable automatic kit switching."
-                    if r.MB(why.."\n\nLoad with the current kit instead?\nChoose No to cancel and select the saved kit manually.","Saved Kit Unavailable",4)~=6 then return false end
+                    if bulk_dialog.ask(session,"Saved Kit Unavailable",why.."\n\nLoad with the current kit instead?",{{"Keep Current Kit & Load",6},{"Cancel",7}})~=6 then return false end
                 end
             elseif answer~=7 then return false end
-        elseif r.MB("Replace all section patterns and row settings? Save your project first if you want to keep the current arrangement.","Load Drum Pattern Set",4)~=6 then return false end
+        elseif bulk_dialog.ask(session,"Load All Drum Patterns","Replace all section patterns and row settings? Save your project first if you want to keep the current arrangement.",{{"Load",6},{"Cancel",7}})~=6 then return false end
     end
     return true
 end
@@ -1962,7 +2048,7 @@ function DB.tick()
         if DB.active then DB.abort("Project changed; transfer cancelled.") end
         DB.project=project;DB.poll=0;r.gmem_write(DB.base,0)
     end
-    if DB.active then DB.advance(DB.active);return end
+    if DB.active then if not bulk_dialog.tick(DB) then DB.advance(DB.active) end;return end
     if now<DB.poll then return end
     DB.poll=now+.1
     -- No inventory scan on the idle path. Validate the exact target only
@@ -1979,7 +2065,7 @@ function DB.tick()
                 local inventory,counts=scan(project,true)
                 if counts[id]==1 then
                     for _,t in ipairs(inventory) do
-                        if t.kind=="DRUM" and t.id==id and locate(t)~=nil then DB.begin(project,t,cmd,key);return end
+                        if t.kind=="DRUM" and t.id==id and locate(t)~=nil then bulk_dialog.start(DB,DB.begin,project,t,cmd,key);return end
                     end
                 end
             end
@@ -2051,6 +2137,7 @@ function AB.abort(message)
     local r=reaper
     local s=AB.active
     if s and r.gmem_read(AB.base+6)==s.token then r.gmem_write(AB.base,0) end
+    AB.dialog_co=nil;AB.dialog=nil
     if s then bank_end(AB,s,7) end
     if s then r.MB(tostring(message),"Arp Pattern Set",0) end
 end
@@ -2067,14 +2154,14 @@ function AB.begin(project,t,key,cmd)
     local dir=root.."/"..ARP_MODES[s.mode]
     r.RecursiveCreateDirectory(dir,0)
     if cmd==1 then
-        local ok,name=r.GetUserInputs("Save All Arp Patterns",1,"Set name:","My Arrangement")
+        local ok,name=bulk_dialog.ask(s,"Save All Arp Patterns","Pattern set name",nil,"My Arrangement")
         if not ok then bank_end(AB,s,6);return end
         name=name:match("^%s*(.-)%s*$")
         if name=="" or name=="." or name==".." or name:find("[/\\:*?\"<>|%c]") then error("Invalid Arp set name",0) end
         if name:sub(-9):lower()~=".n2arpset" then name=name..".n2arpset" end
         s.path=dir.."/"..name
         local f=io.open(s.path,"rb")
-        if f then f:close();if r.MB("Replace the existing Arp set?","Save All Arp Patterns",4)~=6 then bank_end(AB,s,6);return end end
+        if f then f:close();if bulk_dialog.ask(s,"Replace Arp Pattern Set","Replace the existing Arp set?",{{"Replace",6},{"Cancel",7}})~=6 then bank_end(AB,s,6);return end end
     else
         local ok,path=browse_pattern_file(dir,"Load All Arp Patterns",".n2arpset")
         if not ok then bank_end(AB,s,6);return end
@@ -2084,7 +2171,7 @@ function AB.begin(project,t,key,cmd)
         if targetmode~=s.mode then
             prompt="Saved mode: "..ARP_MODES[targetmode].."\nCurrent mode: "..ARP_MODES[s.mode].."\n\nSwitch to the saved mode and load all patterns? Save your project first if you want to keep the current arrangement."
         end
-        if r.MB(prompt,"Load All Arp Patterns",4)~=6 then bank_end(AB,s,6);return end
+        if bulk_dialog.ask(s,"Load All Arp Patterns",prompt,{{"Load",6},{"Cancel",7}})~=6 then bank_end(AB,s,6);return end
     end
     if r.EnumProjects(-1,"")~=project then error("Project changed before Arp transfer.",0) end
     if r.GetPlayStateEx(project)~=0 or AB.mode(t)~=s.mode then error("Transport or mode changed before Arp transfer.",0) end
@@ -2140,7 +2227,7 @@ function AB.tick()
     local r=reaper
     local now=r.time_precise()
     local project=r.EnumProjects(-1,"")
-    if AB.active then AB.advance(AB.active);return end
+    if AB.active then if not bulk_dialog.tick(AB) then AB.advance(AB.active) end;return end
     if DB.active then return end
     if now<AB.poll then return end
     AB.poll=now+.1
@@ -2157,7 +2244,7 @@ function AB.tick()
                 local inventory,counts=scan(project,true)
                 if counts[id]==1 then
                     for _,t in ipairs(inventory) do
-                        if t.kind=="ARP" and t.id==id and locate(t)~=nil then AB.begin(project,t,key,cmd);return end
+                        if t.kind=="ARP" and t.id==id and locate(t)~=nil then bulk_dialog.start(AB,AB.begin,project,t,key,cmd);return end
                     end
                 end
             end
