@@ -1,5 +1,5 @@
 -- @description numbers2notes_gmem
--- @version 1.9.64
+-- @version 1.9.65
 -- @author Rock Kennedy
 -- @noindex
 -- @about
@@ -1576,6 +1576,28 @@ end
 local drum_bank={base=6600000,data=6604096,maxvalues=65544,poll=0,serial=0}
 local DB=drum_bank
 DB.setsig="N2N_DRUM_SET 1\n"
+-- Stage 2B UI mailbox (bank +9..+15, outside request slots and payload).
+-- id, instance key, phase, fraction, operation, timestamp, protocol.
+-- phases: 1 opening, 2 capturing, 3 staging, 4 finalizing, 5 success,
+-- 6 cancelled, 7 failed. Terminal states do not hold the library lock.
+local function bank_ui(bank,id,key,phase,fraction,cmd)
+    local r=reaper
+    local b=bank.base
+    r.gmem_write(b+9,id);r.gmem_write(b+10,key)
+    r.gmem_write(b+12,fraction or 0);r.gmem_write(b+13,cmd or 0)
+    r.gmem_write(b+14,r.time_precise());r.gmem_write(b+11,phase)
+end
+local function bank_session_ui(bank,s,phase,fraction)
+    bank_ui(bank,s.id,s.key,phase,fraction,s.cmd)
+end
+local function bank_end(bank,s,phase)
+    local r=reaper
+    local a=bank.slot(s.id)
+    -- Discard repeat clicks made during this same operation, not other owners.
+    if r.gmem_read(a)==s.key then r.gmem_write(a+2,0) end
+    bank_session_ui(bank,s,phase,phase==5 and 1 or 0)
+    bank.active=nil
+end
 function DB.slot(id) return DB.base+32+(id-1)*4 end
 function DB.status(id,value) reaper.gmem_write(DB.base+2080+id,value) end
 function DB.safe_id(value)
@@ -1807,12 +1829,12 @@ function DB.abort(message)
     if not s then return end
     if r.gmem_read(DB.base+6)==s.token then r.gmem_write(DB.base,0) end
     DB.status(s.id,0)
-    DB.active=nil
+    bank_end(DB,s,7)
     r.MB(tostring(message),"Drum Pattern Set",0)
 end
 function DB.finish(session)
     DB.status(session.id,0)
-    DB.active=nil
+    bank_end(DB,session,5)
 end
 function DB.manual_choice(session,cmd)
     local r=reaper
@@ -1854,9 +1876,13 @@ function DB.begin(project,t,cmd,key)
     local token=math.floor(r.time_precise()*1000)%1000000000+DB.serial
     local session={project=project,t=t,id=t.id,key=key,token=token,manual=cmd>0,
         duekey=tostring(project)..":"..t.guid,phase="capture",record=-1,records={}}
-    DB.active=session
+    DB.active=session;session.cmd=cmd
+    bank_session_ui(DB,session,1,0)
+    if r.GetPlayStateEx(project)~=0 then error("Stop playback before saving or loading an entire drum pattern set.",0) end
     session.kit=DB.kit(t)
-    if not DB.manual_choice(session,cmd) then DB.active=nil;return end
+    if not DB.manual_choice(session,cmd) then bank_end(DB,session,6);return end
+    if r.GetPlayStateEx(project)~=0 then error("Transport started before drum transfer.",0) end
+    bank_session_ui(DB,session,2,0)
     session.prior_status=r.gmem_read(DB.base+2080+t.id)
     DB.status(t.id,2)
     DB.send(session,1,-1)
@@ -1872,6 +1898,7 @@ function DB.advance(session)
         if r.time_precise()>session.deadline then error("Drum-set transfer timed out. Enable FX processing while stopped and retry.",0) end
         return
     end
+    if session.pending~=6 and r.GetPlayStateEx(session.project)~=0 then error("Transport started during drum transfer; operation cancelled.",0) end
     if session.phase=="capture" then
         local n=r.gmem_read(DB.base+4)
         local epoch=r.gmem_read(DB.base+5)
@@ -1883,13 +1910,14 @@ function DB.advance(session)
         local blob=table.concat(parts)
         DB.values(blob,session.record)
         session.records[session.record+2]=blob
+        bank_session_ui(DB,session,2,(session.record+2)/(session.target and 162 or 81))
         r.gmem_write(DB.base,0)
         if session.record<79 then
             session.record=session.record+1;DB.send(session,1,session.record);return
         end
         if DB.kit(session.t)~=session.kit then error("Drum map changed during transfer; retry manually.",0) end
         -- A manual Save All is independent of automatic recovery storage.
-        if session.savepath then DB.write_manual(session.savepath,DB.pack_set(session)) end
+        if session.savepath then bank_session_ui(DB,session,4,1);DB.write_manual(session.savepath,DB.pack_set(session)) end
         if not session.target then DB.finish(session);return end
         if session.target.kit~=session.kit and session.switch_kit==nil then
             session.target=DB.remap_set(session.target,session)
@@ -1897,6 +1925,7 @@ function DB.advance(session)
         -- Begin staged load after validated capture for kit remapping.
         if r.GetPlayStateEx(session.project)~=0 then error("Transport started; pattern set was not loaded.",0) end
         session.phase="stage";session.record=-1
+        bank_session_ui(DB,session,3,.5)
         DB.send(session,3,-1);return
     end
     r.gmem_write(DB.base,0)
@@ -1909,11 +1938,13 @@ function DB.advance(session)
         session.record=-1
     else session.record=session.record+1 end
     if r.GetPlayStateEx(session.project)~=0 or DB.kit(session.t)~=session.kit then error("Transport or kit changed during load; no staged load was committed.",0) end
+    bank_session_ui(DB,session,3,(81+session.record+1)/162)
     if session.record<=79 then DB.send(session,4,session.record,session.target.records[session.record+2])
     else
         if session.switch_kit~=nil and DB.find_kit(session.t,session.target.kit)~=session.switch_kit then
             error("The saved kit is no longer available. No staged load was committed.",0)
         end
+        bank_session_ui(DB,session,4,1)
         DB.send(session,6,-1)
     end
 end
@@ -1935,11 +1966,12 @@ function DB.tick()
     for id=1,512 do
         local addr=DB.slot(id)
         local cmd=r.gmem_read(addr+2)
-        if cmd==1 or cmd==2 then
+        if (cmd==1 or cmd==2) and now-r.gmem_read(addr+3)>=.12 then
             local key=r.gmem_read(REG_BASE+id)
             r.gmem_write(addr+2,0)
-            if key>0 and key==r.gmem_read(addr) and math.abs(now-r.gmem_read(addr+1))<3
-                and math.abs(now-r.gmem_read(addr+3))<30 then
+            if key>0 and key==r.gmem_read(addr) and key==r.gmem_read(REG_BASE+id)
+                and math.abs(now-r.gmem_read(addr+1))<3
+                and math.abs(now-r.gmem_read(addr+3))<5 then
                 local inventory,counts=scan(project,true)
                 if counts[id]==1 then
                     for _,t in ipairs(inventory) do
@@ -1947,6 +1979,7 @@ function DB.tick()
                     end
                 end
             end
+            bank_ui(DB,id,r.gmem_read(addr),7,0,cmd)
         end
     end
 end
@@ -2014,40 +2047,43 @@ function AB.abort(message)
     local r=reaper
     local s=AB.active
     if s and r.gmem_read(AB.base+6)==s.token then r.gmem_write(AB.base,0) end
-    AB.active=nil
+    if s then bank_end(AB,s,7) end
     if s then r.MB(tostring(message),"Arp Pattern Set",0) end
 end
 function AB.begin(project,t,key,cmd)
     local r=reaper
     AB.serial=AB.serial+1
     local s={project=project,t=t,id=t.id,key=key,token=math.floor(r.time_precise()*1000)%1000000000+AB.serial,
-        phase="capture",record=-1,records={},mode=AB.mode(t)}
+        phase="capture",record=-1,records={},cmd=cmd}
     AB.active=s
+    bank_session_ui(AB,s,1,0)
+    s.mode=AB.mode(t)
     if r.GetPlayStateEx(project)~=0 then error("Stop playback before saving or loading an entire Arp pattern set.",0) end
     local root=r.GetResourcePath().."/Data/AHS_Music_Tech/Arp/Pattern Sets"
     local dir=root.."/"..ARP_MODES[s.mode]
     r.RecursiveCreateDirectory(dir,0)
     if cmd==1 then
         local ok,name=r.GetUserInputs("Save All Arp Patterns",1,"Set name:","My Arrangement")
-        if not ok then AB.active=nil;return end
+        if not ok then bank_end(AB,s,6);return end
         name=name:match("^%s*(.-)%s*$")
         if name=="" or name=="." or name==".." or name:find("[/\\:*?\"<>|%c]") then error("Invalid Arp set name",0) end
         if name:sub(-9):lower()~=".n2arpset" then name=name..".n2arpset" end
         s.path=dir.."/"..name
         local f=io.open(s.path,"rb")
-        if f then f:close();if r.MB("Replace the existing Arp set?","Save All Arp Patterns",4)~=6 then AB.active=nil;return end end
+        if f then f:close();if r.MB("Replace the existing Arp set?","Save All Arp Patterns",4)~=6 then bank_end(AB,s,6);return end end
     else
         local ok,path=browse_pattern_file(dir,"Load All Arp Patterns",".n2arpset")
-        if not ok then AB.active=nil;return end
+        if not ok then bank_end(AB,s,6);return end
         s.target=AB.unpack(DB.read(path,70000000))
         local targetmode=AB.values(s.target[1],-1)[9]
         local prompt="Replace all Arp patterns and musical settings? Save your project first if you want to keep the current arrangement."
         if targetmode~=s.mode then
             prompt="Saved mode: "..ARP_MODES[targetmode].."\nCurrent mode: "..ARP_MODES[s.mode].."\n\nSwitch to the saved mode and load all patterns? Save your project first if you want to keep the current arrangement."
         end
-        if r.MB(prompt,"Load All Arp Patterns",4)~=6 then AB.active=nil;return end
+        if r.MB(prompt,"Load All Arp Patterns",4)~=6 then bank_end(AB,s,6);return end
     end
     if r.GetPlayStateEx(project)~=0 or AB.mode(t)~=s.mode then error("Transport or mode changed before Arp transfer.",0) end
+    bank_session_ui(AB,s,2,0)
     AB.send(s,1,-1)
 end
 function AB.advance(s)
@@ -2066,7 +2102,7 @@ function AB.advance(s)
         return
     end
     if s.pending==6 then
-        r.gmem_write(AB.base,0);r.MarkProjectDirty(s.project);AB.active=nil;return
+        r.gmem_write(AB.base,0);r.MarkProjectDirty(s.project);bank_end(AB,s,5);return
     end
     if r.GetPlayStateEx(s.project)~=0 or AB.mode(s.t)~=s.mode then error("Transport or mode changed during Arp transfer; operation cancelled.",0) end
     if s.phase=="capture" then
@@ -2079,18 +2115,20 @@ function AB.advance(s)
         local blob=table.concat(parts)
         AB.values(blob,s.record)
         s.records[s.record+2]=blob
+        bank_session_ui(AB,s,2,(s.record+2)/(s.target and 258 or 129))
         r.gmem_write(AB.base,0)
         if s.record<127 then s.record=s.record+1;AB.send(s,1,s.record);return end
-        if s.path then DB.write_manual(s.path,AB.pack(s.records));AB.active=nil;return end
-        s.phase="stage";s.record=-1;AB.send(s,3,-1);return
+        if s.path then bank_session_ui(AB,s,4,1);DB.write_manual(s.path,AB.pack(s.records));bank_end(AB,s,5);return end
+        s.phase="stage";s.record=-1;bank_session_ui(AB,s,3,.5);AB.send(s,3,-1);return
     end
     r.gmem_write(AB.base,0)
     if s.pending==3 then
         if r.gmem_read(AB.base+5)~=s.epoch then error("Arp state changed before load; no patterns changed.",0) end
         s.record=-1
     else s.record=s.record+1 end
+    bank_session_ui(AB,s,3,(129+s.record+1)/258)
     if s.record<=127 then AB.send(s,4,s.record,s.target[s.record+2])
-    else AB.send(s,6,-1) end
+    else bank_session_ui(AB,s,4,1);AB.send(s,6,-1) end
 end
 function AB.tick()
     local r=reaper
@@ -2104,10 +2142,12 @@ function AB.tick()
     for id=1,512 do
         local a=AB.slot(id)
         local cmd=r.gmem_read(a+2)
-        if cmd==1 or cmd==2 then
+        if (cmd==1 or cmd==2) and now-r.gmem_read(a+3)>=.12 then
             local key=r.gmem_read(a)
             r.gmem_write(a+2,0)
-            if key>0 and key==r.gmem_read(REG_BASE+id) and math.abs(now-r.gmem_read(a+1))<4 and math.abs(now-r.gmem_read(a+3))<30 then
+            if key>0 and key==r.gmem_read(a) and key==r.gmem_read(REG_BASE+id)
+                and math.abs(now-r.gmem_read(a+1))<4
+                and math.abs(now-r.gmem_read(a+3))<5 then
                 local inventory,counts=scan(project,true)
                 if counts[id]==1 then
                     for _,t in ipairs(inventory) do
@@ -2115,6 +2155,7 @@ function AB.tick()
                     end
                 end
             end
+            bank_ui(AB,id,r.gmem_read(a),7,0,cmd)
         end
     end
 end
@@ -2127,10 +2168,11 @@ local transfer_poll=-math.huge
 function export.ServiceDrumPatternSets()
     local r=reaper
     local now=r.time_precise()
-    if now-transfer_poll<.03 then return end
+    if not DB.active and not AB.active and now-transfer_poll<.03 then return end
     transfer_poll=now
     r.gmem_attach("N2N_Ecosystem_RSKennedy")
     r.gmem_write(AB.base+8,now)
+    r.gmem_write(AB.base+15,2);r.gmem_write(DB.base+15,2)
     -- Serialize the two bulk transfers. Both heartbeats remain live.
     if AB.active then
         r.gmem_write(DB.base+8,r.time_precise())
