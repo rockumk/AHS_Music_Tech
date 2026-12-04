@@ -13,6 +13,7 @@
 #include <map>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 #define REAPERAPI_IMPLEMENT
@@ -149,6 +150,13 @@ bool launchMain(const char* mode) {
         if(!managedRunning()) {
             lastStatus="An older/unmanaged Numbers2Notes is running. Close it before using Stage 1.";
             return false;
+        }
+        if(mainScriptAction<=0) {
+            mainScriptPath=findMain();
+            if(!mainScriptPath.empty()) {
+                const auto utf8=mainScriptPath.u8string();
+                mainScriptAction=AddRemoveReaScript(true,0,utf8.c_str(),true);
+            }
         }
         if(std::strcmp(mode,"open")==0) set(kControl,"command","open");
         return true;
@@ -524,6 +532,7 @@ void append(HMENU menu,const std::string& label,int id=0,HMENU submenu=nullptr,b
     if(!separator) info.dwTypeData=text.data();
     if(id>0) {info.fMask|=MIIM_ID;info.wID=static_cast<UINT>(id);}
     if(submenu) {info.fMask|=MIIM_SUBMENU;info.hSubMenu=submenu;}
+    if(!separator && id<=0 && !submenu) {info.fMask|=MIIM_STATE;info.fState=MFS_DISABLED;}
 #ifdef _WIN32
     InsertMenuItemW(menu,static_cast<UINT>(GetMenuItemCount(menu)),TRUE,&info);
 #else
