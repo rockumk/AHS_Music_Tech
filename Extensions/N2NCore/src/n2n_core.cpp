@@ -27,6 +27,7 @@
 #define REAPERAPI_WANT_GetExtState
 #define REAPERAPI_WANT_GetMediaTrackInfo_Value
 #define REAPERAPI_WANT_GetProjectStateChangeCount
+#define REAPERAPI_WANT_GetPlayStateEx
 #define REAPERAPI_WANT_GetResourcePath
 #define REAPERAPI_WANT_GetSetMediaTrackInfo_String
 #define REAPERAPI_WANT_GetTrack
@@ -55,7 +56,7 @@
 
 namespace {
 namespace fs = std::filesystem;
-constexpr const char* kVersion = "0.1.2";
+constexpr const char* kVersion = "0.2.0";
 constexpr const char* kControl = "N2N_CORE_STAGE1";
 constexpr const char* kWindows = "N2N_EDITOR_WINDOWS";
 constexpr const char* kTopline = "N2N_TOPLINE_HUB";
@@ -219,6 +220,11 @@ bool apiClose() {
     if(managedRunning() || time_precise()<launchUntil) set(kControl,"command","close");
     return true;
 }
+bool apiToggle() {
+    return guiOpen()?apiClose():apiOpen();
+}
+bool apiRefreshRegistry();
+bool apiRefreshRegistryNow();
 bool apiQuit() {
     bootAttempted=true;
     restartPending=false;
@@ -240,6 +246,9 @@ struct ApiEntry {
 };
 const ApiEntry apis[]={
     {"N2N_OpenGUI",apiOpen,vararg0<apiOpen>,"bool\0\0\0Request Numbers2Notes GUI open/focus; start the hub if necessary. Returns request accepted."},
+    {"N2N_ToggleGUI",apiToggle,vararg0<apiToggle>,"bool\0\0\0Show or hide Numbers2Notes without stopping background services."},
+    {"N2N_RefreshRegistry",apiRefreshRegistry,vararg0<apiRefreshRegistry>,"bool\0\0\0Refresh active-project shared registry on its normal schedule. Snapshot is session-only ExtState."},
+    {"N2N_RefreshRegistryNow",apiRefreshRegistryNow,vararg0<apiRefreshRegistryNow>,"bool\0\0\0Refresh active-project shared registry immediately for an explicit operation."},
     {"N2N_OpenTracks",apiOpenTracks,vararg0<apiOpenTracks>,"bool\0\0\0Open Numbers2Notes directly to the Tracks tab."},
     {"N2N_CloseGUI",apiClose,vararg0<apiClose>,"bool\0\0\0Request GUI close without stopping the hub."},
     {"N2N_Start",apiStart,vararg0<apiStart>,"bool\0\0\0Start Numbers2Notes without opening its GUI; no-op if running."},
@@ -291,6 +300,39 @@ int registryChange=-1;
 double registryNext=0.0;
 std::vector<Track> tracks;
 std::map<int,int> arrangerCounts;
+constexpr const char* kRegistrySection="N2N_CORE_REGISTRY_V1";
+unsigned long long registryGeneration=0;
+unsigned registryIdleSkips=0, registryTransportSkips=0, registryForcedScans=0;
+
+void publishRegistry() {
+    std::ostringstream snapshot;
+    snapshot<<"V1\n";
+    for(const auto& t:tracks) {
+        snapshot<<"T\t"<<t.number<<"\t"<<t.id<<"\n";
+        for(const auto& f:t.fx) if(f.kind!=Kind::Other)
+            snapshot<<"F\t"<<t.number<<"\t"<<f.index<<"\t"<<f.id<<"\t"
+                    <<(f.kind==Kind::Arp?"ARP":"DRUM")<<"\t"<<f.arrangerID<<"\n";
+    }
+    snapshot<<"END\n";
+    set(kRegistrySection,"snapshot",snapshot.str());
+    set(kRegistrySection,"generation",std::to_string(++registryGeneration));
+}
+int arrangerID(MediaTrack* tr,int fx) {
+    if(TrackFX_GetNumParams(tr,fx)<=4) return -1;
+    const double value=TrackFX_GetParam(tr,fx,4,nullptr,nullptr);
+    if(!std::isfinite(value) || value<-1000000 || value>1000000) return -1;
+    return static_cast<int>(std::floor(value+0.5));
+}
+bool cachedArrangerIDsMatch(ReaProject* project) {
+    for(const auto& t:tracks) {
+        auto* tr=GetTrack(project,t.number-1);
+        if(!tr || guid(GetTrackGUID(tr))!=t.id || TrackFX_GetCount(tr)!=static_cast<int>(t.fx.size())) return false;
+        for(const auto& f:t.fx) if(f.kind!=Kind::Other) {
+            if(guid(TrackFX_GetFXGUID(tr,f.index))!=f.id || arrangerID(tr,f.index)!=f.arrangerID) return false;
+        }
+    }
+    return CountTracks(project)==static_cast<int>(tracks.size());
+}
 
 Kind kindOf(const std::string& ident) {
     if(contains(ident,"n2n drum arranger") || contains(ident,"n2n rhythm")) return Kind::Drum;
@@ -311,17 +353,30 @@ void refreshRegistry(bool force=false) {
     const double now=time_precise();
     auto* project=EnumProjects(-1,nullptr,0);
     if(!force && project==registryProject && now<registryNext) return;
-    registryNext=now+0.4;
+    registryNext=now+1.0;
     if(!project) {
-        tracks.clear(); arrangerCounts.clear(); registryProject=nullptr; registryChange=-1;
+        if(registryProject) {
+            tracks.clear(); arrangerCounts.clear(); registryProject=nullptr; registryChange=-1;
+            publishRegistry();
+        }
         return;
     }
+    // Refresh immediately on a project switch, but avoid routine inventory scans
+    // in the active project during playback/recording. Explicit operations may
+    // request an immediate read-only scan to validate a target.
+    if(!force && project==registryProject && (GetPlayStateEx(project)&5)!=0) {
+        ++registryTransportSkips;return;
+    }
     const int change=GetProjectStateChangeCount(project);
-    if(!force && project==registryProject && change==registryChange) return;
+    if(!force && project==registryProject && change==registryChange && cachedArrangerIDsMatch(project)) {
+        ++registryIdleSkips;return;
+    }
+    if(force) ++registryForcedScans;
     registryProject=project; registryChange=change;
     const double scanAt=time_precise();
     tracks.clear(); arrangerCounts.clear();
-    for(int i=0;i<CountTracks(project);++i) {
+    const int trackCount=CountTracks(project);
+    for(int i=0;i<trackCount;++i) {
         auto* tr=GetTrack(project,i);
         if(!tr) continue;
         Track entry;
@@ -341,7 +396,8 @@ void refreshRegistry(bool force=false) {
             !entry.recipe.empty() || entry.topline);
         const int inst=TrackFX_GetInstrument(tr);
         int knownCount=0, knownIndex=-1;
-        for(int f=0;f<TrackFX_GetCount(tr);++f) {
+        const int fxCount=TrackFX_GetCount(tr);
+        for(int f=0;f<fxCount;++f) {
             Fx effect;
             effect.index=f;
             effect.id=guid(TrackFX_GetFXGUID(tr,f));
@@ -355,13 +411,8 @@ void refreshRegistry(bool force=false) {
             if(effect.kind!=Kind::Other) {
                 if(!internal) entry.visible=true;
                 // Same parameter index and ID range as numbers2notes_gmem.lua.
-                if(TrackFX_GetNumParams(tr,f)>4) {
-                    const double value=TrackFX_GetParam(tr,f,4,nullptr,nullptr);
-                    if(std::isfinite(value) && value>=0.5 && value<512.5) {
-                        effect.arrangerID=static_cast<int>(std::floor(value+0.5));
-                        ++arrangerCounts[effect.arrangerID];
-                    }
-                }
+                effect.arrangerID=arrangerID(tr,f);
+                ++arrangerCounts[effect.arrangerID];
             } else if(inst<0 && knownInstrument(effect.ident)) {
                 ++knownCount;knownIndex=f;
             }
@@ -371,8 +422,17 @@ void refreshRegistry(bool force=false) {
             for(auto& fx:entry.fx) fx.instrument=fx.index==knownIndex;
         tracks.push_back(std::move(entry));
     }
+    publishRegistry();
     const double elapsed=(time_precise()-scanAt)*1000.0;
     ++registryScans; registryTotalMs+=elapsed; registryMaxMs=(std::max)(registryMaxMs,elapsed);
+}
+bool apiRefreshRegistry() {
+    refreshRegistry();
+    return registryProject && registryProject==EnumProjects(-1,nullptr,0) && registryGeneration>0;
+}
+bool apiRefreshRegistryNow() {
+    refreshRegistry(true);
+    return registryProject && registryProject==EnumProjects(-1,nullptr,0) && registryGeneration>0;
 }
 MediaTrack* resolveTrack(ReaProject* project,const std::string& id) {
     if(!project || project!=EnumProjects(-1,nullptr,0) || id.empty()) return nullptr;
@@ -437,7 +497,7 @@ void openToplineTrack(ReaProject* project,const std::string& id) {
 void diagnostics() {
     refreshRegistry(true);
     std::ostringstream report;
-    report<<"Numbers2Notes Core "<<kVersion<<" — Stage 1 test\n";
+    report<<"Numbers2Notes Core "<<kVersion<<" — Stage 2 test\n";
     report<<"Hub: "<<(managedRunning()?(guiOpen()?"running, GUI open":"running, GUI closed"):
                    running()?"running, unmanaged":"stopped")<<"\n";
     report<<"Lifecycle: "<<lastStatus<<"\n";
@@ -450,6 +510,8 @@ void diagnostics() {
     if(firstHeartbeatAt>0.0) report<<"  First heartbeat observed: "<<(firstHeartbeatAt-bootAt)<<" s\n";
     report<<"  Last script launch call: "<<lastLaunchMs<<" ms\n";
     report<<"  Registry scans: "<<registryScans<<", total "<<registryTotalMs<<" ms, max "<<registryMaxMs<<" ms\n";
+    report<<"  Registry skipped (unchanged): "<<registryIdleSkips<<", transport: "<<registryTransportSkips<<", forced: "<<registryForcedScans<<"\n";
+    report<<"  Shared inventory generation: "<<registryGeneration<<"\n";
     report<<"Active project tracks: "<<tracks.size()<<"\n";
     report<<"Arp/drum instance IDs:\n";
     int duplicates=0;
@@ -460,14 +522,15 @@ void diagnostics() {
         ++duplicates;
         report<<"  CONFLICT: ID "<<pair.first<<" used "<<pair.second<<" times\n";
     }
-    report<<"Duplicate IDs: "<<duplicates<<" (read-only detection; resolution is Stage 2)\n";
+    report<<"Duplicate IDs: "<<duplicates<<" (repair explicitly in Tracks; no automatic reassignment)\n";
+    for(const auto& pair:arrangerCounts) if(pair.first<1 || pair.first>512) report<<"  INVALID ID "<<pair.first<<" ("<<pair.second<<" instances)\n";
     report<<"gmem ownership: Numbers2Notes.lua (unchanged)\n";
     const std::string text=report.str();
     ShowConsoleMsg(text.c_str()); // User can select and copy the diagnostic report.
 }
 
 enum ActionIndex { Open, Mix, Topline, Close, Start, Quit, Restart, Status,
-                   BindOpen, BindMix, BindTopline, OpenTracks, BindTracks, ActionCount };
+                   BindOpen, BindMix, BindTopline, OpenTracks, BindTracks, ToggleGUI, BindToggle, ActionCount };
 struct Action { const char* key; const char* description; gaccel_register_t accel{}; int id=0; bool registered=false; };
 Action actions[ActionCount]={
     {"N2NCOREOpenGUI","Numbers2Notes: Open Numbers2Notes"},
@@ -482,7 +545,9 @@ Action actions[ActionCount]={
     {"N2NCOREBindMix","Numbers2Notes: Assign shortcut to Open N2N Mix"},
     {"N2NCOREBindTopline","Numbers2Notes: Assign shortcut to Open N2N Topline"},
     {"N2NCORETrackList","Numbers2Notes: Open N2N Tracks"},
-    {"N2NCOREBindTracks","Numbers2Notes: Assign shortcut to Open N2N Tracks"}
+    {"N2NCOREBindTracks","Numbers2Notes: Assign shortcut to Open N2N Tracks"},
+    {"N2NCOREToggleGUI","Numbers2Notes: Show / Hide Numbers2Notes"},
+    {"N2NCOREBindToggle","Numbers2Notes: Assign shortcut to Show / Hide Numbers2Notes"}
 };
 bool registerActions() {
     for(auto& action:actions) {
@@ -607,12 +672,14 @@ void menuHook(const char* name,HMENU menu,int flag) {
     if(flag==0) {
         auto root=appendSub(menu,"Numbers2Notes");
         appendAction(root,"Open Numbers2Notes",Open);
+        appendAction(root,"Show / Hide Numbers2Notes",ToggleGUI);
         appendAction(root,"Open N2N Mix",Mix);
         appendAction(root,"Open N2N Topline",Topline);
         appendAction(root,"Open N2N Tracks",OpenTracks);
         append(root,"",0,nullptr,true);
         auto keys=appendSub(root,"Key Commands");
         appendAction(keys,"Open Numbers2Notes...",BindOpen);
+        appendAction(keys,"Show / Hide Numbers2Notes...",BindToggle);
         appendAction(keys,"Open N2N Mix...",BindMix);
         appendAction(keys,"Open N2N Topline...",BindTopline);
         appendAction(keys,"Open N2N Tracks...",BindTracks);
@@ -645,13 +712,14 @@ bool commandHook(int id,int) {
             } else notifyFailure("Close the unmanaged Numbers2Notes script first.");
             break;
         case Status: diagnostics();break;
-        case BindOpen: case BindMix: case BindTopline: case BindTracks: {
-            const auto which=i==BindOpen?Open:i==BindMix?Mix:i==BindTopline?Topline:OpenTracks;
+        case BindOpen: case BindMix: case BindTopline: case BindTracks: case BindToggle: {
+            const auto which=i==BindOpen?Open:i==BindMix?Mix:i==BindTopline?Topline:i==BindTracks?OpenTracks:ToggleGUI;
             if(auto* section=SectionFromUniqueID(0))
                 DoActionShortcutDialog(mainHwnd,section,actions[which].id,-1);
             break;
         }
         case OpenTracks: if(!apiOpenTracks()) notifyFailure(lastStatus);break;
+        case ToggleGUI: if(!apiToggle()) notifyFailure(lastStatus);break;
         default: break;
         }
         return true;
@@ -706,6 +774,7 @@ void unload() {
     registerApis(false);
     unregisterActions();
     tracks.clear();
+    clear(kRegistrySection,"snapshot");clear(kRegistrySection,"generation");
     reg=nullptr;getApi=nullptr;
 }
 } // namespace
