@@ -1,8 +1,8 @@
 desc: N2N Drum Arranger
-version: 7.8.8
+version: 7.8.9
 author: Rock Kennedy
 about:
-  # N2N Drum Arranger v7.8.8 -
+  # N2N Drum Arranger v7.8.9 -
   GMEM song-form following, independent power switch, and pattern library.
 provides:[data] ../Data/DrumArranger/Busk Stop - Default.txt > AHS_Music_Tech/DrumArranger/Busk Stop - Default.txt
 provides:[data] ../Data/DrumArranger/Captain's Kit - Default.txt > AHS_Music_Tech/DrumArranger/Captain's Kit - Default.txt
@@ -161,7 +161,7 @@ slider17:0<-100,100,0.01>-N2N Mix Intensity
 slider18:0<-500,500,1>-Visual Sync (ms)
 
 @init
-version_display = "v7.8.8";
+version_display = "v7.8.9";
 init_gate = 0;
 
 fontsize = 12; // use 16 for PC and 11 for Mac
@@ -3212,6 +3212,8 @@ draw_power_button(power_x,power_y);
                         mem[ui_edit_tab] = gui_t;
                         mem[ui_locked_tab] == 0 ? mem[ui_locked_tab] = -1; 
                         last_tab_clk = time_precise(); last_tab_idx = gui_t;
+                        // Keep a manually browsed section available for editing until the song advances.
+                        hub_browse=1; hub_browse_request=gfx_requested_tab; hub_browse_source=gfx_requested_source;
                         needs_tab_update = 1;
                     );
                 );
@@ -3491,13 +3493,15 @@ centered_btn(draw_x, draw_y, item_w, "USE SUGGESTED") ? (
 
     // CLEAR
     item_w = BTN_W_CLEAR + 18;
-    tip_offer(draw_x,draw_y,item_w,btn_h,"Clear this section to silence, including during playback. Library > Inherit restores suggested notes.");
+    tip_offer(draw_x,draw_y,item_w,btn_h,"Clear this section and return to its suggested fallback, if any.");
     btn(draw_x, draw_y, item_w, "  CLEAR PATTERN") ? (
         memset(curr_pat_g_ptr, 0, vel_stride_tab); memset(curr_pat_v_ptr, 0, vel_stride_tab); memset(curr_pat_l_ptr, 0, vel_stride_tab);
-        mem[tab_mute_base+t_e]=2;
+        mem[tab_mute_base+t_e]=0;
         check_tab_population(t_e); flush_inventory_to_gmem(); needs_tab_update=1;
-        fb_tab=t_e; is_ghosting=0;
-        fb_pat_v_ptr=curr_pat_v_ptr; fb_pat_g_ptr=curr_pat_g_ptr; fb_pat_l_ptr=curr_pat_l_ptr;
+        fb_tab=get_active_fallback(t_e); is_ghosting=(fb_tab!=t_e);
+        fb_pat_v_ptr=vel_base+fb_tab*vel_stride_tab;
+        fb_pat_g_ptr=grid_base+fb_tab*vel_stride_tab;
+        fb_pat_l_ptr=step_len_base+fb_tab*vel_stride_tab;
     ); 
     draw_x += item_w + ui_gap_small; // Extra gap before grid settings
 
