@@ -1,5 +1,5 @@
 desc: N2N Drum Arranger
-version: 7.8.9
+version: 7.8.10
 author: Rock Kennedy
 about:
   # N2N Drum Arranger v7.8.9 -
@@ -3000,10 +3000,7 @@ draw_x += item_w + ui_gap_small;
 
 
 // GROOVE FOUND LATTER IN CODE
-item_w = 50;
-groovex = draw_x + 30;
-groovey = draw_y + 1;
-draw_x += item_w + ui_gap_small + 61;
+// Groove now appears with track mix indicators on the row editor.
 
 
 // Help
@@ -3153,14 +3150,6 @@ draw_power_button(power_x,power_y);
         
         (my_row == current_tab_row) ? (
             item_w = mem[tab_w_base + gui_t]; // Using item_w dynamically from tab width
-            current_tab_row==1 ? (
-                gfx_setfont(1,os_font,fontsize,'b');
-                gui_t==18 ? mix_hub_button(draw_x,row1_y+3,item_w-5,"INST",1) :
-                gui_t==19 ? mix_hub_button(draw_x,row1_y+3,item_w-5,"N2N",2) :
-                gui_t==20 ? mix_display(draw_x,row1_y+3,item_w-5,0) :
-                gui_t==27 ? mix_display(draw_x,row1_y+3,item_w-5,1) :
-                gui_t==75 ? mix_display(draw_x,row1_y+3,item_w-5,2);
-            );
             // Capture the actual drawn tab rectangles; no changes to layout or clicks.
             arrow_show && gui_t == arrow_req ? (
                 arrow_req_x = draw_x; arrow_req_y = draw_y;
@@ -3644,9 +3633,9 @@ btn(draw_x, draw_y, item_w, "   STRETCH") ? (
         gfx_setfont(1,os_font,fontsize,'b');
         gfx_measurestr("TRACK",track_tw,track_th);
         draw_text(track_label_x+(track_label_w-track_tw)/2,row1_y+(22-track_th)/2,"TRACK",lum>.5?0:1,lum>.5?0:1,lum>.5?0:1);
-        track_num_y=ROW2_Y; track_num_h=2*30+26;
+        track_num_y=ROW2_Y; track_num_h=30+26;
         sprintf(#track_num_text,"%d",track_num);
-        track_num_font=76;
+        track_num_font=52;
         gfx_setfont(1,os_font,track_num_font,'b');
         gfx_measurestr(#track_num_text,track_tw,track_th);
         track_num_scale=min(1,min((track_label_w-8)/max(1,track_tw),(track_num_h-4)/max(1,track_th)));
@@ -3657,6 +3646,8 @@ btn(draw_x, draw_y, item_w, "   STRETCH") ? (
         draw_text(track_label_x+(track_label_w-track_tw)/2,track_num_y+(track_num_h-track_th)/2,#track_num_text,1,1,1);
         gfx_setfont(1,os_font,fontsize,'b');
     );
+    mix_hub_button(track_label_x,ROW2_Y+60,42,"INST",1);
+    mix_hub_button(track_label_x+47,ROW2_Y+60,43,"N2N",2);
 
     // HALF SPEED (Conditional)
     curr_sub_val = eff_sub(mem[ui_edit_tab]);
@@ -3753,25 +3744,25 @@ ty = draw_y;
             strcpy(row_name_str_base + sel_r, ""); 
         ) 
     );
-    dr_p(270, ty-upser, "NOTE:", row_note_base+sel_r, 0, 127, 85);
-    dr_p(440, ty-upser, "CHAN:", row_chan_base+sel_r, 1, 16, 75); 
-    dr_p(610, ty-upser, "LENG:", row_len_base+sel_r, 0, 127, 75); 
-    dr_p(780, ty-upser, "LEVEL:",row_level_base+sel_r, 0, 100, 85);
-    dr_p(980, ty-upser, "HUM:", row_human_base+sel_r, -1, 100, 75);
-    dr_p(1180, ty-upser, "PUSH/PULL:", row_offs_base+sel_r, -50, 60, 125); 
-    
-    
-    gr_max = mem[LOCAL_GROOVE_DB + 32];
-    gr_x = groovex; 
-    gr_y = groovey;
-    gfx_set(0.7, 0.7, 0.7, 1);
-    gfx_x = gr_x; 
-    gfx_y = gr_y+2;
-    tip_offer(gr_x,gr_y,50,20,"Groove status: green active, grey none, red excessive.");
-gfx_drawstr("GRV:");
-    gr_max == 0 ? gfx_set(0.7 ,0.7 ,0.7, 1) : (gr_max > 1.0 ? gfx_set(1, 0, 0, 1) : gfx_set(0, 1, 0, 1));
-    gfx_circle(gr_x+43, gr_y+8, 5, 1);
-    
+    dr_p(250, ty-upser, "NOTE:", row_note_base+sel_r, 0, 127, 85);
+    dr_p(365, ty-upser, "CHAN:", row_chan_base+sel_r, 1, 16, 75);
+    dr_p(470, ty-upser, "LENG:", row_len_base+sel_r, 0, 127, 75);
+    dr_p(575, ty-upser, "LEVEL:",row_level_base+sel_r, 0, 100, 95);
+    dr_p(705, ty-upser, "HUM:", row_human_base+sel_r, -1, 100, 85);
+    dr_p(820, ty-upser, "PUSH/PULL:", row_offs_base+sel_r, -50, 60, 135);
+    // Match Arp's status strip coordinates and meter widths.
+    status_right=173+27*ttabw+special_tab_w-5;
+    status_int_x=status_right-stretch_w;
+    status_level_x=status_int_x-29;
+    gr_x=status_level_x-53; gr_y=ty-upser-4;
+    tip_offer(gr_x,gr_y,45,20,"Groove status: green active, grey none, red excessive.");
+    draw_text(gr_x,gr_y+4,"GRV:",.6,.6,.6);
+    gr_max=mem[LOCAL_GROOVE_DB+32];
+    gr_max==0?gfx_set(.3,.3,.3,1):gr_max>1?gfx_set(1,0,0,1):gfx_set(0,1,0,1);
+    gfx_circle(gr_x+38,gr_y+10,4.5,1);
+    mix_display(status_level_x,gr_y,24,0);
+    mix_display(status_int_x,gr_y,stretch_w,1);
+    mix_display(status_right+5,gr_y,90,2);
 
     ty+=12; 
     s_v=eff_sub(t_e); 
