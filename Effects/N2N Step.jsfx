@@ -1,8 +1,8 @@
-desc: N2N Drum Arranger
-version: 7.8.18
+desc: N2N Step
+version: 0.1.1
 author: Rock Kennedy
 about:
-  # N2N Drum Arranger v7.8.9 -
+  # N2N Step v0.1.1 -
   GMEM song-form following, independent power switch, and pattern library.
 provides:[data] ../Data/DrumArranger/Busk Stop - Default.txt > AHS_Music_Tech/DrumArranger/Busk Stop - Default.txt
 provides:[data] ../Data/DrumArranger/Captain's Kit - Default.txt > AHS_Music_Tech/DrumArranger/Captain's Kit - Default.txt
@@ -161,7 +161,7 @@ slider17:0<-100,100,0.01>-N2N Mix Intensity
 slider18:0<-500,500,1>-Visual Sync (ms)
 
 @init
-version_display = "v7.8.9";
+version_display = "v0.1.1";
 init_gate = 0;
 
 fontsize = 12; // use 16 for PC and 11 for Mac
@@ -2913,7 +2913,7 @@ gfx_setfont(1, os_font, titlefontsize + 3, 'b');
 bri = .9;
 
 
-draw_text(HDR_X+3, HDR_Y-5 , "N2N Drum Arranger", 0.2*bri,  1.0*bri,  1.0*bri);
+draw_text(HDR_X+3, HDR_Y-5 , "N2N Step", 0.88, 0.65, 1.0);
 gfx_setfont(0);
 
 
@@ -3942,7 +3942,7 @@ gx_s=220;
 
     // --- 2. DEF BAR (Right) ---
     rect(def_x, ty, def_w, def_h, 0.2, 0.2, 0.2, 1);
-    gfx_set(0.08, 0.4, 0.4, 1);
+    gfx_set(0.32, 0.20, 0.40, 1);
     val_h = floor((slider1 / 127) * (def_h - 2)); val_h < 2 ? val_h = 2;
     gfx_rect(def_x + 1, ty + def_h - val_h - 1, def_w - 2, val_h);
     gfx_set(1, 1, 1, 0.8); gfx_x = def_x + 3; gfx_y = ty; gfx_drawstr("DEF");
@@ -4358,8 +4358,8 @@ circle_hit = (
                 q_div = s_v/4; 
                 e_div = s_v/8;
                 one_brite = .5;
-                (s_i % s_v == 0) ? rect(cx_g, ry+1, cw_v-1, row_h-3, 0.20*one_brite, 1*one_brite, 1*one_brite, .8)
-                : (s_i % q_div == 0) ? rect(cx_g, ry+1, cw_v-1, row_h-3, 0.30, 0.30, 0.30, 1) 
+                (s_i % s_v == 0) ? rect(cx_g, ry+1, cw_v-1, row_h-3, 0.8*one_brite, 0.5*one_brite, 1*one_brite, 1)
+                : (s_i % q_div == 0) ? rect(cx_g, ry+1, cw_v-1, row_h-3, 0.40, 0.40, 0.40, 1) 
                 : (s_v == 32 && (s_i % e_div == 0)) ? rect(cx_g, ry+1, cw_v-1, row_h-3, .08, .08, .08, 1) 
                 : rect(cx_g, ry+1, cw_v-1, row_h-3, 0.15, 0.15, 0.15, 1);
             );
@@ -4664,7 +4664,7 @@ help_active ? (
     help_w = 550; help_h = 650; help_x = (gfx_w-help_w)/2; help_y = (gfx_h-help_h)/2;
     
     rect(help_x, help_y, help_w, help_h, 0.2, 0.2, 0.2, 1);
-    gfx_set(0.2*bri,  1.0*bri,  1.0*bri,1);
+    gfx_set(0.88, 0.65, 1.0,1);
     gfx_x = help_x+430; gfx_y = help_y+20; gfx_drawstr(version_display);
     gfx_set(1,1,1,1);
     gfx_x = help_x+20; gfx_y = help_y+20; gfx_drawstr("SCOPE OF SETTINGS:");
