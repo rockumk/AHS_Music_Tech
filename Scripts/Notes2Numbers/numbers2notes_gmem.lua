@@ -1,5 +1,5 @@
 -- @description numbers2notes_gmem
--- @version 1.9.71
+-- @version 1.9.72
 -- @author Rock Kennedy
 -- @noindex
 -- @about
@@ -447,7 +447,7 @@ end
 
 -- 5. Pattern library mailbox, serviced only while the Numbers2Notes GUI is running.
 -- Sparse note/channel/step/velocity/grid/duration tuples; never execute loaded text.
-local DRUM_LIB, ARP_LIB=6200000,6400000
+local DRUM_LIB, ARP_LIB, STEP_LIB=6200000,6400000,6800000
 local function valid_number(n,a,b)
     return type(n)=="number" and n==n and n>=a and n<=b
 end
@@ -457,8 +457,8 @@ local ARP_MODES = {[0]="Chords", [1]="Split", [2]="Bass"}
 local CATALOG_OFFSET, CATALOG_STRIDE, CATALOG_MAX, RECORD_SIZE = 100000, 16384, 100, 100
 local catalogues, catalog_poll = {}, -math.huge
 local library_poll = -math.huge
-local function pattern_path(is_arp, mode, factory)
-    local p=reaper.GetResourcePath().."/Data/AHS_Music_Tech/"..(is_arp and "Arp" or "DrumArranger").."/Patterns"
+local function pattern_path(is_arp, mode, factory, is_step)
+    local p=reaper.GetResourcePath().."/Data/AHS_Music_Tech/"..(is_step and "N2NStep" or is_arp and "Arp" or "DrumArranger").."/Patterns"
     if factory then p=p.."/Factory" end
     if is_arp then p=p.."/"..(ARP_MODES[mode] or ARP_MODES[0]) end
     reaper.RecursiveCreateDirectory(p,0)
@@ -480,8 +480,8 @@ local function browse_pattern_file(dir,title,extension)
 end
 local function update_catalogue(LIB,is_arp,mode)
     local r=reaper
-    local dir=pattern_path(is_arp,mode,true)
-    local extension=is_arp and ".n2arppat" or ".n2drumpat"
+    local dir=pattern_path(is_arp,mode,true,LIB==STEP_LIB)
+    local extension=LIB==STEP_LIB and ".n2steppat" or is_arp and ".n2arppat" or ".n2drumpat"
     local names={}
     -- Reset REAPER's cached directory enumeration before rescanning.
     r.EnumerateFiles(dir,-1)
@@ -518,9 +518,9 @@ local function update_catalogue(LIB,is_arp,mode)
 end
 local function service_pattern_library(LIB,is_arp)
     local r=reaper
-    local kind=is_arp and "arp" or "drum"
-    local extension=is_arp and ".n2arppat" or ".n2drumpat"
-    local signature=is_arp and "N2N_ARP_PATTERN 1" or "N2N_DRUM_PATTERN 1"
+    local kind=LIB==STEP_LIB and "Step" or is_arp and "arp" or "drum"
+    local extension=LIB==STEP_LIB and ".n2steppat" or is_arp and ".n2arppat" or ".n2drumpat"
+    local signature=LIB==STEP_LIB and "N2N_STEP_PATTERN 1" or is_arp and "N2N_ARP_PATTERN 1" or "N2N_DRUM_PATTERN 1"
     r.gmem_attach("N2N_Ecosystem_RSKennedy")
     r.gmem_write(LIB+8,r.time_precise())
     local op=r.gmem_read(LIB)
@@ -551,7 +551,7 @@ local function service_pattern_library(LIB,is_arp)
         local mode=is_arp and math.floor(r.gmem_read(LIB+13)) or 0
         if not ARP_MODES[mode] then error("Invalid Arp mode") end
         local factory=op==4 or op==6 or op==7
-        local dir=pattern_path(is_arp,mode,factory)
+        local dir=pattern_path(is_arp,mode,factory,LIB==STEP_LIB)
         if op==1 or op==4 then
             local accepted,name=r.GetUserInputs((op==4 and "Export factory " or "Save ")..kind.." pattern"..(is_arp and " ("..ARP_MODES[mode]..")" or ""),1,"Pattern name:", "My Pattern")
             if not accepted then r.gmem_write(LIB,0); return end
@@ -641,9 +641,11 @@ function export.ServicePatternLibrary()
         catalog_poll=now
         -- Directory access failures must not interfere with song-form publishing.
         pcall(update_catalogue,DRUM_LIB,false,0)
+        pcall(update_catalogue,STEP_LIB,false,0)
         for mode=0,2 do pcall(update_catalogue,ARP_LIB,true,mode) end
     end
     service_pattern_library(DRUM_LIB,false)
+    service_pattern_library(STEP_LIB,false)
     service_pattern_library(ARP_LIB,true)
 end
 
@@ -1944,13 +1946,14 @@ function DB.values(data,record)
     return a
 end
 function DB.pack_set(snapshot)
-    local out={DB.setsig,string.pack("<s4",snapshot.kit)}
+    local out={snapshot.t and snapshot.t.kind=="STEP" and "N2N_STEP_SET 1\n" or DB.setsig,string.pack("<s4",snapshot.kit)}
     for i=1,81 do out[#out+1]=string.pack("<s4",snapshot.records[i]) end
     return table.concat(out)
 end
-function DB.unpack_set(data)
-    if data:sub(1,#DB.setsig)~=DB.setsig then error("Not an N2N drum pattern set",0) end
-    local kit,pos=string.unpack("<s4",data,#DB.setsig+1)
+function DB.unpack_set(data,is_step)
+    local sig=is_step and "N2N_STEP_SET 1\n" or DB.setsig
+    if data:sub(1,#sig)~=sig then error("Incorrect arranger pattern set format",0) end
+    local kit,pos=string.unpack("<s4",data,#sig+1)
     if #kit>4096 then error("Invalid kit name",0) end
     local snapshot={kit=kit,records={}}
     for i=1,81 do
@@ -2082,22 +2085,25 @@ function DB.finish(session)
 end
 function DB.manual_choice(session,cmd)
     local r=reaper
-    local dir=r.GetResourcePath().."/Data/AHS_Music_Tech/DrumArranger/Pattern Sets"
+    local is_step=session.t.kind=="STEP"
+    local label=is_step and "Step" or "Drum"
+    local ext=is_step and ".n2stepset" or ".n2drumset"
+    local dir=r.GetResourcePath().."/Data/AHS_Music_Tech/"..(is_step and "N2NStep" or "DrumArranger").."/Pattern Sets"
     r.RecursiveCreateDirectory(dir,0)
     if cmd==1 then
-        local accepted,name=bulk_dialog.ask(session,"Save All Drum Patterns","Pattern set name",nil,"My Arrangement")
+        local accepted,name=bulk_dialog.ask(session,"Save All "..label.." Patterns","Pattern set name",nil,"My Arrangement")
         if not accepted then return false end
         name=name:match("^%s*(.-)%s*$")
         if name=="" or name=="." or name==".." or name:find("[/\\:*?\"<>|%c]") then error("Invalid pattern set name",0) end
-        if name:sub(-10):lower()~=".n2drumset" then name=name..".n2drumset" end
+        if name:sub(-#ext):lower()~=ext then name=name..ext end
         session.savepath=dir.."/"..name
         local f=io.open(session.savepath,"rb")
-        if f then f:close();if bulk_dialog.ask(session,"Replace Drum Pattern Set","Replace the existing pattern set?",{{"Replace",6},{"Cancel",7}})~=6 then return false end end
+        if f then f:close();if bulk_dialog.ask(session,"Replace "..label.." Pattern Set","Replace the existing pattern set?",{{"Replace",6},{"Cancel",7}})~=6 then return false end end
     else
         if r.GetPlayStateEx(session.project)~=0 then error("Stop playback before loading or restoring a drum pattern set.",0) end
-            local accepted,path=browse_pattern_file(dir,"Load Drum Pattern Set",".n2drumset")
+            local accepted,path=browse_pattern_file(dir,"Load "..label.." Pattern Set",ext)
             if not accepted then return false end
-            session.target=DB.unpack_set(DB.read(path,45000000))
+            session.target=DB.unpack_set(DB.read(path,45000000),is_step)
         if session.target.kit~=session.kit then
             local answer=bulk_dialog.ask(session,"Different Drum Kit","Saved kit: "..session.target.kit.."\nCurrent kit: "..session.kit.."\n\nSave your project first if you want to keep the current arrangement.",{{"Switch Kit & Load",6},{"Keep Current Kit & Load",7},{"Cancel",2}})
             if answer==2 then return false end
@@ -2223,7 +2229,7 @@ function DB.tick()
                 local inventory,counts=scan(project,true)
                 if counts[id]==1 then
                     for _,t in ipairs(inventory) do
-                        if t.kind=="DRUM" and t.id==id and locate(t)~=nil then bulk_dialog.start(DB,DB.begin,project,t,cmd,key);return end
+                        if (t.kind=="DRUM" or t.kind=="STEP") and t.id==id and locate(t)~=nil then bulk_dialog.start(DB,DB.begin,project,t,cmd,key);return end
                     end
                 end
             end
@@ -2413,7 +2419,7 @@ end
 transfer_busy=function()
     local r=reaper
     r.gmem_attach("N2N_Ecosystem_RSKennedy")
-    return DB.active~=nil or AB.active~=nil or r.gmem_read(DRUM_LIB)~=0 or r.gmem_read(ARP_LIB)~=0
+    return DB.active~=nil or AB.active~=nil or r.gmem_read(DRUM_LIB)~=0 or r.gmem_read(ARP_LIB)~=0 or r.gmem_read(STEP_LIB)~=0
 end
 local transfer_poll=-math.huge
 local transfer_initialized=false
