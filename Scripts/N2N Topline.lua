@@ -1,5 +1,5 @@
 -- @description N2N Topline
--- @version 5.6
+-- @version 5.7
 -- @author Rock Kennedy and Gemini 4 Hydrogen (which did an absolutely fabulous job of transforming the vision into solid Lua code)
 -- @about
 --   Numbers2Notes Topline Melody Editor (1200x640 minimum):
@@ -2004,6 +2004,33 @@ local function draw_3_layer_grid_and_notes(canvas_w, grid_bottom_y)
     px_per_qn=state.px_per_qn, draw_subdiv=false, draw_bass=true, collect_handles=true,
     playhead_top=state.titlebar_h + state.toolbar_h,
   })
+
+  -- Offscreen pitch indicators: only melody notes intersecting the visible time range.
+  local above, below = false, false
+  local half_note = get_note_visual_h() * 0.5
+  local first_qn, last_qn = screen_x_to_qn(left_x), screen_x_to_qn(right_x)
+  for _, n in ipairs(state.notes) do
+    if n.end_qn > first_qn and n.start_qn < last_qn then
+      local cy = pitch_center_screen_y(n.pitch)
+      if cy + half_note <= top_area + 2 then above = true end
+      if cy - half_note >= grid_bottom_y - 2 then below = true end
+      if above and below then break end
+    end
+  end
+  if grid_bottom_y - top_area >= 36 and (above or below) then
+    local bw, bh = 106, 16
+    local bx = math.max(left_x, right_x - bw - 5)
+    local function indicator(y, up)
+      set_col({0.09,0.09,0.09}, 0.96); draw_filled_roundrect(bx, y, bw, bh, 2)
+      set_col({0.97,0.80,0.43}, 1)
+      local y1, y2 = y + (up and 10 or 5), y + (up and 5 or 10)
+      gfx.line(bx+5,y1,bx+10,y2); gfx.line(bx+10,y2,bx+15,y1)
+      gfx.setfont(1, "Segoe UI", 11)
+      gfx.x, gfx.y = bx+20, y+2; gfx.drawstr(up and "Notes Above" or "Notes Below")
+    end
+    if above then indicator(top_area+2, true) end
+    if below then indicator(grid_bottom_y-bh-2, false) end
+  end
 
   if state.drag and state.drag.type == "node4_drag" and state.drag.hover_dst then
     local ok, msg = can_connect_notes(state.drag.note, state.drag.hover_dst)
