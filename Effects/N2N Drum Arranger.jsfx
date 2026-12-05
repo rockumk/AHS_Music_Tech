@@ -1,8 +1,8 @@
 desc: N2N Drum Arranger
-version: 7.8.7
+version: 7.8.8
 author: Rock Kennedy
 about:
-  # N2N Drum Arranger v7.8.7 -
+  # N2N Drum Arranger v7.8.8 -
   GMEM song-form following, independent power switch, and pattern library.
 provides:[data] ../Data/DrumArranger/Busk Stop - Default.txt > AHS_Music_Tech/DrumArranger/Busk Stop - Default.txt
 provides:[data] ../Data/DrumArranger/Captain's Kit - Default.txt > AHS_Music_Tech/DrumArranger/Captain's Kit - Default.txt
@@ -161,7 +161,7 @@ slider17:0<-100,100,0.01>-N2N Mix Intensity
 slider18:0<-500,500,1>-Visual Sync (ms)
 
 @init
-version_display = "v7.8.7";
+version_display = "v7.8.8";
 init_gate = 0;
 
 fontsize = 12; // use 16 for PC and 11 for Mac
@@ -3491,9 +3491,13 @@ centered_btn(draw_x, draw_y, item_w, "USE SUGGESTED") ? (
 
     // CLEAR
     item_w = BTN_W_CLEAR + 18;
-    btn(draw_x, draw_y, item_w, "  CLEAR PATTERN") ? ( 
+    tip_offer(draw_x,draw_y,item_w,btn_h,"Clear this section to silence, including during playback. Library > Inherit restores suggested notes.");
+    btn(draw_x, draw_y, item_w, "  CLEAR PATTERN") ? (
         memset(curr_pat_g_ptr, 0, vel_stride_tab); memset(curr_pat_v_ptr, 0, vel_stride_tab); memset(curr_pat_l_ptr, 0, vel_stride_tab);
-        mem[tab_mute_base + t_e] = 0; scan_active_tab(); needs_tab_update = 1;
+        mem[tab_mute_base+t_e]=2;
+        check_tab_population(t_e); flush_inventory_to_gmem(); needs_tab_update=1;
+        fb_tab=t_e; is_ghosting=0;
+        fb_pat_v_ptr=curr_pat_v_ptr; fb_pat_g_ptr=curr_pat_g_ptr; fb_pat_l_ptr=curr_pat_l_ptr;
     ); 
     draw_x += item_w + ui_gap_small; // Extra gap before grid settings
 
