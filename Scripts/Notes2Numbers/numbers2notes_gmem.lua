@@ -1,5 +1,5 @@
 -- @description numbers2notes_gmem
--- @version 1.9.69
+-- @version 1.9.70
 -- @author Rock Kennedy
 -- @noindex
 -- @about
@@ -791,7 +791,7 @@ local function locate(t)
     end
 end
 -- UI requests from the arranger: per-instance key, command, timestamp, payload.
--- 1 instrument, 2 hub, 3 mixer, 4 section playback (tab*3 + pre-roll bars), 5 stop, 6 pause.
+-- 1 instrument, 2 hub, 3 mixer, 4 section playback (tab*3 + pre-roll bars), 5 stop, 6 pause, 7 panic, 8 go to section bar (tab*3).
 local HUB_UI_BASE=8320000
 local pending_arranger_play
 local arranger_ui_poll=-math.huge
@@ -824,9 +824,10 @@ local function service_pending_arranger_play(project,now)
     r.SetEditCurPos2(project,p.target,true,false)
     r.Main_OnCommand(1007,0)
 end
-local function play_arranger_section(project, id, key, stamp, payload, stretched_index)
+local function play_arranger_section(project, id, key, stamp, payload, stretched_index, seek_only)
     local r=reaper
     if type(stretched_index)~="function" or payload~=math.floor(payload) or payload<3 or payload>236 then return end
+    if seek_only and r.GetPlayStateEx(project)~=0 then arranger_play_failed(id,key,stamp,payload); return end
     local tab,preroll=math.floor(payload/3),payload%3
     -- Rebuild from the active project's rendered regions before resolving the request.
     if not export.PublishSongForm(stretched_index,true) or r.gmem_read(FORM_BASE+10+id)~=key then
@@ -856,8 +857,14 @@ local function play_arranger_section(project, id, key, stamp, payload, stretched
         local _,measure=r.TimeMap2_timeToBeats(project,target)
         target=r.TimeMap2_beatsToTime(project,0,math.max(0,measure-preroll))
     end
-    pending_arranger_play=nil
     target=math.max(0,target)
+    if seek_only then
+        if r.GetPlayStateEx(project)~=0 then arranger_play_failed(id,key,stamp,payload); return end
+        pending_arranger_play=nil
+        r.SetEditCurPos2(project,target,true,false)
+        return
+    end
+    pending_arranger_play=nil
     if r.GetPlayStateEx(project)~=0 then
         r.Main_OnCommand(1016,0)
         local now=r.time_precise()
@@ -883,7 +890,7 @@ function export.ServiceArrangerUIRequests(stretched_index,panic)
         if cmd~=0 then
             local key,stamp,payload=r.gmem_read(base),r.gmem_read(base+2),r.gmem_read(base+3)
             r.gmem_write(base+1,0)
-            if (cmd==1 or cmd==2 or cmd==3 or cmd==4 or cmd==5 or cmd==6 or cmd==7) and key>0 and key==r.gmem_read(REG_BASE+id) and math.abs(now-stamp)<2 then
+            if (cmd==1 or cmd==2 or cmd==3 or cmd==4 or cmd==5 or cmd==6 or cmd==7 or cmd==8) and key>0 and key==r.gmem_read(REG_BASE+id) and math.abs(now-stamp)<2 then
                 local inventory,counts=scan(project,true)
                 if counts[id]==1 then
                     for _,t in ipairs(inventory) do
@@ -891,6 +898,7 @@ function export.ServiceArrangerUIRequests(stretched_index,panic)
                             if cmd==2 then raise=true
                             elseif cmd==3 then mix=true
                             elseif cmd==4 then play_arranger_section(project,id,key,stamp,payload,stretched_index)
+                            elseif cmd==8 then play_arranger_section(project,id,key,stamp,payload,stretched_index,true)
                             elseif cmd==7 then
                                 if type(panic)=="function" then panic(false) end
                             elseif cmd==5 then
