@@ -1,8 +1,8 @@
 desc: N2N Drum Arranger
-version: 7.8.4
+version: 7.8.5
 author: Rock Kennedy
 about:
-  # N2N Drum Arranger v7.8.4 -
+  # N2N Drum Arranger v7.8.5 -
   GMEM song-form following, independent power switch, and pattern library.
 provides:[data] ../Data/DrumArranger/Busk Stop - Default.txt > AHS_Music_Tech/DrumArranger/Busk Stop - Default.txt
 provides:[data] ../Data/DrumArranger/Captain's Kit - Default.txt > AHS_Music_Tech/DrumArranger/Captain's Kit - Default.txt
@@ -161,7 +161,7 @@ slider17:0<-100,100,0.01>-N2N Mix Intensity
 slider18:0<-500,500,1>-Visual Sync (ms)
 
 @init
-version_display = "v7.8.4";
+version_display = "v7.8.5";
 init_gate = 0;
 
 fontsize = 12; // use 16 for PC and 11 for Mac
@@ -2972,7 +2972,7 @@ draw_x += item_w + ui_gap_small;
 item_w = GW_HEIGHT_W + 53;
 tip_offer(draw_x,draw_y,item_w,20,"Drag to switch to manual layout and adjust drum row height.");
 mb && !p_mb && mx>=draw_x && mx<draw_x+item_w && my>=draw_y && my<draw_y+20 && slider13==0 ? (slider13=1;sliderchange(slider13););
-dr_glob(17, draw_x, draw_y, item_w, "H:", slider13==0 ? max(10,min(30,floor((gfx_h-grid_y)/auto_kit_rows()))) : slider11, 10, 30, 0, 0, -1, 0, 11);
+dr_glob(17, draw_x, draw_y, item_w, "H:", slider13==0 ? max(10,floor(max(0,gfx_h-grid_y)/auto_kit_rows())) : slider11, 10, 30, 0, 0, -1, 0, 11);
 draw_x += item_w + ui_gap_small;
 
 // Inst ID
@@ -4080,7 +4080,7 @@ gx_s=220;
     ruler_y = ty + 72;
     grid_y = ruler_y + ruler_h + gap_h;
     layout_rows = slider13==0 ? auto_kit_rows() : MAX_ROWS;
-    slider13==0 ? grid_height=max(10,min(30,floor(max(0,gfx_h-grid_y)/layout_rows)));
+    slider13==0 ? grid_height=max(10,floor(max(0,gfx_h-grid_y)/layout_rows));
     row_h = grid_height;
     is_half = eff_half(t_e);
     raw_steps_per_bar = st_v / eff_bars(t_e);
@@ -4199,12 +4199,11 @@ gx_s=220;
     gfx_set(0,0,0,1); 
     gfx_rect(0, grid_y, gfx_w, max(0,gfx_h - grid_y));
     r_v = 0; 
-    rowfontsize = grid_height - 1;
-    rowfontsize > 17 ? ( rowfontsize = 17; textoffset = (grid_height * .45) - 7; ) : (textoffset = (grid_height * .12) - 1) ;
-    
-    gfx_setfont(1, "Helvetica", rowfontsize, 'b') ;    
-    
-    circleoffset = .45 * grid_height;
+    rowfontsize = min(17,grid_height-1);
+    gfx_setfont(1, "Helvetica", rowfontsize, 'b');
+    gfx_measurestr("Mg", row_text_w, row_text_h);
+    textoffset = max(0,floor((row_h-row_text_h)/2));
+    circleoffset = row_h*.5;
     loop(visible_rows,
         r_g = r_v + scroll_offset; 
         ry = grid_y + r_v*row_h;
