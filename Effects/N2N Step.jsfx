@@ -1,8 +1,8 @@
 desc: N2N Step
-version: 0.1.7
+version: 0.1.8
 author: Rock Kennedy
 about:
-  # N2N Step v0.1.7 -
+  # N2N Step v0.1.8 -
   GMEM song-form following, independent power switch, and pattern library.
 
 
@@ -28,9 +28,10 @@ slider16:0<-100,100,0.01>-N2N Mix Position
 slider17:0<-100,100,0.01>-N2N Mix Intensity
 slider18:250<-500,500,1>-Visual Sync (ms)
 slider19:0<-50,60,1>-Global Push/Pull
+slider14:0<0,1,1{Chromatic,Diatonic}>-Note View
 
 @init
-version_display = "v0.1.7";
+version_display = "v0.1.8";
 init_gate = 0;
 
 fontsize = 12; // use 16 for PC and 11 for Mac
@@ -1322,6 +1323,10 @@ lib_new_chan=mem_pos; mem_pos+=MAX_ROWS;
 row_stretch_v=mem_pos; mem_pos+=MAX_STEPS;
 row_stretch_g=mem_pos; mem_pos+=MAX_STEPS;
 row_stretch_l=mem_pos; mem_pos+=MAX_STEPS;
+step_view=mem_pos; mem_pos+=MAX_ROWS;
+step_seam=mem_pos; mem_pos+=MAX_ROWS;
+step_rank=mem_pos; mem_pos+=MAX_ROWS;
+step_previous_mode=-1;
 row_clip_valid=0;
 bank_epoch+=1; bank_stage_token=0; bank_announce_at=0;
 form_count=0; form_rev=-1;
@@ -3308,6 +3313,7 @@ t_e = mem[ui_edit_tab];
     );
     draw_x += item_w + ui_gap_small;
 
+    step_toggle_x=draw_x-50-ui_gap_small;
     // LIBRARY: match the drawn width of Intro A (tab allocation minus its gap).
     item_w=mem[tab_w_base+1]-ui_gap_small;
     tip_offer(draw_x,draw_y,item_w,btn_h,"Save, load or browse patterns, complete sets.");
@@ -3316,6 +3322,7 @@ centered_btn(draw_x,draw_y,item_w,"LIBRARY") ? (
         show_pattern_library(t_e);
     );
     draw_x+=item_w+ui_gap_small;
+    step_toggle_w=draw_x-step_toggle_x-ui_gap_small;
     // ACCEPT SUGGESTED
     // Three tab columns, at the standard button font size.
     item_w = 3*ttabw-ui_gap_small;
@@ -3576,41 +3583,24 @@ ty = draw_y;
     t_e = mem[ui_edit_tab]; 
     sel_r = mem[ui_selected_row]; 
     sel_r = max(0,min(MAX_ROWS-1,floor(sel_r))); mem[ui_selected_row]=sel_r;
-    ty+=25; 
-    pk_w = (gfx_w-20)/128;
-    // Keyboard must own the initial mouse-down; other drags cannot audition
-    // or change the row note when they cross into the piano keyboard.
-    (mb && !p_mb && !rmb && capture_id==0 && mx>=10 && mx<gfx_w-10 && my>=ty && my<ty+32) ? (
-        capture_id=2001;
+    ty+=25;
+    // Two-state selector in the former piano keyboard area.
+    step_tw=step_toggle_w/2;
+    rect(step_toggle_x,ty,step_toggle_w,22,.19,.19,.19,1);
+    rect(step_toggle_x+slider14*step_tw,ty,step_tw-1,22,.43,.27,.57,1);
+    gfx_setfont(1,os_font,10,'b');
+    gfx_measurestr("CHROMATIC",step_txtw,step_txth);
+    draw_text(step_toggle_x+(step_tw-step_txtw)/2,ty+5,"CHROMATIC",1,1,1);
+    gfx_measurestr("DIATONIC",step_txtw,step_txth);
+    draw_text(step_toggle_x+step_tw+(step_tw-step_txtw)/2,ty+5,"DIATONIC",1,1,1);
+    mb && !p_mb && !rmb && mx>=step_toggle_x && mx<step_toggle_x+step_toggle_w && my>=ty && my<ty+22 ? (
+        slider14=mx>=step_toggle_x+step_tw;
+        sliderchange(slider14);
     );
-    rect(10, ty, gfx_w-20, 32, 0.02, 0.02, 0.02, 1);
-    i_p=0; 
-    loop(128,
-        px=10+i_p*pk_w; 
-        m=i_p%12; 
-        is_blk=(m==1||m==3||m==6||m==8||m==10); 
-        is_sel = (mem[row_note_base+sel_r] == i_p);
-        is_blk ? ( 
-            is_sel ? rect(px, ty, pk_w-1, 30, 0.22, 0.52, 0.64, 1) : rect(px, ty, pk_w-1, 30, 0.2, 0.2, 0.2, 1);
-        ) : ( 
-            is_sel ? rect(px, ty, pk_w-1, 30, 0.46, 0.78, 0.88, 1) : rect(px, ty, pk_w-1, 30, 0.8, 0.8, 0.8, 1);
-        );
-        is_hover = (mx>=px && mx<px+pk_w && my>=ty && my<ty+32);
-        (mb && capture_id==2001 && is_hover && (p_mb == 0 || last_preview_note != i_p)) ? ( 
-            mem[row_note_base+sel_r]=i_p; 
-            preview_note = i_p; 
-            preview_chan = mem[row_chan_base+sel_r]; 
-            preview_vel = 100; 
-            preview_trig = 1; 
-            last_preview_note = i_p; 
-        );
-        i_p+=1;
-    );
-    mb == 0 ? last_preview_note = -1;
-    ty+=44; 
+    ty+=34;
     upser = 5;
     gfx_setfont(1, os_font, fontsize, 'b'); 
-    draw_text(10, ty-upser, "DRUM:", 0.7,0.7,0.7); 
+    draw_text(10, ty-upser, "NOTE:", 0.7,0.7,0.7); 
     strlen(row_name_str_base + sel_r * str_size) > 0 ? (
         strcpy(#dn_cur, row_name_str_base + sel_r * str_size);
     ) : (
@@ -3620,15 +3610,6 @@ ty = draw_y;
     gfx_x=65;
     gfx_y=ty-upser;
     gfx_drawstr(#dn_cur);
-    // FIX: Added p_rmb==0 and capture_id==0 protection
-    (rmb && p_rmb==0 && capture_id==0 && mx>=65 && mx<160 && my>=ty && my<ty+20) ? (
-    sel = gfx_showmenu(#name_menu);
-    sel > 0 ? (
-            mem[row_name_idx+sel_r] = sel-1; 
-            strcpy(row_name_str_base + sel_r, ""); 
-        ) 
-    );
-    dr_p(250, ty-upser, "NOTE:", row_note_base+sel_r, 0, 127, 85);
     dr_p(365, ty-upser, "CHAN:", row_chan_base+sel_r, 1, 16, 75);
     dr_p(470, ty-upser, "LENG:", row_len_base+sel_r, 0, 127, 75);
     dr_p(575, ty-upser, "LEVEL:",row_level_base+sel_r, 0, 100, 95);
@@ -3972,7 +3953,24 @@ gx_s=220;
     gap_h = 2;
     ruler_y = ty + 72;
     grid_y = ruler_y + ruler_h + gap_h;
-    layout_rows = slider13==0 ? auto_kit_rows() : MAX_ROWS;
+    // Build a display-only mapping; hidden accidentals occupy zero height.
+    step_extent=slider13==0 ? auto_kit_rows() : MAX_ROWS;
+    step_center_row=-1;
+    step_previous_mode>=0 && step_previous_mode!=slider14 && step_previous_count>0 ? (
+        step_center_row=mem[step_view+min(step_previous_count-1,max(0,floor(slider8+visible_rows*.5)))];
+    );
+    step_n=0; step_i=0;
+    loop(step_extent,
+        mem[step_rank+step_i]=step_n;
+        mem[step_seam+step_i]=-1;
+        slider14==1 && mem[row_color_base+step_i]==17 && step_i>0 && step_i<step_extent-1 ? (
+            mem[step_seam+step_i]=step_n;
+        ) : (
+            mem[step_view+step_n]=step_i; step_n+=1;
+        );
+        step_i+=1;
+    );
+    layout_rows=max(1,step_n);
     slider13==0 ? grid_height=auto_row_height(gfx_h-grid_y,layout_rows);
     row_h = grid_height;
     is_half = eff_half(t_e);
@@ -4054,6 +4052,8 @@ gx_s=220;
     
     visible_rows = min(slider13==0 ? auto_view_rows(gfx_h-grid_y,layout_rows) : slider7, rows_that_fit);
     visible_rows = max(0,visible_rows);
+    step_center_row>=0 ? slider8=max(0,mem[step_rank+step_center_row]-floor(visible_rows*.5));
+    step_previous_count=step_n; step_previous_mode=slider14;
     scroll_val = slider8;
     max_scroll = max(0,layout_rows - visible_rows); 
     max_scroll < 0 ? max_scroll = 0;
@@ -4098,7 +4098,7 @@ gx_s=220;
     textoffset = max(0,floor((row_h-row_text_h)/2));
     circleoffset = row_h*.5;
     loop(visible_rows,
-        r_g = r_v + scroll_offset; 
+        r_g = mem[step_view+r_v+scroll_offset]; 
         ry = grid_y + r_v*row_h;
         r_g==sel_r ? 
             rect(10, ry, gx_w+gx_s-10, row_h-1, 0.12, 0.12, 0.12, 1) : 
@@ -4137,55 +4137,12 @@ gx_s=220;
         
         
         
-circle_hit = (
-    (mx-circle_x)*(mx-circle_x) + (my-circle_y)*(my-circle_y)
-    <= (circle_r+4)*(circle_r+4)
-);
-
-(mb && p_mb==0 && circle_hit && my>=ry && my<ry+row_h) ? (
-    color_popup_active = 1;
-    color_popup_x = mx;
-    color_popup_y = my;
-    color_popup_row = r_g;
-);
-            
-            
-            
-            
-            // FIX: Added p_rmb==0 and capture_id==0 protection
-            (rmb && p_rmb==0 && capture_id==0 && mx>=60 && mx<gx_s && my>=ry && my<ry+row_h) ? (
-            c_sel = gfx_showmenu(#name_menu);
-            c_sel > 0 ? (
-            mem[row_name_idx+r_g] = c_sel-1;
-            strcpy(STRING_SLOT_ID, "");
-            ); 
-        );
         (mb && p_mb == 0 && capture_id == 0 && !color_popup_active && mx<gx_s && my>=ry && my<ry+row_h && !rmb && !(mx>=48 && mx<58) && !(mx>=65 && mx<165)) ? ( 
             mx<28 ? mem[row_mute_base+r_g] = !mem[row_mute_base+r_g] : 
             mx<45 ? mem[row_solo_base+r_g] = !mem[row_solo_base+r_g] : 
             ( 
                 mem[ui_selected_row] = r_g; 
                 mem[ui_vel_edit_all] = 0;
-            ); 
-        );
-        (mb && p_mb==0 && !ui_lock && mx>=row_drag_x0 && mx<row_drag_x1 && my>=ry && my<ry+row_h && !rmb && (mouse_cap & 16)) ? ( 
-            row_drag_active = 1; 
-            row_drag_last_y = my; 
-            row_drag_anchor = r_g; 
-            capture_id = 42424; 
-        );
-        (mb && capture_id == 42424 && row_drag_active) ? ( 
-            dy = my - row_drag_last_y; 
-            abs(dy) >= (row_h*0.5) ? ( 
-                dir = dy > 0 ? 1 : -1; 
-                tgt = row_drag_anchor + dir; 
-                (tgt >= 0 && tgt < MAX_ROWS) ? ( 
-                    swap_rows(row_drag_anchor, tgt); 
-                    row_drag_anchor = tgt; 
-                    row_drag_last_y = my; 
-                ) : ( 
-                    row_drag_last_y = my; 
-                ); 
             ); 
         );
         get_palette_values(mem[row_color_base+r_g]); 
@@ -4288,16 +4245,66 @@ circle_hit = (
         r_v+=1;
     );
     
+    // Paint accidental notes over the adjoining lanes after the ordinary grid.
+    // Equal-width two-color stripes; use the ordinary velocity brightness curve.
+    slider14==1 ? (
+        step_i=0;
+        loop(step_extent,
+            step_k=mem[step_seam+step_i];
+            step_k>scroll_offset && step_k<scroll_offset+visible_rows ? (
+                step_y=grid_y+(step_k-scroll_offset)*row_h;
+                step_h=max(3,row_h-3);
+                step_s=0;
+                loop(st_v,
+                    step_idx=step_i*vel_stride_row+step_s;
+                    mem[curr_pat_g_ptr+step_idx] ? (
+                        step_x=gx_s+step_s*cw_v;
+                        step_w=max(1,cw_v*min(max(1,mem[curr_pat_l_ptr+step_idx]),st_v-step_s)-1);
+                        step_vel=mem[curr_pat_v_ptr+step_idx]; step_vel<=0 ? step_vel=slider1;
+                        step_b=.5+.5*step_vel/127;
+                        get_palette_values(mem[row_color_base+step_i-1]);
+                        gfx_set(cr*step_b,cg*step_b,cb*step_b,1);
+                        gfx_rect(step_x,step_y-step_h/2,step_w,step_h);
+                        get_palette_values(mem[row_color_base+step_i+1]);
+                        gfx_set(cr*step_b,cg*step_b,cb*step_b,1);
+                        // Rasterize clipped diagonal bands with one-pixel scanlines.
+                        step_d=max(2,floor(step_h/3));
+                        step_yy=0;
+                        loop(ceil(step_h),
+                            step_xx=-step_d*2+step_yy%(step_d*2);
+                            while(step_xx<step_w)(
+                                step_l=max(0,step_xx); step_r=min(step_w,step_xx+step_d);
+                                step_r>step_l ? gfx_rect(step_x+step_l,step_y-step_h/2+step_yy,step_r-step_l,1);
+                                step_xx+=step_d*2;
+                            );
+                            step_yy+=1;
+                        );
+                        gfx_highlight_actual && gfx_phase_step==step_s ? (
+                            gfx_set(1,1,1,.95); gfx_rect(step_x,step_y-step_h/2,step_w,step_h);
+                        );
+                    );
+                    step_s+=1;
+                );
+                alt_dn && mx>=gx_s && mx<gx_s+gx_w && abs(my-step_y)<=max(2,row_h*.25) ? (
+                    gfx_set(1,1,1,.65);
+                    step_x=gx_s;
+                    while(step_x<gx_s+gx_w)(gfx_line(step_x,step_y,min(step_x+5,gx_s+gx_w),step_y);step_x+=9;);
+                );
+            );
+            step_i+=1;
+        );
+    );
+
     // Octave landmarks are derived from MIDI pitch, not map label text.
     // MIDI C0 numbering here follows the conventional C4 = MIDI 60.
     // Separate pass keeps separators visible above the grid cells.
     oct_i=0;
     loop(visible_rows,
-        oct_r=floor(scroll_offset)+oct_i;
+        oct_r=mem[step_view+floor(scroll_offset)+oct_i];
         oct_note=mem[row_note_base+oct_r];
         oct_y=grid_y+oct_i*row_h;
         oct_note>=0 && oct_note<128 ? (
-            oct_i>0 && floor(mem[row_note_base+oct_r-1]/12)!=floor(oct_note/12) ? (
+            oct_i>0 && floor(mem[row_note_base+mem[step_view+floor(scroll_offset)+oct_i-1]]/12)!=floor(oct_note/12) ? (
                 rect(10,oct_y-1,gx_s+gx_w-10,1,1,1,1,.28);
             );
             // Anchor the number to the octave center (pitch class 5).
@@ -4350,7 +4357,17 @@ circle_hit = (
         rel_x = mx - gx_s; rel_y = my - grid_y; 
         hov_col = floor(rel_x / cw_v); 
         hov_vis_row = floor(rel_y / row_h); 
-        hov_row = hov_vis_row + slider8; // add scroll offset
+        hov_row=mem[step_view+hov_vis_row+slider8];
+        slider14==1 ? (
+            step_hit=0;
+            loop(step_extent,
+                step_k=mem[step_seam+step_hit];
+                step_k>slider8 && step_k<slider8+visible_rows && abs(rel_y-(step_k-slider8)*row_h)<=max(2,row_h*.25) ? (
+                    (alt_dn || (hov_col>=0 && hov_col<st_v && mem[curr_pat_g_ptr+step_hit*vel_stride_row+hov_col])) ? hov_row=step_hit;
+                );
+                step_hit+=1;
+            );
+        );
 
         (hov_col >= 0 && hov_col < st_v && hov_row >= 0 && hov_row < MAX_ROWS) ? (
             idx = hov_row * vel_stride_row + hov_col;
@@ -4438,7 +4455,17 @@ circle_hit = (
         rel_x = mx - gx_s; rel_y = my - grid_y; 
         hov_col = floor(rel_x / cw_v); 
         hov_vis_row = floor(rel_y / row_h); 
-        hov_row = hov_vis_row + slider8;
+        hov_row=mem[step_view+hov_vis_row+slider8];
+        slider14==1 ? (
+            step_hit=0;
+            loop(step_extent,
+                step_k=mem[step_seam+step_hit];
+                step_k>slider8 && step_k<slider8+visible_rows && abs(rel_y-(step_k-slider8)*row_h)<=max(2,row_h*.25) ? (
+                    (alt_dn || (hov_col>=0 && hov_col<st_v && mem[curr_pat_g_ptr+step_hit*vel_stride_row+hov_col])) ? hov_row=step_hit;
+                );
+                step_hit+=1;
+            );
+        );
         
         (hov_col >= 0 && hov_col < st_v && hov_row >= 0 && hov_row < MAX_ROWS) ? (
             target_idx = hov_row * vel_stride_row + hov_col;
@@ -4481,7 +4508,17 @@ circle_hit = (
         rel_x = mx - gx_s; rel_y = my - grid_y; 
         hov_col = floor(rel_x / cw_v); 
         hov_vis_row = floor(rel_y / row_h); 
-        hov_row = hov_vis_row + slider8;
+        hov_row=mem[step_view+hov_vis_row+slider8];
+        slider14==1 ? (
+            step_hit=0;
+            loop(step_extent,
+                step_k=mem[step_seam+step_hit];
+                step_k>slider8 && step_k<slider8+visible_rows && abs(rel_y-(step_k-slider8)*row_h)<=max(2,row_h*.25) ? (
+                    (alt_dn || (hov_col>=0 && hov_col<st_v && mem[curr_pat_g_ptr+step_hit*vel_stride_row+hov_col])) ? hov_row=step_hit;
+                );
+                step_hit+=1;
+            );
+        );
 
         (hov_col >= 0 && hov_col < st_v && hov_row >= 0 && hov_row < MAX_ROWS) ? (
             target_idx = hov_row * vel_stride_row + hov_col;
