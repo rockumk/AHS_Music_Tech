@@ -1,5 +1,5 @@
 desc:N2N Arp
-version: 12.4.5
+version: 12.4.6
 author: Rock Kennedy
 about:
   # N2N Arp v12.4.2
@@ -3260,12 +3260,6 @@ x2 += item_w + ui_gap_small;
     
     
     item_w = 113;
-    tip_offer(x2,ctrl_y,item_w,18,"Drag to vary timing and velocity in this pattern.");
-dr_pat_mem(x2, ctrl_y, item_w, "PAT HUMANIZE:", eff_hum(t_e), 0, 25, hum_ov_base + t_e, 3);
-    x2 += item_w + ui_gap_small;
-    
-
-    item_w = 113;
     sw_x = x2; 
     tip_offer(sw_x,ctrl_y,114,19,"Swing: M uses a manual override; P follows the global swing.");
 draw_text(sw_x, ctrl_y+2, "SWING:", 0.7,0.7,0.7); is_sw_local = (mem[swing_ov_base+t_e] >= 0);
@@ -3286,6 +3280,11 @@ draw_text(sw_x, ctrl_y+2, "SWING:", 0.7,0.7,0.7); is_sw_local = (mem[swing_ov_ba
 );
 
 x2 += item_w + ui_gap_small;
+
+    item_w = 113;
+    tip_offer(x2,ctrl_y,item_w,18,"Drag to vary timing and velocity in this pattern.");
+dr_pat_mem(x2, ctrl_y, item_w, "PAT HUMANIZE:", eff_hum(t_e), 0, 25, hum_ov_base + t_e, 3);
+    x2 += item_w + ui_gap_small;
 
 
 
