@@ -1,8 +1,8 @@
 desc: N2N Step
-version: 0.1.2
+version: 0.1.3
 author: Rock Kennedy
 about:
-  # N2N Step v0.1.2 -
+  # N2N Step v0.1.3 -
   GMEM song-form following, independent power switch, and pattern library.
 provides:[data] ../Data/DrumArranger/Busk Stop - Default.txt > AHS_Music_Tech/DrumArranger/Busk Stop - Default.txt
 provides:[data] ../Data/DrumArranger/Captain's Kit - Default.txt > AHS_Music_Tech/DrumArranger/Captain's Kit - Default.txt
@@ -162,7 +162,7 @@ slider18:0<-500,500,1>-Visual Sync (ms)
 slider19:0<-50,60,1>-Global Push/Pull
 
 @init
-version_display = "v0.1.2";
+version_display = "v0.1.3";
 init_gate = 0;
 
 fontsize = 12; // use 16 for PC and 11 for Mac
@@ -4366,7 +4366,7 @@ circle_hit = (
                 e_div = s_v/8;
                 one_brite = .5;
                 (s_i % s_v == 0) ? rect(cx_g, ry+1, cw_v-1, row_h-3, 0.8*one_brite, 0.5*one_brite, 1*one_brite, 1)
-                : (s_i % q_div == 0) ? rect(cx_g, ry+1, cw_v-1, row_h-3, 0.40, 0.40, 0.40, 1) 
+                : (s_i % q_div == 0) ? rect(cx_g, ry+1, cw_v-1, row_h-3, 0.22, 0.22, 0.22, 1) 
                 : (s_v == 32 && (s_i % e_div == 0)) ? rect(cx_g, ry+1, cw_v-1, row_h-3, .08, .08, .08, 1) 
                 : rect(cx_g, ry+1, cw_v-1, row_h-3, 0.15, 0.15, 0.15, 1);
             );
