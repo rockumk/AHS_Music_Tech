@@ -1,5 +1,5 @@
 desc:N2N Arp
-version: 12.4.13
+version: 12.4.14
 author: Rock Kennedy
 about:
   # N2N Arp v12.4.2
@@ -28,7 +28,7 @@ slider14:0<0,2,1{Chords,Split (Chords and Bass),Bass}>-Input Mode
 slider15:0<0,9,1>-N2N Mix Prominence
 slider16:0<-100,100,0.01>-N2N Mix Position
 slider17:0<-100,100,0.01>-N2N Mix Intensity
-slider18:0<-500,500,1>-Visual Sync (ms)
+slider18:250<-500,500,1>-Visual Sync (ms)
 
 @init
 scale_dirty = 0;
@@ -2334,7 +2334,7 @@ function draw_visual_sync(x,y) local(delta,old,sx,sy,sw,knob,hover,tw,th) (
     visual_sync_drag ? slider18=max(-500,min(500,floor((mx-sx)*1000/sw-500+.5)));
     help_sync_button(x,y+50,48,"-") ? slider18=max(-500,slider18-delta);
     help_sync_button(x+158,y+50,48,"+") ? slider18=min(500,slider18+delta);
-    help_sync_button(x+216,y+50,64,"RESET") ? slider18=0;
+    help_sync_button(x+216,y+50,64,"RESET") ? slider18=250;
     rect(sx,sy+8,sw,5,.12,.12,.12,1);
     gfx_set(.55,.55,.55,1);gfx_line(sx+sw/2,sy+3,sx+sw/2,sy+18);
     knob=sx+(slider18+500)*sw/1000;
