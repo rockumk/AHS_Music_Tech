@@ -1,5 +1,5 @@
 -- @description numbers2notes_gmem
--- @version 1.9.70
+-- @version 1.9.71
 -- @author Rock Kennedy
 -- @noindex
 -- @about
@@ -662,6 +662,7 @@ local function kind_of(track,fx)
     end
     if not ok or not name then return end
     local lower=name:lower()
+    if lower:find("n2n step",1,true) then return "STEP" end
     if lower:find("n2n drum arranger",1,true) or lower:find("n2n rhythm",1,true) then return "DRUM" end
     if lower:find("n2n arp",1,true) then return "ARP" end
 end
@@ -779,8 +780,8 @@ local function invalidate_inventory()
     native_cache={project=nil,generation=nil,tracks=nil,counts=nil}
 end
 scan=function(project,force)
-    local a,b,g=native_inventory(project,force)
-    if a then return a,b,g end
+    -- Prototype: use the Lua inventory until the native registry recognizes STEP.
+    -- This keeps Step visible to form publication and section transport requests.
     return scan_lua(project)
 end
 local function locate(t)
@@ -1292,7 +1293,7 @@ local function pattern_grid(ctx,t,width,scale,gap)
                 local bx=gx+(v==0 and 0 or first+gap+(v-1)*(mini+gap))
                 local bw=v==0 and first or mini
                 local by=y+(row-1)*(h+gap)
-                local bit=t.kind=="DRUM" and g[7]+v or g[1]+v
+                local bit=(t.kind=="DRUM" or t.kind=="STEP") and g[7]+v or g[1]+v
                 local populated=known and ((bits[bit//32] or 0)&(1<<(bit%32)))~=0
                 local shade=populated and 1 or .4
                 r.ImGui_DrawList_AddRectFilled(dl,bx,by,bx+bw,by+h,color(g[4]*shade,g[5]*shade,g[6]*shade))
