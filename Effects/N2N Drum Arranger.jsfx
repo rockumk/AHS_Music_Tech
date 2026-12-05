@@ -1,8 +1,8 @@
 desc: N2N Drum Arranger
-version: 7.8.5
+version: 7.8.6
 author: Rock Kennedy
 about:
-  # N2N Drum Arranger v7.8.5 -
+  # N2N Drum Arranger v7.8.6 -
   GMEM song-form following, independent power switch, and pattern library.
 provides:[data] ../Data/DrumArranger/Busk Stop - Default.txt > AHS_Music_Tech/DrumArranger/Busk Stop - Default.txt
 provides:[data] ../Data/DrumArranger/Captain's Kit - Default.txt > AHS_Music_Tech/DrumArranger/Captain's Kit - Default.txt
@@ -161,7 +161,7 @@ slider17:0<-100,100,0.01>-N2N Mix Intensity
 slider18:0<-500,500,1>-Visual Sync (ms)
 
 @init
-version_display = "v7.8.5";
+version_display = "v7.8.6";
 init_gate = 0;
 
 fontsize = 12; // use 16 for PC and 11 for Mac
@@ -185,7 +185,7 @@ pc_cue_pending = 0; pc_cue_val = 0;
 last_bar_checked = -1; midi_cue_tab = -1; midi_cue_source = -1;    
 gmem_queued_tab = -1; gmem_cue_armed = 0; pos_in_bar = 0; beats_to_bar = 0;
 
-GMEM_INV_BASE = 7500000; LOC_TAB_POPULATED = 60000;
+GMEM_INV_BASE = 7500000; LOC_TAB_POPULATED = 60000; LOC_TAB_ROW_EXTENT = 60100;
 GMEM_MODE_BASE = 7100000; GMEM_GLOBAL_ADDR = 7100200;
 GMEM_TYPE_BASE = 7100300; GMEM_INST_BASE = 7100500;
 GMEM_TYPE_REPORT = 8100000; MY_TYPE_ID = 1;
@@ -528,7 +528,7 @@ local(str_len, char_idx, item_ctr, c)
     );
 );
 
-// View-only extent from the already parsed kit, including any manually added rows.
+// View-only extent: include mapped rows and the highest occupied row across all patterns.
 // Preserve interior gaps and allow all 128 slots in Manual mode.
 function auto_kit_rows() local(i, extent) (
     i=0; extent=0;
@@ -536,6 +536,7 @@ function auto_kit_rows() local(i, extent) (
         (mem[row_note_base+i]>=0 || strlen(row_name_str_base+i)>0) ? extent=i+1;
         i+=1;
     );
+    i=0; loop(TOTAL_TABS, extent=max(extent,mem[LOC_TAB_ROW_EXTENT+i]);i+=1;);
     max(1,extent);
 );
 
@@ -567,16 +568,16 @@ local(inst_offset, i, m0, m1, m2, m3, target_pc, idx, rem)
 );
 
 function check_tab_population(t_idx)
-local(ptr, k, has_d)
+local(ptr, k, extent)
 (
-    has_d = (mem[tab_mute_base+t_idx] & 2) ? 1 : 0;
     ptr = grid_base + t_idx*vel_stride_tab;
-    k = 0; 
-    while (k < vel_stride_tab && has_d == 0) (
-        mem[ptr + k] > 0 ? has_d = 1;
-        k += 1;
+    k = vel_stride_tab-1; extent=0;
+    while (k>=0 && extent==0) (
+        mem[ptr+k]>0 ? extent=floor(k/vel_stride_row)+1;
+        k-=1;
     );
-    mem[LOC_TAB_POPULATED + t_idx] = has_d;
+    mem[LOC_TAB_ROW_EXTENT+t_idx]=extent;
+    mem[LOC_TAB_POPULATED+t_idx]=(extent>0 || (mem[tab_mute_base+t_idx]&2)) ? 1 : 0;
 );
 
 function scan_active_tab() (
@@ -1135,6 +1136,7 @@ local(tmp, t, basev, baseg, basel, i, offa, offb, va, vb, ga, gb, la, lb, slot_a
                 mem[basel + offa + i] = lb; mem[basel + offb + i] = la;
                 i+=1;
             );
+            check_tab_population(t);
             t+=1;
         );
         sel = mem[ui_selected_row];
@@ -2961,7 +2963,7 @@ draw_x += 95 + ui_gap_large; // Width of label + gap
 item_w = GW_ROWS_W + 11;
 tip_offer(draw_x,draw_y,item_w,20,"Drag to switch to manual layout and change the maximum visible rows.");
 mb && !p_mb && mx>=draw_x && mx<draw_x+item_w && my>=draw_y && my<draw_y+20 && slider13==0 ? (slider13=1;sliderchange(slider13););
-dr_glob(16, draw_x, draw_y, item_w, slider13==0 ? "  KIT ROWS:" : "  MAX ROWS TO SHOW:", slider13==0 ? auto_kit_rows() : slider7, 1, 128, 0, 0, -1, 0, 7);
+dr_glob(16, draw_x, draw_y, item_w, slider13==0 ? "  AUTO ROWS:" : "  MAX ROWS TO SHOW:", slider13==0 ? auto_kit_rows() : slider7, 1, 128, 0, 0, -1, 0, 7);
 draw_x += item_w + ui_gap_small;
 
 // Height
