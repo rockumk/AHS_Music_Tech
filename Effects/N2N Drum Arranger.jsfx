@@ -1,5 +1,5 @@
 desc: N2N Drum Arranger
-version: 7.8.16
+version: 7.8.17
 author: Rock Kennedy
 about:
   # N2N Drum Arranger v7.8.9 -
@@ -3636,12 +3636,13 @@ btn(draw_x, draw_y, item_w, "   STRETCH") ? (
     track_label_x=draw_x; track_label_w=90;
     track_num>0 ? (
         track_caption_x=tab_right_x-stretch_w;
-        rect(track_caption_x,row1_y+3,stretch_w,20,track_r,track_g,track_b,1);
+        rect(track_caption_x,row1_y+3,track_label_x+track_label_w-track_caption_x,20,track_r,track_g,track_b,1);
+        rect(track_label_x,row1_y+3,track_label_w,ROW2_Y+56-(row1_y+3),track_r,track_g,track_b,1);
         lum=track_r*.299+track_g*.587+track_b*.114;
         gfx_setfont(1,os_font,fontsize,'b');
         gfx_measurestr("TRACK",track_tw,track_th);
         draw_text(track_caption_x+(stretch_w-track_tw)/2,row1_y+3+(20-track_th)/2,"TRACK",lum>.5?0:1,lum>.5?0:1,lum>.5?0:1);
-        track_num_y=row1_y; track_num_h=ROW2_Y+60-row1_y;
+        track_num_y=row1_y+3; track_num_h=ROW2_Y+56-track_num_y;
         sprintf(#track_num_text,"%d",track_num);
         track_num_font=76;
         gfx_setfont(1,os_font,track_num_font,'b');
@@ -3651,7 +3652,7 @@ btn(draw_x, draw_y, item_w, "   STRETCH") ? (
             gfx_setfont(1,os_font,max(12,floor(track_num_font*track_num_scale)),'b');
             gfx_measurestr(#track_num_text,track_tw,track_th);
         );
-        draw_text(track_label_x+(track_label_w-track_tw)/2,track_num_y+(track_num_h-track_th)/2,#track_num_text,1,1,1);
+        draw_text(track_label_x+(track_label_w-track_tw)/2,track_num_y+(track_num_h-track_th)/2,#track_num_text,lum>.5?0:1,lum>.5?0:1,lum>.5?0:1);
         gfx_setfont(1,os_font,fontsize,'b');
     );
     mix_hub_button(track_label_x,ROW2_Y+60,42,26,"INST",1);
