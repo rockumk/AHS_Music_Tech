@@ -1,5 +1,5 @@
 desc:N2N Arp
-version: 12.4.2
+version: 12.4.3
 author: Rock Kennedy
 about:
   # N2N Arp v12.4.2
@@ -2671,19 +2671,15 @@ drawhold_y  = draw_y;
 
 
 // Restore normal font and original 55px / 8px scale spacing.
-draw_x=997; draw_y=drawhold_y+136;
+draw_x=949; draw_y=drawhold_y+136;
+status_grv_x=mix_level_x-53;
 gfx_setfont(1,os_font,fontsize,'b');
-tip_offer(949,draw_y,45,20,"Groove status: green active, grey none, red excessive.");
-draw_text(949,draw_y+4,"GRV:",.6,.6,.6);
-gr_max=mem[LOCAL_GROOVE_DB+32];
-gr_max==0?gfx_set(.3,.3,.3,1):gr_max>1?gfx_set(1,0,0,1):gfx_set(0,1,0,1);
-gfx_circle(987,draw_y+10,4.5,1);
-tip_offer(draw_x,draw_y,max(55,mix_level_x-draw_x-5),20,"Current scale notes; red marks the tonic.");
+tip_offer(draw_x,draw_y,max(55,status_grv_x-draw_x-5),20,"Current scale notes; red marks the tonic.");
 draw_text(draw_x,draw_y+4,"SCALE:",.6,.6,.6);
 note_x=draw_x+55;
 scale_tonic==-1 ? draw_text(note_x,draw_y+4,"---",1,.2,.2) : (
     // Measure at normal size; only reduce spacing/font for unusually dense scales.
-    scale_room=mix_level_x-note_x-5;
+    scale_room=status_grv_x-note_x-5;
     scale_font=fontsize;
     loop(2,
         gfx_setfont(1,os_font,scale_font,'b');
@@ -2713,6 +2709,11 @@ scale_tonic==-1 ? draw_text(note_x,draw_y+4,"---",1,.2,.2) : (
     );
 );
 gfx_setfont(1,os_font,fontsize,'b');
+tip_offer(status_grv_x,draw_y,45,20,"Groove status: green active, grey none, red excessive.");
+draw_text(status_grv_x,draw_y+4,"GRV:",.6,.6,.6);
+gr_max=mem[LOCAL_GROOVE_DB+32];
+gr_max==0?gfx_set(.3,.3,.3,1):gr_max>1?gfx_set(1,0,0,1):gfx_set(0,1,0,1);
+gfx_circle(status_grv_x+38,draw_y+10,4.5,1);
 mix_hover=0;
 my_slot>=1 && my_slot<=512 ? (
     section_reply_addr=8320004+(my_slot-1)*4;
@@ -3296,10 +3297,10 @@ x2 += item_w + ui_gap_small;
         gfx_setfont(1,os_font,fontsize,'b'); gfx_measurestr("TRACK",tw,th);
         draw_text(hf_x+(track_label_w-tw)/2,row1_y+(22-th)/2,"TRACK",lum>.5?0:1,lum>.5?0:1,lum>.5?0:1);
         sprintf(#track_num_text,"%d",track_num);
-        gfx_setfont(1,os_font,76,'b'); gfx_measurestr(#track_num_text,tw,th);
-        ns=min(1,min(82/max(1,tw),82/max(1,th)));
-        ns<1 ? (gfx_setfont(1,os_font,max(12,floor(76*ns)),'b'); gfx_measurestr(#track_num_text,tw,th););
-        draw_text(hf_x+(90-tw)/2,ROW2_Y+(86-th)/2,#track_num_text,1,1,1);
+        gfx_setfont(1,os_font,52,'b'); gfx_measurestr(#track_num_text,tw,th);
+        ns=min(1,min(82/max(1,tw),52/max(1,th)));
+        ns<1 ? (gfx_setfont(1,os_font,max(12,floor(52*ns)),'b'); gfx_measurestr(#track_num_text,tw,th););
+        draw_text(hf_x+(90-tw)/2,ROW2_Y+(56-th)/2,#track_num_text,1,1,1);
         gfx_setfont(1,os_font,fontsize,'b');
     );
     hf_x=mix_speed_x; hf_w=stretch_w;
@@ -3348,8 +3349,8 @@ centered_btn(st_x,ctrl_y,2*ttabw-5,19,"STRETCH") ? (
     );
 ); // <--- END OF PATTERN SETTINGS WRAP
 gfx_setfont(1,os_font,fontsize,'b');
-mix_hub_button(mix_hub_x,ctrl_y,42,"INST",1);
-mix_hub_button(mix_hub_x+47,ctrl_y,43,"N2N",2);
+mix_hub_button(mix_hub_x,ROW2_Y+60,42,"INST",1);
+mix_hub_button(mix_hub_x+47,ROW2_Y+60,43,"N2N",2);
 mix_display(mix_level_x,ctrl_y+23,24,0);
 mix_display(mix_speed_x,ctrl_y+23,stretch_w,1);
 mix_display(mix_hub_x,ctrl_y+23,90,2);
