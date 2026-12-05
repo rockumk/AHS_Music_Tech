@@ -1,5 +1,5 @@
 desc: N2N Drum Arranger
-version: 7.8.11
+version: 7.8.12
 author: Rock Kennedy
 about:
   # N2N Drum Arranger v7.8.9 -
@@ -3553,15 +3553,17 @@ draw_text(draw_x + 10, draw_y+2, "SWING:", 0.7,0.7,0.7);
     is_sw_local = (sw_addr >= 0 && mem[sw_addr] >= 0);
     
     // The M/P Box embedded inside Swing
-    pl_x = draw_x + item_w - 20;
-    rect(pl_x, draw_y, 15, 16, 0.2,0.2,0.2,1);
-    is_sw_local ? draw_text(pl_x+3, draw_y+2, "M", 1,0.5,0) : draw_text(pl_x+3, draw_y+2, "P", 0,1,1);
-    (mb && p_mb==0 && mx>=pl_x && mx<pl_x+15 && my>=draw_y && my<draw_y+btn_h) ? (
+    pl_x = draw_x + item_w - 65;
+    sw_value_x = pl_x + 25;
+    rect(pl_x, draw_y, 20, btn_h, 0.16,0.16,0.16,1);
+    is_sw_local ? draw_text(pl_x+6, draw_y+2, "M", 1,0.5,0) : draw_text(pl_x+6, draw_y+2, "P", 0,1,1);
+    (mb && p_mb==0 && mx>=pl_x && mx<pl_x+20 && my>=draw_y && my<draw_y+btn_h) ? (
         is_sw_local ? mem[sw_addr] = -1 : mem[sw_addr] = clamp(eff_swing(active_tab), 0, 100);
     );
-    draw_text(draw_x + item_w - 60, draw_y+2, #s, 1,1,1);
+    gfx_measurestr(#s,sw_tw,sw_th);
+    draw_text(sw_value_x+(draw_x+item_w-sw_value_x-sw_tw)/2, draw_y+2, #s, 1,1,1);
     
-    (mb && p_mb==0 && mx>=draw_x && mx<pl_x && my>=draw_y && my<draw_y+btn_h) ? (
+    (mb && p_mb==0 && mx>=sw_value_x && mx<draw_x+item_w && my>=draw_y && my<draw_y+btn_h) ? (
         is_sw_local ? (
             capture_id = 12012; capture_min = 0; capture_max = 100; capture_is_signed = 0;
             sw_addr >= 0 ? (
