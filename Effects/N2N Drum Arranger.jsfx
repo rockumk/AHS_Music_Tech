@@ -1,5 +1,5 @@
 desc: N2N Drum Arranger
-version: 7.8.10
+version: 7.8.11
 author: Rock Kennedy
 about:
   # N2N Drum Arranger v7.8.9 -
@@ -2819,13 +2819,13 @@ function section_play_request(tab,preroll) (
         section_error_until=time_precise()+0.45;
     );
 );
-function mix_hub_button(x,y,w,label,cmd) local(hov,online,tw,th) (
-    cmd==1 ? tip_offer(x,y,w,20,"Open this track's instrument (requires Numbers2Notes).") : tip_offer(x,y,w,20,"Open or focus Numbers2Notes.");
+function mix_hub_button(x,y,w,h,label,cmd) local(hov,online,tw,th) (
+    cmd==1 ? tip_offer(x,y,w,h,"Open this track's instrument (requires Numbers2Notes).") : tip_offer(x,y,w,h,"Open or focus Numbers2Notes.");
     online=abs(time_precise()-gmem[8320000])<2;
-    hov=mx>=x && mx<x+w && my>=y && my<y+20;
-    rect(x,y,w,20,hov&&online?.33:.18,hov&&online?.33:.18,hov&&online?.33:.18,1);
+    hov=mx>=x && mx<x+w && my>=y && my<y+h;
+    rect(x,y,w,h,hov&&online?.33:.18,hov&&online?.33:.18,hov&&online?.33:.18,1);
     gfx_measurestr(label,tw,th);
-    draw_text(x+(w-tw)/2,y+(20-th)/2,label,online?.9:.4,online?.9:.4,online?.9:.4);
+    draw_text(x+(w-tw)/2,y+(h-th)/2,label,online?.9:.4,online?.9:.4,online?.9:.4);
     online && hov && mb && !p_mb && capture_id==0 ? mix_request(cmd,0);
 );
 function mix_display(x,y,w,kind) local(p,cx,cy,i,a,v,px,hov,mx0,mw) (
@@ -3628,14 +3628,15 @@ btn(draw_x, draw_y, item_w, "   STRETCH") ? (
     // Use the actual flow position so it stays aligned with both speed buttons.
     track_label_x=draw_x; track_label_w=90;
     track_num>0 ? (
-        rect(track_label_x,row1_y,track_label_w,22,track_r,track_g,track_b,1);
+        track_caption_x=tab_right_x-stretch_w;
+        rect(track_caption_x,row1_y,stretch_w,22,track_r,track_g,track_b,1);
         lum=track_r*.299+track_g*.587+track_b*.114;
         gfx_setfont(1,os_font,fontsize,'b');
         gfx_measurestr("TRACK",track_tw,track_th);
-        draw_text(track_label_x+(track_label_w-track_tw)/2,row1_y+(22-track_th)/2,"TRACK",lum>.5?0:1,lum>.5?0:1,lum>.5?0:1);
-        track_num_y=ROW2_Y; track_num_h=30+26;
+        draw_text(track_caption_x+(stretch_w-track_tw)/2,row1_y+(22-track_th)/2,"TRACK",lum>.5?0:1,lum>.5?0:1,lum>.5?0:1);
+        track_num_y=row1_y; track_num_h=ROW2_Y+60-row1_y;
         sprintf(#track_num_text,"%d",track_num);
-        track_num_font=52;
+        track_num_font=76;
         gfx_setfont(1,os_font,track_num_font,'b');
         gfx_measurestr(#track_num_text,track_tw,track_th);
         track_num_scale=min(1,min((track_label_w-8)/max(1,track_tw),(track_num_h-4)/max(1,track_th)));
@@ -3646,8 +3647,8 @@ btn(draw_x, draw_y, item_w, "   STRETCH") ? (
         draw_text(track_label_x+(track_label_w-track_tw)/2,track_num_y+(track_num_h-track_th)/2,#track_num_text,1,1,1);
         gfx_setfont(1,os_font,fontsize,'b');
     );
-    mix_hub_button(track_label_x,ROW2_Y+60,42,"INST",1);
-    mix_hub_button(track_label_x+47,ROW2_Y+60,43,"N2N",2);
+    mix_hub_button(track_label_x,ROW2_Y+60,42,26,"INST",1);
+    mix_hub_button(track_label_x+47,ROW2_Y+60,43,26,"N2N",2);
 
     // HALF SPEED (Conditional)
     curr_sub_val = eff_sub(mem[ui_edit_tab]);
@@ -3723,7 +3724,7 @@ ty = draw_y;
         i_p+=1;
     );
     mb == 0 ? last_preview_note = -1;
-    ty+=40; 
+    ty+=44; 
     upser = 5;
     gfx_setfont(1, os_font, fontsize, 'b'); 
     draw_text(10, ty-upser, "DRUM:", 0.7,0.7,0.7); 
@@ -3764,7 +3765,7 @@ ty = draw_y;
     mix_display(status_int_x,gr_y,stretch_w,1);
     mix_display(status_right+5,gr_y,90,2);
 
-    ty+=12; 
+    ty+=22; 
     s_v=eff_sub(t_e); 
     st_v=eff_bars(t_e)*s_v;
     // Actual note highlights and ghost note highlights use the same audio clock.
