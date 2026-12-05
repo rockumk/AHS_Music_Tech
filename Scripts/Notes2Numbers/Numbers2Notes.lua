@@ -1,5 +1,5 @@
 -- @description Numbers2Notes
--- @version 2.0.14
+-- @version 2.0.15
 -- @author Rock Kennedy
 -- @about
 --   # Numbers2Notes 2.0.14
@@ -2238,6 +2238,13 @@ function IM_GUI_Loop()
     -- Tracks and Theory own their scrolling regions; don't pass their wheel
     -- gestures to the outer Numbers2Notes window.
     local active_window_flags = window_flags
+    -- Docking is opt-in; floating windows retain the designed dimensions.
+    local allow_docking = r.GetExtState("Numbers2Notes", "AllowDocking") == "1"
+    if not allow_docking then
+        if r.ImGui_WindowFlags_NoDocking then active_window_flags = active_window_flags | r.ImGui_WindowFlags_NoDocking() end
+        if r.ImGui_SetNextWindowDockID then r.ImGui_SetNextWindowDockID(ctx, 0) end
+        r.ImGui_SetNextWindowSize(ctx, win_w, win_h, r.ImGui_Cond_Always())
+    end
     if feedback_tab_mode == 11 or feedback_tab_mode == 6 then
         active_window_flags = active_window_flags | r.ImGui_WindowFlags_NoScrollWithMouse()
     end
@@ -2564,6 +2571,12 @@ function IM_GUI_Loop()
         reaper.ImGui_BeginGroup(ctx) -- THIS STARTS THE RIGHT PANEL!
 
         if r.ImGui_BeginMenuBar(ctx) then
+            if r.ImGui_BeginMenu(ctx, "Window") then
+                if r.ImGui_MenuItem(ctx, "Allow docking (advanced)", nil, allow_docking) then
+                    r.SetExtState("Numbers2Notes", "AllowDocking", allow_docking and "0" or "1", true)
+                end
+                r.ImGui_EndMenu(ctx)
+            end
             if r.ImGui_BeginMenu(ctx, "File") then
                 if r.ImGui_MenuItem(ctx, "New Chart") then
                     header_area = [[Title: 
