@@ -1,8 +1,8 @@
 desc: N2N Step
-version: 0.1.1
+version: 0.1.2
 author: Rock Kennedy
 about:
-  # N2N Step v0.1.1 -
+  # N2N Step v0.1.2 -
   GMEM song-form following, independent power switch, and pattern library.
 provides:[data] ../Data/DrumArranger/Busk Stop - Default.txt > AHS_Music_Tech/DrumArranger/Busk Stop - Default.txt
 provides:[data] ../Data/DrumArranger/Captain's Kit - Default.txt > AHS_Music_Tech/DrumArranger/Captain's Kit - Default.txt
@@ -159,9 +159,10 @@ slider15:0<0,9,1>-N2N Mix Prominence
 slider16:0<-100,100,0.01>-N2N Mix Position
 slider17:0<-100,100,0.01>-N2N Mix Intensity
 slider18:0<-500,500,1>-Visual Sync (ms)
+slider19:0<-50,60,1>-Global Push/Pull
 
 @init
-version_display = "v0.1.1";
+version_display = "v0.1.2";
 init_gate = 0;
 
 fontsize = 12; // use 16 for PC and 11 for Mac
@@ -2398,7 +2399,7 @@ playing ? while(span_scan<=span_last && (!form_audio || mem[form_cache+span_scan
     end_b = start_b + block_dur_beats;
     scan_rate = is_half ? 0.5 : 1.0;
     steps_per_beat_grid = sub_v / 4;
-    look_margin = steps_per_beat_grid * 1.5; 
+    look_margin = ceil(steps_per_beat_grid * 2.5); 
     start_step_idx = floor(start_b * scan_rate * steps_per_beat_grid) - look_margin;
     end_step_idx = ceil(end_b * scan_rate * steps_per_beat_grid) + look_margin;
     h_solo = 0; 
@@ -2434,7 +2435,7 @@ playing ? while(span_scan<=span_last && (!form_audio || mem[form_cache+span_scan
             p_me ? (
                row_data_idx = r_p*vel_stride_row + p_step;
                mem[cur_grid_ptr + row_data_idx] ? (
-                   row_offs_pct = mem[row_offs_base + r_p];
+                   row_offs_pct = mem[row_offs_base + r_p] + slider19;
                    row_offset_beats = row_offs_pct / 100.0; 
                    final_offset = (swing_offset_beats + groove_offset_beats + row_offset_beats) / scan_rate;
                    total_time_beats = step_beat_time + final_offset;
@@ -2996,6 +2997,12 @@ item_w = 73;
 tip_offer(draw_x,draw_y,item_w,20,"Reload note names and channels from the selected drum map.");
 btn(draw_x, draw_y, item_w, "RELOAD KIT") ? ( load_kit_from_slider(); ); 
 draw_x += item_w + ui_gap_small;
+
+// Global timing adjustment (three section columns).
+item_w=3*ttabw-ui_gap_small;
+tip_offer(draw_x,draw_y,item_w,20,"Global Push/Pull: timing adjustment added to every row. Negative pushes; positive delays.");
+dr_glob(19,draw_x,draw_y,item_w,"PUSH/PULL:",slider19,-50,60,0,0,-1,1,19);
+draw_x+=item_w+ui_gap_small;
 
 
 
@@ -4699,7 +4706,7 @@ help_active ? (
     gfx_drawstr(" -[1x | 1/2]: Playback speed for 24/32 SubDivs");
     gfx_x = help_x+20; 
     gfx_y += 16;
-    gfx_drawstr(" - PUSH/PULL: Adjust timing per row (+ = Lag, - = Push)");
+    gfx_drawstr(" - PUSH/PULL: Global + row timing (+ = Lag, - = Push)");
     //gfx_y += 25; gfx_x = help_x+20; gfx_drawstr("FILE OPERATIONS:");
     //gfx_x = help_x+20; gfx_y += 20; gfx_drawstr(" - <- : Import Single Pattern (.n2drumpat) to current Tab");
     //gfx_x = help_x+20; gfx_y += 16; gfx_drawstr(" - <= : Import Pattern Bank (.n2drumpats)");
