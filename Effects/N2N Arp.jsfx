@@ -1,5 +1,5 @@
 desc:N2N Arp
-version: 12.4.14
+version: 12.4.15
 author: Rock Kennedy
 about:
   # N2N Arp v12.4.2
@@ -33,7 +33,7 @@ slider18:250<-500,500,1>-Visual Sync (ms)
 @init
 scale_dirty = 0;
 last_input_mode = -1;
-thisversion = "v12.4.2";
+thisversion = "v12.4.15";
 
 
 fontsize = 12;       // use 12 for PC and 11 for Mac
@@ -4062,6 +4062,60 @@ chan_popup_active ? draw_chan_popup(chan_popup_x - 20, chan_popup_y + 20, chan_p
 (mouse_wheel != 0) ? ( slider8 = clamp(slider8 - (mouse_wheel/120), 0, max_scroll); mouse_wheel = 0; );
 mouse_hwheel = 0; 
 
+
+
+    // Read-only offscreen note indicators: check actual visible section and inherited suggestions.
+    // No note storage, transport or mouse handling changes.
+    t_e>0 && visible_rows>0 && grid_y>=0 && grid_y<gfx_h ? (
+        off_top=scroll_val;
+        off_count=min(visible_rows,floor((gfx_h-grid_y)/ROW_HEIGHT));
+        off_bottom=off_top+off_count;
+        off_above=0; off_below=0;
+        off_r=0;
+        off_steps=min(MAX_STEPS,max(0,eff_bars(t_e)*eff_sub(t_e)));
+        off_ghost_steps=is_ghosting && fb_tab>0 ? min(MAX_STEPS,max(0,eff_bars(fb_tab)*eff_sub(fb_tab))) : 0;
+        loop(MAX_ROWS,
+            off_side=off_r<off_top ? -1 : off_r>=off_bottom ? 1 : 0;
+            off_side!=0 && !(off_side<0 ? off_above : off_below) ? (
+                off_s=0; off_found=0;
+                while(off_s<max(off_steps,off_ghost_steps) && !off_found)(
+                    off_idx=off_r*vel_stride_row+off_s;
+                    (off_s<off_steps && mem[curr_pat_g_ptr+off_idx]) ||
+                    (off_s<off_ghost_steps && mem[fb_pat_g_ptr+off_idx]) ? off_found=1;
+                    off_s+=1;
+                );
+                off_found ? (off_side<0 ? off_above=1 : off_below=1;);
+            );
+            off_r+=1;
+        );
+        off_count>0 && (off_above || off_below) ? (
+            off_grid_h=off_count*ROW_HEIGHT;
+            off_grid_h>=36 ? (
+                gfx_setfont(1,os_font,11,'b');
+                off_bh=16;
+                off_bw=106;
+                off_x=grid_x+grid_w-off_bw-5;
+                off_x=max(grid_x,off_x);
+                off_above ? (
+                    off_y=grid_y+2;
+                    rect(off_x,off_y,off_bw,off_bh,.09,.09,.09,.96);
+                    gfx_set(.97,.80,.43,1);
+                    gfx_line(off_x+5,off_y+10,off_x+10,off_y+5);
+                    gfx_line(off_x+10,off_y+5,off_x+15,off_y+10);
+                    draw_text(off_x+20,off_y+2,"Notes Above",.97,.80,.43);
+                );
+                off_below ? (
+                    off_y=grid_y+off_grid_h-off_bh-2;
+                    rect(off_x,off_y,off_bw,off_bh,.09,.09,.09,.96);
+                    gfx_set(.97,.80,.43,1);
+                    gfx_line(off_x+5,off_y+5,off_x+10,off_y+10);
+                    gfx_line(off_x+10,off_y+10,off_x+15,off_y+5);
+                    draw_text(off_x+20,off_y+2,"Notes Below",.97,.80,.43);
+                );
+                gfx_setfont(1,os_font,fontsize,'b');
+            );
+        );
+    );
 
 // Use the same source and step clock as the note highlights.
 // Never draw an unrelated playhead over a manually browsed pattern.
