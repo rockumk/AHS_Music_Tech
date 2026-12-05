@@ -1,5 +1,5 @@
 desc:N2N Arp
-version: 12.4.7
+version: 12.4.8
 author: Rock Kennedy
 about:
   # N2N Arp v12.4.2
@@ -3259,17 +3259,17 @@ draw_text(x2+88, ctrl_y+2, #s, 1,1,1);
 x2 += item_w + ui_gap_small;
     
     
-    item_w = 105;
+    item_w = 111;
     sw_x = x2; 
-    tip_offer(sw_x,ctrl_y,106,19,"Swing: M uses a manual override; P follows the global swing.");
+    tip_offer(sw_x,ctrl_y,112,19,"Swing: M uses a manual override; P follows the global swing.");
 draw_text(sw_x, ctrl_y+2, "SWING:", 0.7,0.7,0.7); is_sw_local = (mem[swing_ov_base+t_e] >= 0);
-    rect(sw_x+47, ctrl_y, 20, 19, 0.2,0.2,0.2,1); is_sw_local ? draw_text(sw_x+53, ctrl_y+2, "M", 1,0.5,0) : draw_text(sw_x+53, ctrl_y+2, "P", 0,1,1);
-    rect(sw_x+72, ctrl_y, 34, 19, 0.2,0.2,0.2,1); curr_sw = eff_swing(t_e); sprintf(#s, "%d%%", curr_sw); gfx_measurestr(#s,sw_tw,sw_th); draw_text(sw_x+72+(34-sw_tw)/2, ctrl_y+2, #s, 1,1,1);
-(mb && p_mb==0 && mx>=sw_x+47 && mx<sw_x+67 && my>=ctrl_y && my<ctrl_y+19) ? (
+    rect(sw_x+53, ctrl_y, 20, 19, 0.2,0.2,0.2,1); is_sw_local ? draw_text(sw_x+59, ctrl_y+2, "M", 1,0.5,0) : draw_text(sw_x+59, ctrl_y+2, "P", 0,1,1);
+    rect(sw_x+78, ctrl_y, 34, 19, 0.2,0.2,0.2,1); curr_sw = eff_swing(t_e); sprintf(#s, "%d%%", curr_sw); gfx_measurestr(#s,sw_tw,sw_th); draw_text(sw_x+78+(34-sw_tw)/2, ctrl_y+2, #s, 1,1,1);
+(mb && p_mb==0 && mx>=sw_x+53 && mx<sw_x+73 && my>=ctrl_y && my<ctrl_y+19) ? (
     is_sw_local ? mem[swing_ov_base+t_e]=-1 : mem[swing_ov_base+t_e]=curr_sw;
 );
 
-(mb && p_mb==0 && mx>=sw_x+72 && mx<sw_x+106 && my>=ctrl_y && my<ctrl_y+19) ? (
+(mb && p_mb==0 && mx>=sw_x+78 && mx<sw_x+112 && my>=ctrl_y && my<ctrl_y+19) ? (
     capture_id = 4004;
     capture_min=0;
     capture_max=100;
