@@ -1,5 +1,5 @@
 desc: N2N Drum Arranger
-version: 7.8.13
+version: 7.8.14
 author: Rock Kennedy
 about:
   # N2N Drum Arranger v7.8.9 -
@@ -2806,8 +2806,8 @@ function panic_button(x,y,w,h) local(hov,tw,th) (
     hov=mx>=x && mx<x+w && my>=y && my<y+h;
     gfx_setfont(1,os_font,fontsize,'b');
     rect(x,y,w,h,hov?.37:.30,hov?.27:.30,hov?.12:.30,1);
-    gfx_measurestr("! MIDI PANIC",tw,th);
-    draw_text(x+(w-tw)/2,y+(h-th)/2,"! MIDI PANIC",1,.68,.18);
+    gfx_measurestr("MIDI PANIC !",tw,th);
+    draw_text(x+(w-tw)/2,y+(h-th)/2,"MIDI PANIC !",1,.68,.18);
     hov && mb && !p_mb && capture_id==0 && !help_active && !color_popup_active ? (
         panic_local_request=1;
         mix_request(7,0);
@@ -3003,8 +3003,8 @@ draw_x += item_w + ui_gap_small;
 // Groove now appears with track mix indicators on the row editor.
 
 
-// MIDI Panic, then Help: three and one section-column widths.
-item_w = 3*ttabw-ui_gap_small;
+// MIDI Panic, then Help: two and one section-column widths.
+item_w = 2*ttabw-ui_gap_small;
 panic_button(draw_x,draw_y,item_w,BTN_H);
 draw_x += item_w + ui_gap_small;
 item_w = ttabw-ui_gap_small;
