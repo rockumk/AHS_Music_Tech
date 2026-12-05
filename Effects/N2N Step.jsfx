@@ -1,14 +1,147 @@
-desc: N2N Step
-version: 0.1.0
+desc: N2N Drum Arranger
+version: 7.8.18
 author: Rock Kennedy
 about:
-  # N2N Step v0.1.0 (prototype)
-  Tonal step sequencer derived from N2N Drum Arranger 7.8.18.
+  # N2N Drum Arranger v7.8.9 -
+  GMEM song-form following, independent power switch, and pattern library.
+provides:[data] ../Data/DrumArranger/Busk Stop - Default.txt > AHS_Music_Tech/DrumArranger/Busk Stop - Default.txt
+provides:[data] ../Data/DrumArranger/Captain's Kit - Default.txt > AHS_Music_Tech/DrumArranger/Captain's Kit - Default.txt
+provides:[data] ../Data/DrumArranger/Dr. Nine - Chromatic from C1.txt > AHS_Music_Tech/DrumArranger/Dr. Nine - Chromatic from C1.txt
+provides:[data] ../Data/DrumArranger/Dr. Nine - General MIDI.txt > AHS_Music_Tech/DrumArranger/Dr. Nine - General MIDI.txt
+provides:[data] ../Data/DrumArranger/Goldibops - Hot Rods.txt > AHS_Music_Tech/DrumArranger/Goldibops - Hot Rods.txt
+provides:[data] ../Data/DrumArranger/Goldibops - Sticks.txt > AHS_Music_Tech/DrumArranger/Goldibops - Sticks.txt
+provides:[data] ../Data/DrumArranger/Kick Back - CR-78 (1978).txt > AHS_Music_Tech/DrumArranger/Kick Back - CR-78 (1978).txt
+provides:[data] ../Data/DrumArranger/Kick Back - Mini Pops 7 (1966).txt > AHS_Music_Tech/DrumArranger/Kick Back - Mini Pops 7 (1966).txt
+provides:[data] ../Data/DrumArranger/Kick Back - TR-808 (1980).txt > AHS_Music_Tech/DrumArranger/Kick Back - TR-808 (1980).txt
+provides:[data] ../Data/DrumArranger/Led Head - Default.txt > AHS_Music_Tech/DrumArranger/Led Head - Default.txt
+provides:[data] ../Data/DrumArranger/Tukan PADS - Default.txt > AHS_Music_Tech/DrumArranger/Tukan PADS - Default.txt
+provides:[data] ../Data/DrumArranger/Scoring Synth - 808-909.txt > AHS_Music_Tech/DrumArranger/Scoring Synth - 808-909.txt
+provides:[data] ../Data/DrumArranger/Scoring Synth - Brush.txt > AHS_Music_Tech/DrumArranger/Scoring Synth - Brush.txt
+provides:[data] ../Data/DrumArranger/Scoring Synth - Dance.txt > AHS_Music_Tech/DrumArranger/Scoring Synth - Dance.txt
+provides:[data] ../Data/DrumArranger/Scoring Synth - Electronic.txt > AHS_Music_Tech/DrumArranger/Scoring Synth - Electronic.txt
+provides:[data] ../Data/DrumArranger/Scoring Synth - Jazz.txt > AHS_Music_Tech/DrumArranger/Scoring Synth - Jazz.txt
+provides:[data] ../Data/DrumArranger/Scoring Synth - Power.txt > AHS_Music_Tech/DrumArranger/Scoring Synth - Power.txt
+provides:[data] ../Data/DrumArranger/Scoring Synth - Room.txt > AHS_Music_Tech/DrumArranger/Scoring Synth - Room.txt
+provides:[data] ../Data/DrumArranger/Scoring Synth - Standard 1.txt > AHS_Music_Tech/DrumArranger/Scoring Synth - Standard 1.txt
+provides:[data] ../Data/DrumArranger/Scoring Synth - Standard 2.txt > AHS_Music_Tech/DrumArranger/Scoring Synth - Standard 2.txt
+provides:[data] ../Data/DrumArranger/Scoring Synth - Standard 3.txt > AHS_Music_Tech/DrumArranger/Scoring Synth - Standard 3.txt
+provides:[data] ../Data/DrumArranger/[8-BIT] 01 Game Over.txt > AHS_Music_Tech/DrumArranger/[8-BIT] 01 Game Over.txt
+provides:[data] ../Data/DrumArranger/[8-BIT] 02 Krusty Kit.txt > AHS_Music_Tech/DrumArranger/[8-BIT] 02 Krusty Kit.txt
+provides:[data] ../Data/DrumArranger/[BEATBOX] 01 Street Jam.txt > AHS_Music_Tech/DrumArranger/[BEATBOX] 01 Street Jam.txt
+provides:[data] ../Data/DrumArranger/[BEATBOX] 02 Humana Hit.txt > AHS_Music_Tech/DrumArranger/[BEATBOX] 02 Humana Hit.txt
+provides:[data] ../Data/DrumArranger/[BEATBOX] 03 Disco Bee.txt > AHS_Music_Tech/DrumArranger/[BEATBOX] 03 Disco Bee.txt
+provides:[data] ../Data/DrumArranger/[BEATBOX] 04 Big Badda Boom.txt > AHS_Music_Tech/DrumArranger/[BEATBOX] 04 Big Badda Boom.txt
+provides:[data] ../Data/DrumArranger/[CINE] 01 Hellboy Cube.txt > AHS_Music_Tech/DrumArranger/[CINE] 01 Hellboy Cube.txt
+provides:[data] ../Data/DrumArranger/[CINE] 02 CineFlix Perc.txt > AHS_Music_Tech/DrumArranger/[CINE] 02 CineFlix Perc.txt
+provides:[data] ../Data/DrumArranger/[CINE] 03 Doomsday 2040.txt > AHS_Music_Tech/DrumArranger/[CINE] 03 Doomsday 2040.txt
+provides:[data] ../Data/DrumArranger/[DDUT] 01 Vian Dangdut Kit.txt > AHS_Music_Tech/DrumArranger/[DDUT] 01 Vian Dangdut Kit.txt
+provides:[data] ../Data/DrumArranger/[DDUT] 02 Paralon Yona.txt > AHS_Music_Tech/DrumArranger/[DDUT] 02 Paralon Yona.txt
+provides:[data] ../Data/DrumArranger/[DDUT] 03 Yonk Graffity Koplo.txt > AHS_Music_Tech/DrumArranger/[DDUT] 03 Yonk Graffity Koplo.txt
+provides:[data] ../Data/DrumArranger/[DISCO] 01 Discoria.txt > AHS_Music_Tech/DrumArranger/[DISCO] 01 Discoria.txt
+provides:[data] ../Data/DrumArranger/[DISCO] 02 Dance Club.txt > AHS_Music_Tech/DrumArranger/[DISCO] 02 Dance Club.txt
+provides:[data] ../Data/DrumArranger/[DRUM MC] 01 Roland R8.txt > AHS_Music_Tech/DrumArranger/[DRUM MC] 01 Roland R8.txt
+provides:[data] ../Data/DrumArranger/[DRUM MC] 02 Korg DDD-1.txt > AHS_Music_Tech/DrumArranger/[DRUM MC] 02 Korg DDD-1.txt
+provides:[data] ../Data/DrumArranger/[DRUM MC] 03 Casio VL-1.txt > AHS_Music_Tech/DrumArranger/[DRUM MC] 03 Casio VL-1.txt
+provides:[data] ../Data/DrumArranger/[DRUM MC] 04 Roland TR-606.txt > AHS_Music_Tech/DrumArranger/[DRUM MC] 04 Roland TR-606.txt
+provides:[data] ../Data/DrumArranger/[DRUM MC] 05 Roland TR-626.txt > AHS_Music_Tech/DrumArranger/[DRUM MC] 05 Roland TR-626.txt
+provides:[data] ../Data/DrumArranger/[DRUM MC] 06 Roland TR-707.txt > AHS_Music_Tech/DrumArranger/[DRUM MC] 06 Roland TR-707.txt
+provides:[data] ../Data/DrumArranger/[DRUM MC] 07 Roland TR-727.txt > AHS_Music_Tech/DrumArranger/[DRUM MC] 07 Roland TR-727.txt
+provides:[data] ../Data/DrumArranger/[DRUM MC] 08 Roland TR-808.txt > AHS_Music_Tech/DrumArranger/[DRUM MC] 08 Roland TR-808.txt
+provides:[data] ../Data/DrumArranger/[DRUM MC] 09 Roland TR-909.txt > AHS_Music_Tech/DrumArranger/[DRUM MC] 09 Roland TR-909.txt
+provides:[data] ../Data/DrumArranger/[DRUM MC] 10 Clavia Nord Drum.txt > AHS_Music_Tech/DrumArranger/[DRUM MC] 10 Clavia Nord Drum.txt
+provides:[data] ../Data/DrumArranger/[DRUM MC] 11 Linn LinnDrum.txt > AHS_Music_Tech/DrumArranger/[DRUM MC] 11 Linn LinnDrum.txt
+provides:[data] ../Data/DrumArranger/[DRUM MC] 12 Linn Linn9000.txt > AHS_Music_Tech/DrumArranger/[DRUM MC] 12 Linn Linn9000.txt
+provides:[data] ../Data/DrumArranger/[DRUM MC] 13 Alesis HR16.txt > AHS_Music_Tech/DrumArranger/[DRUM MC] 13 Alesis HR16.txt
+provides:[data] ../Data/DrumArranger/[DRUM MC] 14 E-mu Drumulator.txt > AHS_Music_Tech/DrumArranger/[DRUM MC] 14 E-mu Drumulator.txt
+provides:[data] ../Data/DrumArranger/[DRUM MC] 15 Yamaha RX5.txt > AHS_Music_Tech/DrumArranger/[DRUM MC] 15 Yamaha RX5.txt
+provides:[data] ../Data/DrumArranger/[DRUM MC] 16 Korg KR-55.txt > AHS_Music_Tech/DrumArranger/[DRUM MC] 16 Korg KR-55.txt
+provides:[data] ../Data/DrumArranger/[DRUM MC] 17 Oberheim DMX.txt > AHS_Music_Tech/DrumArranger/[DRUM MC] 17 Oberheim DMX.txt
+provides:[data] ../Data/DrumArranger/[DRUM MC] 18 Linn LM-1.txt > AHS_Music_Tech/DrumArranger/[DRUM MC] 18 Linn LM-1.txt
+provides:[data] ../Data/DrumArranger/[DRUM MC] 19 Boss DR-110.txt > AHS_Music_Tech/DrumArranger/[DRUM MC] 19 Boss DR-110.txt
+provides:[data] ../Data/DrumArranger/[DRUM MC] 20 SCI DrumTraks.txt > AHS_Music_Tech/DrumArranger/[DRUM MC] 20 SCI DrumTraks.txt
+provides:[data] ../Data/DrumArranger/[ELECTRO] 01 Futura Kit.txt > AHS_Music_Tech/DrumArranger/[ELECTRO] 01 Futura Kit.txt
+provides:[data] ../Data/DrumArranger/[ELECTRO] 02 ElectroGroove.txt > AHS_Music_Tech/DrumArranger/[ELECTRO] 02 ElectroGroove.txt
+provides:[data] ../Data/DrumArranger/[ELECTRO] 03 Dream Catcher.txt > AHS_Music_Tech/DrumArranger/[ELECTRO] 03 Dream Catcher.txt
+provides:[data] ../Data/DrumArranger/[ELECTRO] 04 Techa Kit.txt > AHS_Music_Tech/DrumArranger/[ELECTRO] 04 Techa Kit.txt
+provides:[data] ../Data/DrumArranger/[ELECTRO] 05 Matrix Kit.txt > AHS_Music_Tech/DrumArranger/[ELECTRO] 05 Matrix Kit.txt
+provides:[data] ../Data/DrumArranger/[ELECTRO] 06 Trappa Kit.txt > AHS_Music_Tech/DrumArranger/[ELECTRO] 06 Trappa Kit.txt
+provides:[data] ../Data/DrumArranger/[FUNK] 01 Funk It.txt > AHS_Music_Tech/DrumArranger/[FUNK] 01 Funk It.txt
+provides:[data] ../Data/DrumArranger/[FUNK] 02 SoulVibe.txt > AHS_Music_Tech/DrumArranger/[FUNK] 02 SoulVibe.txt
+provides:[data] ../Data/DrumArranger/[FUNK] 03 FonkaWonka.txt > AHS_Music_Tech/DrumArranger/[FUNK] 03 FonkaWonka.txt
+provides:[data] ../Data/DrumArranger/[FUNK] 04 Funky Flix.txt > AHS_Music_Tech/DrumArranger/[FUNK] 04 Funky Flix.txt
+provides:[data] ../Data/DrumArranger/[HIP HOP] 01 CocaCola Kit.txt > AHS_Music_Tech/DrumArranger/[HIP HOP] 01 CocaCola Kit.txt
+provides:[data] ../Data/DrumArranger/[HIP HOP] 02 Drop It, Hop It.txt > AHS_Music_Tech/DrumArranger/[HIP HOP] 02 Drop It, Hop It.txt
+provides:[data] ../Data/DrumArranger/[HIP HOP] 03 Groove Ghetto.txt > AHS_Music_Tech/DrumArranger/[HIP HOP] 03 Groove Ghetto.txt
+provides:[data] ../Data/DrumArranger/[INDUST] 01 Factory Reset.txt > AHS_Music_Tech/DrumArranger/[INDUST] 01 Factory Reset.txt
+provides:[data] ../Data/DrumArranger/[INDUST] 02 Barrel Beater.txt > AHS_Music_Tech/DrumArranger/[INDUST] 02 Barrel Beater.txt
+provides:[data] ../Data/DrumArranger/[JAZZ] 01 Tooth Brush Kit.txt > AHS_Music_Tech/DrumArranger/[JAZZ] 01 Tooth Brush Kit.txt
+provides:[data] ../Data/DrumArranger/[JAZZ] 02 Jive Kit.txt > AHS_Music_Tech/DrumArranger/[JAZZ] 02 Jive Kit.txt
+provides:[data] ../Data/DrumArranger/[JAZZ] 03 Jazz For You.txt > AHS_Music_Tech/DrumArranger/[JAZZ] 03 Jazz For You.txt
+provides:[data] ../Data/DrumArranger/[LOFI] 01 Summer Picnic.txt > AHS_Music_Tech/DrumArranger/[LOFI] 01 Summer Picnic.txt
+provides:[data] ../Data/DrumArranger/[METAL] 01 RacikSuara Metal.txt > AHS_Music_Tech/DrumArranger/[METAL] 01 RacikSuara Metal.txt
+provides:[data] ../Data/DrumArranger/[METAL] 02 Kalkal Tremor.txt > AHS_Music_Tech/DrumArranger/[METAL] 02 Kalkal Tremor.txt
+provides:[data] ../Data/DrumArranger/[METAL] 03 Caveman.txt > AHS_Music_Tech/DrumArranger/[METAL] 03 Caveman.txt
+provides:[data] ../Data/DrumArranger/[METAL] 04 Animus Monster.txt > AHS_Music_Tech/DrumArranger/[METAL] 04 Animus Monster.txt
+provides:[data] ../Data/DrumArranger/[METAL] 05 Metal Mayhem.txt > AHS_Music_Tech/DrumArranger/[METAL] 05 Metal Mayhem.txt
+provides:[data] ../Data/DrumArranger/[METAL] 06 Adun SG Djent Kit.txt > AHS_Music_Tech/DrumArranger/[METAL] 06 Adun SG Djent Kit.txt
+provides:[data] ../Data/DrumArranger/[ORCH] 01 Marching Ants.txt > AHS_Music_Tech/DrumArranger/[ORCH] 01 Marching Ants.txt
+provides:[data] ../Data/DrumArranger/[POP] 01 Acoustica Hits.txt > AHS_Music_Tech/DrumArranger/[POP] 01 Acoustica Hits.txt
+provides:[data] ../Data/DrumArranger/[POP] 02 Pidux Pop Kit.txt > AHS_Music_Tech/DrumArranger/[POP] 02 Pidux Pop Kit.txt
+provides:[data] ../Data/DrumArranger/[POP] 03 Pop Jam.txt > AHS_Music_Tech/DrumArranger/[POP] 03 Pop Jam.txt
+provides:[data] ../Data/DrumArranger/[POP] 04 eNKa Worship Kit.txt > AHS_Music_Tech/DrumArranger/[POP] 04 eNKa Worship Kit.txt
+provides:[data] ../Data/DrumArranger/[POP] 05 YPB Cajon Kit.txt > AHS_Music_Tech/DrumArranger/[POP] 05 YPB Cajon Kit.txt
+provides:[data] ../Data/DrumArranger/[POP] 06 Red Drums.txt > AHS_Music_Tech/DrumArranger/[POP] 06 Red Drums.txt
+provides:[data] ../Data/DrumArranger/[POP] 07 Pepadu Kit.txt > AHS_Music_Tech/DrumArranger/[POP] 07 Pepadu Kit.txt
+provides:[data] ../Data/DrumArranger/[POP] 08 Steven's LAS Kit.txt > AHS_Music_Tech/DrumArranger/[POP] 08 Steven's LAS Kit.txt
+provides:[data] ../Data/DrumArranger/[POP] 09 K Drum.txt > AHS_Music_Tech/DrumArranger/[POP] 09 K Drum.txt
+provides:[data] ../Data/DrumArranger/[POP] 10 Teffy's Kit.txt > AHS_Music_Tech/DrumArranger/[POP] 10 Teffy's Kit.txt
+provides:[data] ../Data/DrumArranger/[POP] 11 Emerald Kit.txt > AHS_Music_Tech/DrumArranger/[POP] 11 Emerald Kit.txt
+provides:[data] ../Data/DrumArranger/[PUNK] 01 Punkadelic Kit.txt > AHS_Music_Tech/DrumArranger/[PUNK] 01 Punkadelic Kit.txt
+provides:[data] ../Data/DrumArranger/[PUNK] 02 Altanative Kit.txt > AHS_Music_Tech/DrumArranger/[PUNK] 02 Altanative Kit.txt
+provides:[data] ../Data/DrumArranger/[REGGAE] 01 Adun SG Reggae Kit.txt > AHS_Music_Tech/DrumArranger/[REGGAE] 01 Adun SG Reggae Kit.txt
+provides:[data] ../Data/DrumArranger/[REGGAE] 02 Reggae Cezzo Kit.txt > AHS_Music_Tech/DrumArranger/[REGGAE] 02 Reggae Cezzo Kit.txt
+provides:[data] ../Data/DrumArranger/[REGGAE] 03 Zion Reggae Kit.txt > AHS_Music_Tech/DrumArranger/[REGGAE] 03 Zion Reggae Kit.txt
+provides:[data] ../Data/DrumArranger/[RNB] 01 Groove Nation.txt > AHS_Music_Tech/DrumArranger/[RNB] 01 Groove Nation.txt
+provides:[data] ../Data/DrumArranger/[RNB] 02 Soul N Joy.txt > AHS_Music_Tech/DrumArranger/[RNB] 02 Soul N Joy.txt
+provides:[data] ../Data/DrumArranger/[ROCK] 01 Sonic Rock.txt > AHS_Music_Tech/DrumArranger/[ROCK] 01 Sonic Rock.txt
+provides:[data] ../Data/DrumArranger/[ROCK] 02 Dragon Yao Gun.txt > AHS_Music_Tech/DrumArranger/[ROCK] 02 Dragon Yao Gun.txt
+provides:[data] ../Data/DrumArranger/[ROCK] 03 Water Jug Kit.txt > AHS_Music_Tech/DrumArranger/[ROCK] 03 Water Jug Kit.txt
+provides:[data] ../Data/DrumArranger/[ROCK] 04 RacikSuara V-Rock.txt > AHS_Music_Tech/DrumArranger/[ROCK] 04 RacikSuara V-Rock.txt
+provides:[data] ../Data/DrumArranger/[ROCK] 05 Pulse Rock.txt > AHS_Music_Tech/DrumArranger/[ROCK] 05 Pulse Rock.txt
+provides:[data] ../Data/DrumArranger/[ROCK] 06 Heavy Hitter.txt > AHS_Music_Tech/DrumArranger/[ROCK] 06 Heavy Hitter.txt
+provides:[data] ../Data/DrumArranger/[ROCK] 07 Boom Bang Kit.txt > AHS_Music_Tech/DrumArranger/[ROCK] 07 Boom Bang Kit.txt
+provides:[data] ../Data/DrumArranger/[SYNWAV] 01 G-Linn Kit.txt > AHS_Music_Tech/DrumArranger/[SYNWAV] 01 G-Linn Kit.txt
+provides:[data] ../Data/DrumArranger/[SYNWAV] 02 Groovebox Story.txt > AHS_Music_Tech/DrumArranger/[SYNWAV] 02 Groovebox Story.txt
+provides:[data] ../Data/DrumArranger/[SYNWAV] 03 Midnight Glow.txt > AHS_Music_Tech/DrumArranger/[SYNWAV] 03 Midnight Glow.txt
+provides:[data] ../Data/DrumArranger/Clear All.txt > AHS_Music_Tech/DrumArranger/Clear All.txt
+provides:[data] ../Data/DrumArranger/Drum8.txt > AHS_Music_Tech/DrumArranger/Drum8.txt
+provides:[data] ../Data/DrumArranger/Drumtastic.txt > AHS_Music_Tech/DrumArranger/Drumtastic.txt
+provides:[data] ../Data/DrumArranger/EZdrummer 2 Americana.txt > AHS_Music_Tech/DrumArranger/EZdrummer 2 Americana.txt
+provides:[data] ../Data/DrumArranger/Ezdrummer 2 Classic.txt > AHS_Music_Tech/DrumArranger/Ezdrummer 2 Classic.txt
+provides:[data] ../Data/DrumArranger/EZDrummer Default Kit.txt > AHS_Music_Tech/DrumArranger/EZDrummer Default Kit.txt
+provides:[data] ../Data/DrumArranger/EZDrummer Nashville.txt > AHS_Music_Tech/DrumArranger/EZDrummer Nashville.txt
+provides:[data] ../Data/DrumArranger/EZDrummer.txt > AHS_Music_Tech/DrumArranger/EZDrummer.txt
+provides:[data] ../Data/DrumArranger/EzDrummer2.txt > AHS_Music_Tech/DrumArranger/EzDrummer2.txt
+provides:[data] ../Data/DrumArranger/EZDrummer2_Hip-Hop.txt > AHS_Music_Tech/DrumArranger/EZDrummer2_Hip-Hop.txt
+provides:[data] ../Data/DrumArranger/Funkbass.txt > AHS_Music_Tech/DrumArranger/Funkbass.txt
+provides:[data] ../Data/DrumArranger/GMajor.txt > AHS_Music_Tech/DrumArranger/GMajor.txt
+provides:[data] ../Data/DrumArranger/LilKit.txt > AHS_Music_Tech/DrumArranger/LilKit.txt
+provides:[data] ../Data/DrumArranger/MT-PowerDrumKit.txt > AHS_Music_Tech/DrumArranger/MT-PowerDrumKit.txt
+provides:[data] ../Data/DrumArranger/MultiKit.txt > AHS_Music_Tech/DrumArranger/MultiKit.txt
+provides:[data] ../Data/DrumArranger/Nashville Copy.txt > AHS_Music_Tech/DrumArranger/Nashville Copy.txt
+provides:[data] ../Data/DrumArranger/Note Names.txt > AHS_Music_Tech/DrumArranger/Note Names.txt
+provides:[data] ../Data/DrumArranger/One Based MIDI.txt > AHS_Music_Tech/DrumArranger/One Based MIDI.txt
+provides:[data] ../Data/DrumArranger/Pro Punk Drums.txt > AHS_Music_Tech/DrumArranger/Pro Punk Drums.txt
+provides:[data] ../Data/DrumArranger/Roland SRX.txt > AHS_Music_Tech/DrumArranger/Roland SRX.txt
+provides:[data] ../Data/DrumArranger/Spitfire-LABS.txt > AHS_Music_Tech/DrumArranger/Spitfire-LABS.txt
+provides:[data] ../Data/DrumArranger/SSD5 Frees.txt > AHS_Music_Tech/DrumArranger/SSD5 Frees.txt
+provides:[data] ../Data/DrumArranger/Zero Based MIDI.txt > AHS_Music_Tech/DrumArranger/Zero Based MIDI.txt
+
 
 options:maxmem=32000000
 options:gmem=N2N_Ecosystem_RSKennedy
 
-slider10:/AHS_Music_Tech/N2NStep/MIDINoteNames:*:Tonal Note Map
+slider10:/AHS_Music_Tech/DrumArranger/MIDINoteNames:*:File Selection - Drumkits and Pattern(s)
 slider1:100<1,127,1>-Default Row Velocity
 slider2:0<0,25,1>-Global Humanize
 slider3:2<0,4,1{8,12,16,24,32}>-Global Subdiv
@@ -21,16 +154,14 @@ slider9:0<0,1,1{P, M}>-Swing Source (Default=P)
 slider11:14<10,30,1>-Grid Row Height
 slider12:1<0,1,1>-Song Form Protocol
 slider13:0<0,1,1{Auto,Manual}>-Row Layout
-slider14:0<0,1,1{Chromatic,Diatonic}>-Note View
 // Display-only mirrors written by N2N Mix; never used in MIDI generation.
 slider15:0<0,9,1>-N2N Mix Prominence
 slider16:0<-100,100,0.01>-N2N Mix Position
 slider17:0<-100,100,0.01>-N2N Mix Intensity
 slider18:0<-500,500,1>-Visual Sync (ms)
-slider19:0<-50,60,1>-Global Push/Pull
 
 @init
-version_display = "v0.1.0";
+version_display = "v7.8.9";
 init_gate = 0;
 
 fontsize = 12; // use 16 for PC and 11 for Mac
@@ -57,7 +188,7 @@ gmem_queued_tab = -1; gmem_cue_armed = 0; pos_in_bar = 0; beats_to_bar = 0;
 GMEM_INV_BASE = 7500000; LOC_TAB_POPULATED = 60000; LOC_TAB_ROW_EXTENT = 60100;
 GMEM_MODE_BASE = 7100000; GMEM_GLOBAL_ADDR = 7100200;
 GMEM_TYPE_BASE = 7100300; GMEM_INST_BASE = 7100500;
-GMEM_TYPE_REPORT = 8100000; MY_TYPE_ID = 3;
+GMEM_TYPE_REPORT = 8100000; MY_TYPE_ID = 1;
 gmem_cue_active = 0; last_beat_chk = 0; 
 
 my_key == 0 ? (
@@ -203,9 +334,6 @@ kit_tmp_base = mem_pos; mem_pos += MAX_ROWS * 7;
 fallback_base = mem_pos; mem_pos += 800;
 inv_map_base = mem_pos; mem_pos += 128;
 state_len = mem_pos;
-step_view_map=mem_pos; mem_pos+=MAX_ROWS;
-step_visible_count=MAX_ROWS;
-step_last_mode=-1;
 
  
 
@@ -402,7 +530,15 @@ local(str_len, char_idx, item_ctr, c)
 
 // View-only extent: include mapped rows and the highest occupied row across all patterns.
 // Preserve interior gaps and allow all 128 slots in Manual mode.
-function auto_kit_rows() ( max(1,step_visible_count); );
+function auto_kit_rows() local(i, extent) (
+    i=0; extent=0;
+    loop(MAX_ROWS,
+        (mem[row_note_base+i]>=0 || strlen(row_name_str_base+i)>0) ? extent=i+1;
+        i+=1;
+    );
+    i=0; loop(TOTAL_TABS, extent=max(extent,mem[LOC_TAB_ROW_EXTENT+i]);i+=1;);
+    max(1,extent);
+);
 
 // Fit every required row when possible. Otherwise honor the preferred visible count.
 function auto_view_rows(avail, required) local(capacity) (
@@ -603,7 +739,7 @@ function get_palette_values(idx) (
     idx==14 ? (lcr=0.9; lcg=0.4; lcb=1.0;) :
     idx==15 ? (lcr=1.0; lcg=0.4; lcb=1.0;) :
     idx==16 ? (lcr=1.0; lcg=0.4; lcb=0.7;) :
-    idx==17 ? (lcr=0.36; lcg=0.36; lcb=0.36;) :
+    idx==17 ? (lcr=0.5; lcg=0.5; lcb=0.5;) :
     (lcr=0.9; lcg=0.9; lcb=0.9;);
     cr = lcr; cg = lcg; cb = lcb;
 );
@@ -761,72 +897,86 @@ local(line_len, i, note_val, has_digit, color_start, color_val)
     1;
 );
 
-// Every storage row represents one immutable MIDI pitch (127 down to 0).
-// Validate complete chromatic maps before applying any labels.
-function step_default_map() local(i,n,d,col) (
-    i=0; loop(MAX_ROWS,
-        n=127-i; d=n%12;
-        mem[row_note_base+i]=n;
-        col=d==0?1:d==2?3:d==4?5:d==5?7:d==7?11:d==9?13:d==11?15:17;
-        mem[row_color_base+i]=col;
-        d==0?strcpy(#step_label,"1"):d==1?strcpy(#step_label,"b2"):d==2?strcpy(#step_label,"2"):d==3?strcpy(#step_label,"b3"):d==4?strcpy(#step_label,"3"):d==5?strcpy(#step_label,"4"):d==6?strcpy(#step_label,"b5"):d==7?strcpy(#step_label,"5"):d==8?strcpy(#step_label,"b6"):d==9?strcpy(#step_label,"6"):d==10?strcpy(#step_label,"b7"):strcpy(#step_label,"7");
-        sprintf(row_name_str_base+i,"%s  [oct %d]",#step_label,floor(n/12)-1);
-        mem[row_name_idx+i]=41; i+=1;
-    );
-    step_map_ready=1;
-);
-function load_kit_from_slider() local(h,i,ok,p,n,co) (
-    h=file_open(slider10); ok=0; i=0;
-    h>0 ? (
-        ok=1;
-        while(file_string(h,STR_BUF_LINE)>0) (
-            p=parse_kit_line(STR_BUF_LINE,STR_BUF_NAME,50000,50001,50002);
-            p==1 && mem[50000]>=0 ? (
-                (i>=128 || mem[50000]!=127-i || !(mem[50002]==1 || mem[50002]==3 || mem[50002]==5 || mem[50002]==7 || mem[50002]==11 || mem[50002]==13 || mem[50002]==15 || mem[50002]==17)) ? ok=0;
-                i+=1;
-            );
-            strcpy(STR_BUF_LINE,"");
+function load_kit_from_slider()
+local(handle, note_out, chan_out, color_idx_out, current_chan, cur_row_idx, parsed, i, SLOT_LINE, SLOT_NAME,
+      sel_r, context_chan, context_color, in_color_block, in_lp_block, note_to_row_base, note_color_base,
+      line_note, line_color, row_idx, final_color)
+(
+    note_out = 50000; chan_out = 50001; color_idx_out = 50002; 
+    SLOT_LINE = STR_BUF_LINE; SLOT_NAME = STR_BUF_NAME;
+    note_to_row_base = kit_tmp_base + 384;
+    note_color_base  = kit_tmp_base + 512;
+    sel_r = mem[ui_selected_row];
+    sel_r < 0 ? sel_r = 0; sel_r >= MAX_ROWS ? sel_r = MAX_ROWS - 1;
+    context_chan = mem[row_chan_base + sel_r];
+    context_color = mem[row_color_base + sel_r];
+    context_chan < 1 ? context_chan = 1;
+    handle = file_open(slider10);
+    handle > 0 ? (
+        i = 0; loop(MAX_ROWS,
+            mem[row_note_base+i] = -1; mem[row_chan_base+i] = 1; mem[row_color_base+i] = 0; 
+            mem[row_name_idx+i] = 41; 
+            strcpy(row_name_str_base + i, ""); 
+            i+=1;
         );
-        file_close(h);
-        i!=128 ? ok=0;
-    );
-    ok ? (
-        h=file_open(slider10);
-        h>0 ? (
-            i=0;
-            while(file_string(h,STR_BUF_LINE)>0 && i<128) (
-                p=parse_kit_line(STR_BUF_LINE,STR_BUF_NAME,50000,50001,50002);
-                p==1 && mem[50000]==127-i ? (
-                    n=127-i; mem[row_note_base+i]=n; mem[row_color_base+i]=mem[50002];
-                    sprintf(row_name_str_base+i,"%s  [oct %d]",STR_BUF_NAME,floor(n/12)-1);
-                    mem[row_name_idx+i]=41; i+=1;
+        i = 0; loop(128,
+            mem[note_to_row_base+i] = -1;
+            mem[note_color_base+i] = -1;
+            i+=1;
+        );
+        current_chan = context_chan; 
+        cur_row_idx = 0;
+        in_color_block = 0;
+        in_lp_block = 0;
+        while (file_string(handle, SLOT_LINE) > 0) (
+            matchi("*// COLOR_BEGIN*", SLOT_LINE) ? (
+                in_color_block = 1;
+            ) : matchi("*// COLOR_END*", SLOT_LINE) ? (
+                in_color_block = 0;
+            ) : in_color_block ? (
+                parse_color_meta_line(SLOT_LINE, note_out, color_idx_out);
+                (mem[note_out] != -1 && mem[color_idx_out] != -1) ? (
+                    line_note = mem[note_out];
+                    line_color = mem[color_idx_out];
+                    mem[note_color_base + line_note] = line_color;
+                    row_idx = mem[note_to_row_base + line_note];
+                    (row_idx >= 0 && row_idx < MAX_ROWS) ? (
+                        mem[row_color_base + row_idx] = line_color;
+                    );
                 );
-                strcpy(STR_BUF_LINE,"");
+            ) : (matchi("*// LP_DEVICE_START*", SLOT_LINE) || matchi("*// LP_LAYOUT_BEGIN*", SLOT_LINE)) ? (
+                in_lp_block = 1;
+            ) : (matchi("*// LP_DEVICE_END*", SLOT_LINE) || matchi("*// LP_LAYOUT_END*", SLOT_LINE)) ? (
+                in_lp_block = 0;
+            ) : in_lp_block ? (
+                0;
+            ) : (
+                parsed = parse_kit_line(SLOT_LINE, SLOT_NAME, note_out, chan_out, color_idx_out);
+                (parsed == 1) ? (
+                    (mem[note_out] != -1) ? ( 
+                        (cur_row_idx < MAX_ROWS) ? (
+                            line_note = mem[note_out];
+                            mem[row_note_base+cur_row_idx]  = line_note;
+                            mem[row_chan_base+cur_row_idx]  = current_chan; 
+                            strlen(SLOT_NAME) > 0 ? ( strcpy(row_name_str_base + cur_row_idx, SLOT_NAME); ) 
+                            : ( sprintf(row_name_str_base + cur_row_idx, "Drum %d", line_note); );
+                            mem[row_name_idx+cur_row_idx] = 41;
+
+                            (mem[color_idx_out] != -1) ? (
+                                mem[note_color_base + line_note] = mem[color_idx_out];
+                            );
+                            final_color = mem[note_color_base + line_note];
+                            mem[row_color_base+cur_row_idx] = (final_color != -1) ? final_color : context_color;
+                            mem[note_to_row_base + line_note] = cur_row_idx;
+                            cur_row_idx += 1;
+                        );
+                    ) : ( (mem[chan_out] != -1) ? ( current_chan = mem[chan_out]; ); );
+                );
             );
-            file_close(h);
-            step_map_ready=1;
+            strcpy(SLOT_LINE, ""); 
         );
-    ) : !step_map_ready ? step_default_map();
-    needs_tab_update=1;
-);
-function step_refresh_view() local(i,n,oldtop,newtop,nearest,dist) (
-    oldtop=mem[step_view_map+max(0,min(step_visible_count-1,floor(slider8)))];
-    n=0; i=0; newtop=0; nearest=mem[ui_selected_row]; dist=999;
-    loop(MAX_ROWS,
-        (slider14==0 || mem[row_color_base+i]!=17) ? (
-            mem[step_view_map+n]=i;
-            i<=oldtop ? newtop=n;
-            abs(i-mem[ui_selected_row])<dist ? (nearest=i; dist=abs(i-mem[ui_selected_row]););
-            n+=1;
-        );
-        i+=1;
+        file_close(handle);
     );
-    step_visible_count=n;
-    step_last_mode!=slider14 ? (
-        step_last_mode>=0 ? slider8=newtop;
-        step_last_mode=slider14;
-    );
-    mem[ui_selected_row]=nearest;
 );
 
 function add_kit_from_slider()
@@ -931,7 +1081,8 @@ local(handle, note_out, chan_out, color_idx_out, current_chan,
     mem[ui_locked_tab] = -1;
     mem[ui_play_offset] = 0;
     i_d=0; loop(MAX_ROWS,
-        n_val = 127-i_d;
+        n_val = 36 + i_d;
+        while(n_val > 127) ( n_val -= 128; );
         mem[row_note_base+i_d] = n_val;
         mem[row_chan_base+i_d]=1;
         mem[row_level_base+i_d]=80; 
@@ -957,9 +1108,6 @@ local(handle, note_out, chan_out, color_idx_out, current_chan,
         t_d+=1;
     );
     mem[ver_chk] = NEW_MAGIC_VER;
-    step_default_map();
-    load_kit_from_slider();
-    slider8=48;
 );
 
 function swap_rows(a, b)
@@ -1593,14 +1741,52 @@ function library_request(op,t,entry,revision) (
 );
 
 
-function show_pattern_library(t) local(sel) (
-    sel=gfx_showmenu("#Step library integration pending|Force Silence|Inherit (clear pattern)");
-    sel==2 || sel==3 ? (
+function show_pattern_library(t) local(base,rev,count,k,j,n,addr,builtins,first_file,sel,mode,p) (
+    // Prevent single-pattern or repeated bulk edits while a set is in flight.
+    set_ui_busy(BANK_BASE) || set_ui_busy(6700000) ? (
+        gfx_showmenu("#Pattern set operation in progress");
+    ) : (
+    mode=0;
+    strcpy(#lib_menu,"Save Pattern...|Load Pattern...||Save All Patterns...|Load All Patterns...||Export Pattern to Presets...|Browse Presets...||Force Silence|Inherit (clear pattern)||#PRESETS");
+    strcat(#lib_menu,"|Backbeat|Four on the Floor|Half-Time|Double-Time|Shuffle|Basic Funk|Basic Hip-Hop|Count-In"); builtins=8;
+    base=6300000+mode*16384;
+    rev=gmem[base]; count=0;
+    abs(time_precise()-gmem[6200008])<3 && rev>0 && !(rev%2) ? (
+        strcpy(#lib_base_menu,#lib_menu);
+        count=min(100,max(0,floor(gmem[base+1])));
+        k=0; loop(count,
+            addr=base+2+k*100;
+            strcat(#lib_menu,"|");
+            strcat(#lib_menu,"Preset: ");
+            n=min(99,max(0,floor(gmem[addr])));
+            j=1; loop(n,
+                str_setchar(#lib_menu,strlen(#lib_menu),gmem[addr+j]);
+                j+=1;
+            );
+            k+=1;
+        );
+        gmem[base]!=rev ? (strcpy(#lib_menu,#lib_base_menu); count=0;);
+    );
+    sel=gfx_showmenu(#lib_menu);
+    sel==1 || sel==2 ? library_request(sel,t,0,0) :
+    sel==3 || sel==4 ? bank_request(sel-2) :
+    sel==5 ? library_request(4,t,0,0) :
+    sel==6 ? library_request(7,t,0,0) :
+    sel==7 || sel==8 ? (
         memset(grid_base+t*vel_stride_tab,0,vel_stride_tab);
         memset(vel_base+t*vel_stride_tab,0,vel_stride_tab);
         memset(step_len_base+t*vel_stride_tab,0,vel_stride_tab);
-        mem[tab_mute_base+t]=sel==2?2:0;
+        mem[tab_mute_base+t]=sel==7?2:0;
         scan_active_tab(); needs_tab_update=1;
+    ) :
+    sel>=10 && sel<=9+builtins ? (
+        p=sel-9;
+        
+        factory_pattern(p,t);
+    ) :
+    sel>9+builtins && sel<=9+builtins+count ? (
+        library_request(6,t,sel-9-builtins,rev);
+    );
     );
 );
 
@@ -1744,7 +1930,7 @@ file_avail(0) > 0 ? (
     form_magic=24631; file_var(0,form_magic); file_var(0,form_count);
     form_count>0 ? file_mem(0,form_cache,form_count*3);
 );
-load_kit_from_slider();
+load_kit_from_slider;
 
 
 @slider
@@ -1873,7 +2059,7 @@ mem[LOCAL_GROOVE_DB + 32] = max_gr;
 // =========================================================
 // CUE SYSTEM LOGIC
 // =========================================================
-(0 && gmem[6200000]==3 && gmem[6200001]==slider5 && gmem[6200012]==my_key) ? (
+(gmem[6200000]==3 && gmem[6200001]==slider5 && gmem[6200012]==my_key) ? (
     lib_t=gmem[6200002];
     lib_t>=1 && lib_t<TOTAL_TABS && lib_t==floor(lib_t) ? (
         lib_count=min(16384,max(0,floor(gmem[6200009])));
@@ -1952,7 +2138,7 @@ mem[LOCAL_GROOVE_DB + 32] = max_gr;
     ) : gmem[6200000]=10;
 );
 
-// Step does not use the Drum pattern-set service.
+service_drum_bank();
 
 // 1. REPORT TYPE (I am Drums)
 (slider5 > 0) ? ( gmem[GMEM_TYPE_REPORT + slider5 - 1] = MY_TYPE_ID; );
@@ -2248,7 +2434,7 @@ playing ? while(span_scan<=span_last && (!form_audio || mem[form_cache+span_scan
             p_me ? (
                row_data_idx = r_p*vel_stride_row + p_step;
                mem[cur_grid_ptr + row_data_idx] ? (
-                   row_offs_pct = mem[row_offs_base + r_p]+slider19;
+                   row_offs_pct = mem[row_offs_base + r_p];
                    row_offset_beats = row_offs_pct / 100.0; 
                    final_offset = (swing_offset_beats + groove_offset_beats + row_offset_beats) / scan_rate;
                    total_time_beats = step_beat_time + final_offset;
@@ -2727,8 +2913,7 @@ gfx_setfont(1, os_font, titlefontsize + 3, 'b');
 bri = .9;
 
 
-draw_text(HDR_X+3, HDR_Y-5 , "N2N Step", 0.8, 0.5, 1.0);
-step_refresh_view();
+draw_text(HDR_X+3, HDR_Y-5 , "N2N Drum Arranger", 0.2*bri,  1.0*bri,  1.0*bri);
 gfx_setfont(0);
 
 
@@ -2809,16 +2994,8 @@ draw_x += item_w + ui_gap_small;
 // Reload Kit
 item_w = 73;
 tip_offer(draw_x,draw_y,item_w,20,"Reload note names and channels from the selected drum map.");
-btn(draw_x, draw_y, item_w, "RELOAD KIT") ? ( load_kit_from_slider(); step_refresh_view(); );
+btn(draw_x, draw_y, item_w, "RELOAD KIT") ? ( load_kit_from_slider(); ); 
 draw_x += item_w + ui_gap_small;
-item_w=110;
-tip_offer(draw_x,draw_y,item_w,20,"Global Push/Pull: timing offset added to each row.");
-dr_glob(19,draw_x,draw_y,item_w,"PUSH/PULL:",slider19,-50,60,0,0,-1,1,19);
-draw_x+=item_w+ui_gap_small;
-item_w=88;
-tip_offer(draw_x,draw_y,item_w,20,"Diatonic hides gray rows without changing their notes or playback.");
-centered_btn(draw_x,draw_y,item_w,slider14==0?"CHROMATIC":"DIATONIC") ? (slider14=1-slider14;slider_automate(14);step_refresh_view(););
-draw_x+=item_w+ui_gap_small;
 
 
 
@@ -3524,10 +3701,41 @@ ty = draw_y;
     t_e = mem[ui_edit_tab]; 
     sel_r = mem[ui_selected_row]; 
     sel_r = max(0,min(MAX_ROWS-1,floor(sel_r))); mem[ui_selected_row]=sel_r;
-    ty+=29;
+    ty+=25; 
+    pk_w = (gfx_w-20)/128;
+    // Keyboard must own the initial mouse-down; other drags cannot audition
+    // or change the row note when they cross into the piano keyboard.
+    (mb && !p_mb && !rmb && capture_id==0 && mx>=10 && mx<gfx_w-10 && my>=ty && my<ty+32) ? (
+        capture_id=2001;
+    );
+    rect(10, ty, gfx_w-20, 32, 0.02, 0.02, 0.02, 1);
+    i_p=0; 
+    loop(128,
+        px=10+i_p*pk_w; 
+        m=i_p%12; 
+        is_blk=(m==1||m==3||m==6||m==8||m==10); 
+        is_sel = (mem[row_note_base+sel_r] == i_p);
+        is_blk ? ( 
+            is_sel ? rect(px, ty, pk_w-1, 30, 0.22, 0.52, 0.64, 1) : rect(px, ty, pk_w-1, 30, 0.2, 0.2, 0.2, 1);
+        ) : ( 
+            is_sel ? rect(px, ty, pk_w-1, 30, 0.46, 0.78, 0.88, 1) : rect(px, ty, pk_w-1, 30, 0.8, 0.8, 0.8, 1);
+        );
+        is_hover = (mx>=px && mx<px+pk_w && my>=ty && my<ty+32);
+        (mb && capture_id==2001 && is_hover && (p_mb == 0 || last_preview_note != i_p)) ? ( 
+            mem[row_note_base+sel_r]=i_p; 
+            preview_note = i_p; 
+            preview_chan = mem[row_chan_base+sel_r]; 
+            preview_vel = 100; 
+            preview_trig = 1; 
+            last_preview_note = i_p; 
+        );
+        i_p+=1;
+    );
+    mb == 0 ? last_preview_note = -1;
+    ty+=44; 
     upser = 5;
     gfx_setfont(1, os_font, fontsize, 'b'); 
-    draw_text(10, ty-upser, "NOTE:", 0.7,0.7,0.7); 
+    draw_text(10, ty-upser, "DRUM:", 0.7,0.7,0.7); 
     strlen(row_name_str_base + sel_r * str_size) > 0 ? (
         strcpy(#dn_cur, row_name_str_base + sel_r * str_size);
     ) : (
@@ -3537,11 +3745,19 @@ ty = draw_y;
     gfx_x=65;
     gfx_y=ty-upser;
     gfx_drawstr(#dn_cur);
-    // MIDI pitch, name and color are fixed by the map.
-    dr_p(300, ty-upser, "CHAN:", row_chan_base+sel_r, 1, 16, 75);
-    dr_p(420, ty-upser, "LENG:", row_len_base+sel_r, 0, 127, 75);
-    dr_p(540, ty-upser, "LEVEL:",row_level_base+sel_r, 0, 100, 95);
-    dr_p(680, ty-upser, "HUM:", row_human_base+sel_r, -1, 100, 85);
+    // FIX: Added p_rmb==0 and capture_id==0 protection
+    (rmb && p_rmb==0 && capture_id==0 && mx>=65 && mx<160 && my>=ty && my<ty+20) ? (
+    sel = gfx_showmenu(#name_menu);
+    sel > 0 ? (
+            mem[row_name_idx+sel_r] = sel-1; 
+            strcpy(row_name_str_base + sel_r, ""); 
+        ) 
+    );
+    dr_p(250, ty-upser, "NOTE:", row_note_base+sel_r, 0, 127, 85);
+    dr_p(365, ty-upser, "CHAN:", row_chan_base+sel_r, 1, 16, 75);
+    dr_p(470, ty-upser, "LENG:", row_len_base+sel_r, 0, 127, 75);
+    dr_p(575, ty-upser, "LEVEL:",row_level_base+sel_r, 0, 100, 95);
+    dr_p(705, ty-upser, "HUM:", row_human_base+sel_r, -1, 100, 85);
     dr_p(820, ty-upser, "PUSH/PULL:", row_offs_base+sel_r, -50, 60, 135);
     // Match Arp's status strip coordinates and meter widths.
     status_right=173+27*ttabw+special_tab_w-5;
@@ -3726,7 +3942,7 @@ gx_s=220;
 
     // --- 2. DEF BAR (Right) ---
     rect(def_x, ty, def_w, def_h, 0.2, 0.2, 0.2, 1);
-    gfx_set(0.32, 0.20, 0.40, 1);
+    gfx_set(0.08, 0.4, 0.4, 1);
     val_h = floor((slider1 / 127) * (def_h - 2)); val_h < 2 ? val_h = 2;
     gfx_rect(def_x + 1, ty + def_h - val_h - 1, def_w - 2, val_h);
     gfx_set(1, 1, 1, 0.8); gfx_x = def_x + 3; gfx_y = ty; gfx_drawstr("DEF");
@@ -3881,7 +4097,7 @@ gx_s=220;
     gap_h = 2;
     ruler_y = ty + 72;
     grid_y = ruler_y + ruler_h + gap_h;
-    layout_rows = step_visible_count;
+    layout_rows = slider13==0 ? auto_kit_rows() : MAX_ROWS;
     slider13==0 ? grid_height=auto_row_height(gfx_h-grid_y,layout_rows);
     row_h = grid_height;
     is_half = eff_half(t_e);
@@ -3961,7 +4177,7 @@ gx_s=220;
     rows_that_fit = floor((gfx_h - grid_y) / row_h);
     
     
-    visible_rows = min(layout_rows,min(slider13==0 ? auto_view_rows(gfx_h-grid_y,layout_rows) : slider7, rows_that_fit));
+    visible_rows = min(slider13==0 ? auto_view_rows(gfx_h-grid_y,layout_rows) : slider7, rows_that_fit);
     visible_rows = max(0,visible_rows);
     scroll_val = slider8;
     max_scroll = max(0,layout_rows - visible_rows); 
@@ -4007,7 +4223,7 @@ gx_s=220;
     textoffset = max(0,floor((row_h-row_text_h)/2));
     circleoffset = row_h*.5;
     loop(visible_rows,
-        r_g = mem[step_view_map+r_v+scroll_offset]; 
+        r_g = r_v + scroll_offset; 
         ry = grid_y + r_v*row_h;
         r_g==sel_r ? 
             rect(10, ry, gx_w+gx_s-10, row_h-1, 0.12, 0.12, 0.12, 1) : 
@@ -4046,7 +4262,29 @@ gx_s=220;
         
         
         
-        // Map-defined names and colors are read-only.
+circle_hit = (
+    (mx-circle_x)*(mx-circle_x) + (my-circle_y)*(my-circle_y)
+    <= (circle_r+4)*(circle_r+4)
+);
+
+(mb && p_mb==0 && circle_hit && my>=ry && my<ry+row_h) ? (
+    color_popup_active = 1;
+    color_popup_x = mx;
+    color_popup_y = my;
+    color_popup_row = r_g;
+);
+            
+            
+            
+            
+            // FIX: Added p_rmb==0 and capture_id==0 protection
+            (rmb && p_rmb==0 && capture_id==0 && mx>=60 && mx<gx_s && my>=ry && my<ry+row_h) ? (
+            c_sel = gfx_showmenu(#name_menu);
+            c_sel > 0 ? (
+            mem[row_name_idx+r_g] = c_sel-1;
+            strcpy(STRING_SLOT_ID, "");
+            ); 
+        );
         (mb && p_mb == 0 && capture_id == 0 && !color_popup_active && mx<gx_s && my>=ry && my<ry+row_h && !rmb && !(mx>=48 && mx<58) && !(mx>=65 && mx<165)) ? ( 
             mx<28 ? mem[row_mute_base+r_g] = !mem[row_mute_base+r_g] : 
             mx<45 ? mem[row_solo_base+r_g] = !mem[row_solo_base+r_g] : 
@@ -4055,7 +4293,26 @@ gx_s=220;
                 mem[ui_vel_edit_all] = 0;
             ); 
         );
-        // Fixed pitch order: row reordering disabled.
+        (mb && p_mb==0 && !ui_lock && mx>=row_drag_x0 && mx<row_drag_x1 && my>=ry && my<ry+row_h && !rmb && (mouse_cap & 16)) ? ( 
+            row_drag_active = 1; 
+            row_drag_last_y = my; 
+            row_drag_anchor = r_g; 
+            capture_id = 42424; 
+        );
+        (mb && capture_id == 42424 && row_drag_active) ? ( 
+            dy = my - row_drag_last_y; 
+            abs(dy) >= (row_h*0.5) ? ( 
+                dir = dy > 0 ? 1 : -1; 
+                tgt = row_drag_anchor + dir; 
+                (tgt >= 0 && tgt < MAX_ROWS) ? ( 
+                    swap_rows(row_drag_anchor, tgt); 
+                    row_drag_anchor = tgt; 
+                    row_drag_last_y = my; 
+                ) : ( 
+                    row_drag_last_y = my; 
+                ); 
+            ); 
+        );
         get_palette_values(mem[row_color_base+r_g]); 
         memset(ownership_map, -1, MAX_STEPS); 
         s_i = 0; 
@@ -4101,7 +4358,7 @@ gx_s=220;
                 q_div = s_v/4; 
                 e_div = s_v/8;
                 one_brite = .5;
-                (s_i % s_v == 0) ? rect(cx_g, ry+1, cw_v-1, row_h-3, 0.8*one_brite, 0.5*one_brite, 1*one_brite, .8)
+                (s_i % s_v == 0) ? rect(cx_g, ry+1, cw_v-1, row_h-3, 0.20*one_brite, 1*one_brite, 1*one_brite, .8)
                 : (s_i % q_div == 0) ? rect(cx_g, ry+1, cw_v-1, row_h-3, 0.30, 0.30, 0.30, 1) 
                 : (s_v == 32 && (s_i % e_div == 0)) ? rect(cx_g, ry+1, cw_v-1, row_h-3, .08, .08, .08, 1) 
                 : rect(cx_g, ry+1, cw_v-1, row_h-3, 0.15, 0.15, 0.15, 1);
@@ -4182,7 +4439,7 @@ gx_s=220;
         rel_x = mx - gx_s; rel_y = my - grid_y; 
         hov_col = floor(rel_x / cw_v); 
         hov_vis_row = floor(rel_y / row_h); 
-        hov_row = mem[step_view_map+hov_vis_row+floor(slider8)]; // add scroll offset
+        hov_row = hov_vis_row + slider8; // add scroll offset
 
         (hov_col >= 0 && hov_col < st_v && hov_row >= 0 && hov_row < MAX_ROWS) ? (
             idx = hov_row * vel_stride_row + hov_col;
@@ -4270,7 +4527,7 @@ gx_s=220;
         rel_x = mx - gx_s; rel_y = my - grid_y; 
         hov_col = floor(rel_x / cw_v); 
         hov_vis_row = floor(rel_y / row_h); 
-        hov_row = mem[step_view_map+hov_vis_row+floor(slider8)];
+        hov_row = hov_vis_row + slider8;
         
         (hov_col >= 0 && hov_col < st_v && hov_row >= 0 && hov_row < MAX_ROWS) ? (
             target_idx = hov_row * vel_stride_row + hov_col;
@@ -4313,7 +4570,7 @@ gx_s=220;
         rel_x = mx - gx_s; rel_y = my - grid_y; 
         hov_col = floor(rel_x / cw_v); 
         hov_vis_row = floor(rel_y / row_h); 
-        hov_row = mem[step_view_map+hov_vis_row+floor(slider8)];
+        hov_row = hov_vis_row + slider8;
 
         (hov_col >= 0 && hov_col < st_v && hov_row >= 0 && hov_row < MAX_ROWS) ? (
             target_idx = hov_row * vel_stride_row + hov_col;
@@ -4407,7 +4664,7 @@ help_active ? (
     help_w = 550; help_h = 650; help_x = (gfx_w-help_w)/2; help_y = (gfx_h-help_h)/2;
     
     rect(help_x, help_y, help_w, help_h, 0.2, 0.2, 0.2, 1);
-    gfx_set(0.8,0.5,1,1);
+    gfx_set(0.2*bri,  1.0*bri,  1.0*bri,1);
     gfx_x = help_x+430; gfx_y = help_y+20; gfx_drawstr(version_display);
     gfx_set(1,1,1,1);
     gfx_x = help_x+20; gfx_y = help_y+20; gfx_drawstr("SCOPE OF SETTINGS:");
@@ -4426,8 +4683,8 @@ help_active ? (
     gfx_x = help_x+20; gfx_y += 16; gfx_drawstr(" - SHIFT+Drag: Edit all pattern Beats simultaneously");
     gfx_x = help_x+20; gfx_y += 16; gfx_drawstr(" - Right-Click Drag: Set Note Durations (create long notes)");
     gfx_y += 25; gfx_x = help_x+20; gfx_drawstr("ROW OPERATIONS:");
-    gfx_x = help_x+20; gfx_y += 20; gfx_drawstr(" - CHROMATIC / DIATONIC: show all / hide gray notes");
-    gfx_x = help_x+20; gfx_y += 16; gfx_drawstr(" - Row pitch, name and color are fixed by the tonal map");
+    gfx_x = help_x+20; gfx_y += 20; gfx_drawstr(" - ALT+Drag Name: Move/Swap Rows");
+    gfx_x = help_x+20; gfx_y += 16; gfx_drawstr(" - Click Color Dot: Change Row Color");
     gfx_y += 25; 
     gfx_x = help_x+20;
     gfx_drawstr("SETTINGS:");
@@ -4442,7 +4699,7 @@ help_active ? (
     gfx_drawstr(" -[1x | 1/2]: Playback speed for 24/32 SubDivs");
     gfx_x = help_x+20; 
     gfx_y += 16;
-    gfx_drawstr(" - PUSH/PULL: Global + row timing (+ = Lag, - = Push)");
+    gfx_drawstr(" - PUSH/PULL: Adjust timing per row (+ = Lag, - = Push)");
     //gfx_y += 25; gfx_x = help_x+20; gfx_drawstr("FILE OPERATIONS:");
     //gfx_x = help_x+20; gfx_y += 20; gfx_drawstr(" - <- : Import Single Pattern (.n2drumpat) to current Tab");
     //gfx_x = help_x+20; gfx_y += 16; gfx_drawstr(" - <= : Import Pattern Bank (.n2drumpats)");
@@ -4472,7 +4729,7 @@ tip_draw();
  // Stage 2B: read-only bulk transfer status. No serialized UI or pattern changes.
  BANK_BASE_ui_phase=gmem[BANK_BASE+18];
  BANK_BASE_ui_owner=gmem[BANK_BASE+16]==my_slot && gmem[BANK_BASE+17]==my_key && my_slot>=1 && my_slot<=512 && gmem[reg_base+my_slot]==my_key;
- 0 && BANK_BASE_ui_owner && gmem[BANK_BASE+22]==3 && BANK_BASE_ui_phase>=1 && BANK_BASE_ui_phase<=7 &&
+ BANK_BASE_ui_owner && gmem[BANK_BASE+22]==3 && BANK_BASE_ui_phase>=1 && BANK_BASE_ui_phase<=7 &&
  (BANK_BASE_ui_phase<=4 || time_precise()-gmem[BANK_BASE+21]<2) ? (
     set_ui_p=BANK_BASE_ui_phase;
     set_ui_f=max(0,min(1,gmem[BANK_BASE+19]));
