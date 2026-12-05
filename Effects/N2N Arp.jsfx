@@ -1,5 +1,5 @@
 desc:N2N Arp
-version: 12.4.3
+version: 12.4.4
 author: Rock Kennedy
 about:
   # N2N Arp v12.4.2
@@ -3297,10 +3297,10 @@ x2 += item_w + ui_gap_small;
         gfx_setfont(1,os_font,fontsize,'b'); gfx_measurestr("TRACK",tw,th);
         draw_text(hf_x+(track_label_w-tw)/2,row1_y+(22-th)/2,"TRACK",lum>.5?0:1,lum>.5?0:1,lum>.5?0:1);
         sprintf(#track_num_text,"%d",track_num);
-        gfx_setfont(1,os_font,52,'b'); gfx_measurestr(#track_num_text,tw,th);
-        ns=min(1,min(82/max(1,tw),52/max(1,th)));
-        ns<1 ? (gfx_setfont(1,os_font,max(12,floor(52*ns)),'b'); gfx_measurestr(#track_num_text,tw,th););
-        draw_text(hf_x+(90-tw)/2,ROW2_Y+(56-th)/2,#track_num_text,1,1,1);
+        gfx_setfont(1,os_font,76,'b'); gfx_measurestr(#track_num_text,tw,th);
+        ns=min(1,min(82/max(1,tw),82/max(1,th)));
+        ns<1 ? (gfx_setfont(1,os_font,max(12,floor(76*ns)),'b'); gfx_measurestr(#track_num_text,tw,th););
+        draw_text(hf_x+(90-tw)/2,ROW2_Y+(86-th)/2,#track_num_text,1,1,1);
         gfx_setfont(1,os_font,fontsize,'b');
     );
     hf_x=mix_speed_x; hf_w=stretch_w;
@@ -3349,8 +3349,8 @@ centered_btn(st_x,ctrl_y,2*ttabw-5,19,"STRETCH") ? (
     );
 ); // <--- END OF PATTERN SETTINGS WRAP
 gfx_setfont(1,os_font,fontsize,'b');
-mix_hub_button(mix_hub_x,ROW2_Y+60,42,"INST",1);
-mix_hub_button(mix_hub_x+47,ROW2_Y+60,43,"N2N",2);
+mix_hub_button(mix_hub_x,ctrl_y,42,"INST",1);
+mix_hub_button(mix_hub_x+47,ctrl_y,43,"N2N",2);
 mix_display(mix_level_x,ctrl_y+23,24,0);
 mix_display(mix_speed_x,ctrl_y+23,stretch_w,1);
 mix_display(mix_hub_x,ctrl_y+23,90,2);
