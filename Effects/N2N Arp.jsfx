@@ -1,5 +1,5 @@
 desc:N2N Arp
-version: 12.4.11
+version: 12.4.12
 author: Rock Kennedy
 about:
   # N2N Arp v12.4.2
@@ -3294,7 +3294,7 @@ dr_pat_mem(x2, ctrl_y, item_w, "PAT HUMANIZE:", eff_hum(t_e), 0, 25, hum_ov_base
     curr_sub_val = eff_sub(t_e);
     hf_x=mix_hub_x; track_label_w=90;
     track_num>0 ? (
-        rect(hf_x,row1_y+3,track_label_w,20,track_r,track_g,track_b,1);
+        rect(hf_x,row1_y+3,track_label_w,ROW2_Y+86-(row1_y+3),track_r,track_g,track_b,1);
         lum=track_r*.299+track_g*.587+track_b*.114;
         gfx_setfont(1,os_font,fontsize,'b'); gfx_measurestr("TRACK",tw,th);
         draw_text(hf_x+(track_label_w-tw)/2,row1_y+3+(20-th)/2,"TRACK",lum>.5?0:1,lum>.5?0:1,lum>.5?0:1);
@@ -3302,7 +3302,7 @@ dr_pat_mem(x2, ctrl_y, item_w, "PAT HUMANIZE:", eff_hum(t_e), 0, 25, hum_ov_base
         gfx_setfont(1,os_font,76,'b'); gfx_measurestr(#track_num_text,tw,th);
         ns=min(1,min(82/max(1,tw),82/max(1,th)));
         ns<1 ? (gfx_setfont(1,os_font,max(12,floor(76*ns)),'b'); gfx_measurestr(#track_num_text,tw,th););
-        draw_text(hf_x+(90-tw)/2,ROW2_Y+(86-th)/2,#track_num_text,1,1,1);
+        draw_text(hf_x+(90-tw)/2,ROW2_Y+(86-th)/2,#track_num_text,lum>.5?0:1,lum>.5?0:1,lum>.5?0:1);
         gfx_setfont(1,os_font,fontsize,'b');
     );
     hf_x=mix_speed_x; hf_w=stretch_w;
