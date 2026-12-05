@@ -1,8 +1,8 @@
 desc: N2N Drum Arranger
-version: 7.8.3
+version: 7.8.4
 author: Rock Kennedy
 about:
-  # N2N Drum Arranger v7.8.3 -
+  # N2N Drum Arranger v7.8.4 -
   GMEM song-form following, independent power switch, and pattern library.
 provides:[data] ../Data/DrumArranger/Busk Stop - Default.txt > AHS_Music_Tech/DrumArranger/Busk Stop - Default.txt
 provides:[data] ../Data/DrumArranger/Captain's Kit - Default.txt > AHS_Music_Tech/DrumArranger/Captain's Kit - Default.txt
@@ -153,6 +153,7 @@ slider8:0<0,128,1>-View Scroll
 slider9:0<0,1,1{P, M}>-Swing Source (Default=P)
 slider11:14<10,30,1>-Grid Row Height
 slider12:1<0,1,1>-Song Form Protocol
+slider13:0<0,1,1{Auto,Manual}>-Row Layout
 // Display-only mirrors written by N2N Mix; never used in MIDI generation.
 slider15:0<0,9,1>-N2N Mix Prominence
 slider16:0<-100,100,0.01>-N2N Mix Position
@@ -160,7 +161,7 @@ slider17:0<-100,100,0.01>-N2N Mix Intensity
 slider18:0<-500,500,1>-Visual Sync (ms)
 
 @init
-version_display = "v7.8.0-dev.33";
+version_display = "v7.8.4";
 init_gate = 0;
 
 fontsize = 12; // use 16 for PC and 11 for Mac
@@ -527,19 +528,15 @@ local(str_len, char_idx, item_ctr, c)
     );
 );
 
-function auto_fit_rows(y_start, row_h)
-local(avail_height, calc_rows)
-(
-    avail_height = gfx_h - y_start;
-    (avail_height > 0 && row_h > 0) ? (
-        calc_rows = floor(avail_height / row_h);
-        calc_rows < 1 ? calc_rows = 1;
-        calc_rows > 128 ? calc_rows = 128;
-        slider7 != calc_rows ? (
-            slider7 = calc_rows;
-            slider_automate(slider7);
-        );
+// View-only extent from the already parsed kit, including any manually added rows.
+// Preserve interior gaps and allow all 128 slots in Manual mode.
+function auto_kit_rows() local(i, extent) (
+    i=0; extent=0;
+    loop(MAX_ROWS,
+        (mem[row_note_base+i]>=0 || strlen(row_name_str_base+i)>0) ? extent=i+1;
+        i+=1;
     );
+    max(1,extent);
 );
 
 function flush_inventory_to_gmem()
@@ -2962,14 +2959,20 @@ draw_x += 95 + ui_gap_large; // Width of label + gap
 
 // Max Rows
 item_w = GW_ROWS_W + 11;
-tip_offer(draw_x,draw_y,item_w,20,"Drag to change the maximum number of visible drum rows.");
-dr_glob(16, draw_x, draw_y, item_w, "  MAX ROWS TO SHOW:", slider7, 1, 128, 0, 0, -1, 0, 7);  
+tip_offer(draw_x,draw_y,item_w,20,"Drag to switch to manual layout and change the maximum visible rows.");
+mb && !p_mb && mx>=draw_x && mx<draw_x+item_w && my>=draw_y && my<draw_y+20 && slider13==0 ? (slider13=1;sliderchange(slider13););
+dr_glob(16, draw_x, draw_y, item_w, slider13==0 ? "  KIT ROWS:" : "  MAX ROWS TO SHOW:", slider13==0 ? auto_kit_rows() : slider7, 1, 128, 0, 0, -1, 0, 7);
 draw_x += item_w + ui_gap_small;
 
 // Height
-item_w = GW_HEIGHT_W + 111;
-tip_offer(draw_x,draw_y,item_w,20,"Drag to adjust the height of drum rows.");
-dr_glob(17, draw_x, draw_y, item_w, "  HEIGHT:", slider11, 10, 30, 0, 0, -1, 0, 11); 
+item_w = 53;
+tip_offer(draw_x,draw_y,item_w,20,"Toggle automatic kit fitting or manual row height and row count.");
+btn(draw_x,draw_y,item_w,slider13==0 ? "AUTO" : "MANUAL") ? (slider13=1-slider13;sliderchange(slider13););
+draw_x += item_w + ui_gap_small;
+item_w = GW_HEIGHT_W + 53;
+tip_offer(draw_x,draw_y,item_w,20,"Drag to switch to manual layout and adjust drum row height.");
+mb && !p_mb && mx>=draw_x && mx<draw_x+item_w && my>=draw_y && my<draw_y+20 && slider13==0 ? (slider13=1;sliderchange(slider13););
+dr_glob(17, draw_x, draw_y, item_w, "H:", slider13==0 ? max(10,min(30,floor((gfx_h-grid_y)/auto_kit_rows()))) : slider11, 10, 30, 0, 0, -1, 0, 11);
 draw_x += item_w + ui_gap_small;
 
 // Inst ID
@@ -4076,6 +4079,8 @@ gx_s=220;
     gap_h = 2;
     ruler_y = ty + 72;
     grid_y = ruler_y + ruler_h + gap_h;
+    layout_rows = slider13==0 ? auto_kit_rows() : MAX_ROWS;
+    slider13==0 ? grid_height=max(10,min(30,floor(max(0,gfx_h-grid_y)/layout_rows)));
     row_h = grid_height;
     is_half = eff_half(t_e);
     raw_steps_per_bar = st_v / eff_bars(t_e);
@@ -4154,30 +4159,29 @@ gx_s=220;
     rows_that_fit = floor((gfx_h - grid_y) / row_h);
     
     
-    visible_rows = min(slider7, rows_that_fit);
-    visible_rows < 1 ? visible_rows = 1; 
-    scroll_val = slider8; 
-    max_scroll = MAX_ROWS - visible_rows; 
+    visible_rows = min(slider13==0 ? layout_rows : slider7, rows_that_fit);
+    visible_rows = max(0,visible_rows);
+    scroll_val = slider8;
+    max_scroll = max(0,layout_rows - visible_rows); 
     max_scroll < 0 ? max_scroll = 0;
     scroll_val > max_scroll ? (scroll_val = max_scroll; slider8 = max_scroll;);
     sb_w = 20; 
     sb_x = gfx_w - sb_w - 2; 
     sb_y = grid_y; 
     sb_h = visible_rows * row_h;
-    handle_h_pct = visible_rows / MAX_ROWS; 
-    handle_h = sb_h * handle_h_pct; 
-    handle_h < 15 ? handle_h = 15;
+    handle_h_pct = visible_rows / max(1,layout_rows);
+    handle_h = min(sb_h,max(15,sb_h * handle_h_pct));
     available_track = sb_h - handle_h; 
     available_track < 1 ? available_track = 1; 
     scroll_pct = (max_scroll > 0) ? (scroll_val / max_scroll) : 0; 
     handle_y = sb_y + (scroll_pct * available_track);
-    is_sb_hover = (mx >= sb_x && mx < sb_x + sb_w && my >= sb_y && my < sb_y + sb_h); 
+    is_sb_hover = (max_scroll>0 && visible_rows>0 && mx >= sb_x && mx < sb_x + sb_w && my >= sb_y && my < sb_y + sb_h); 
     is_sb_drag = (capture_id == 9999);
     (mb && p_mb == 0 && is_sb_hover) ? ( 
         capture_id = 9999; 
         scrollbar_drag_y_offset = my - handle_y; 
     );
-    (mb && capture_id == 9999) ? ( 
+    (mb && capture_id == 9999 && max_scroll>0 && visible_rows>0) ? ( 
         target_y = my - scrollbar_drag_y_offset; 
         rel_y = target_y - sb_y; 
         new_pct = rel_y / available_track; 
@@ -4193,7 +4197,7 @@ gx_s=220;
     row_drag_x1 = gx_s - 5;      
 
     gfx_set(0,0,0,1); 
-    gfx_rect(0, grid_y, gfx_w, gfx_h - grid_y);
+    gfx_rect(0, grid_y, gfx_w, max(0,gfx_h - grid_y));
     r_v = 0; 
     rowfontsize = grid_height - 1;
     rowfontsize > 17 ? ( rowfontsize = 17; textoffset = (grid_height * .45) - 7; ) : (textoffset = (grid_height * .12) - 1) ;
@@ -4229,7 +4233,7 @@ gx_s=220;
         gfx_x=65; 
         gfx_y=ry+textoffset; 
         gfx_drawstr(#gn_row);
-        (mb && p_mb==0 && mx>=65 && mx<165 && my>=ry+3 && my<ry+18) ? ( 
+        (mb && p_mb==0 && mx>=65 && mx<165 && my>=ry && my<ry+row_h) ? ( 
             preview_note = mem[row_note_base+r_g]; 
             preview_chan = mem[row_chan_base+r_g]; 
             preview_vel = 100; 
@@ -4246,7 +4250,7 @@ circle_hit = (
     <= (circle_r+4)*(circle_r+4)
 );
 
-(mb && p_mb==0 && circle_hit) ? (
+(mb && p_mb==0 && circle_hit && my>=ry && my<ry+row_h) ? (
     color_popup_active = 1;
     color_popup_x = mx;
     color_popup_y = my;
@@ -4593,8 +4597,7 @@ circle_hit = (
     mouse_wheel != 0 && is_over_grid && !shift_dn && !ctrl_dn && !alt_dn && capture_id != 88888 ? (
         scroll_amt = (mouse_wheel > 0) ? -1 : 1;
         new_scroll = slider8 + scroll_amt;
-        max_scroll = MAX_ROWS - slider7; 
-        max_scroll < 0 ? max_scroll = 0;
+        max_scroll = max(0,layout_rows-visible_rows);
         new_scroll = clamp(new_scroll, 0, max_scroll);
         slider8 = new_scroll;
         mouse_wheel = 0;
