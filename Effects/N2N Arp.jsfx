@@ -1,5 +1,5 @@
 desc:N2N Arp
-version: 12.4.9
+version: 12.4.10
 author: Rock Kennedy
 about:
   # N2N Arp v12.4.2
@@ -3291,10 +3291,10 @@ dr_pat_mem(x2, ctrl_y, item_w, "PAT HUMANIZE:", eff_hum(t_e), 0, 25, hum_ov_base
     curr_sub_val = eff_sub(t_e);
     hf_x=mix_hub_x; track_label_w=90;
     track_num>0 ? (
-        rect(hf_x,row1_y,track_label_w,22,track_r,track_g,track_b,1);
+        rect(hf_x,row1_y+3,track_label_w,20,track_r,track_g,track_b,1);
         lum=track_r*.299+track_g*.587+track_b*.114;
         gfx_setfont(1,os_font,fontsize,'b'); gfx_measurestr("TRACK",tw,th);
-        draw_text(hf_x+(track_label_w-tw)/2,row1_y+(22-th)/2,"TRACK",lum>.5?0:1,lum>.5?0:1,lum>.5?0:1);
+        draw_text(hf_x+(track_label_w-tw)/2,row1_y+3+(20-th)/2,"TRACK",lum>.5?0:1,lum>.5?0:1,lum>.5?0:1);
         sprintf(#track_num_text,"%d",track_num);
         gfx_setfont(1,os_font,76,'b'); gfx_measurestr(#track_num_text,tw,th);
         ns=min(1,min(82/max(1,tw),82/max(1,th)));
@@ -3405,12 +3405,12 @@ mem[ui_tab_view_mode] == 0 ? draw_text(vw_x + 35, vw_y+3, "SLOTS", 0,1,1) : draw
     mem[ui_tab_view_mode] = !mem[ui_tab_view_mode];
     capture_id = -2;
 );
-tip_offer(vw_x+vw_w+5,vw_y,19,vw_h,"Open help and visual synchronization settings.");
-centered_btn(vw_x+vw_w+5,vw_y,19,vw_h,"?") ? (
+tip_offer(vw_x+vw_w+29,vw_y,19,vw_h,"Open help and visual synchronization settings.");
+centered_btn(vw_x+vw_w+29,vw_y,19,vw_h,"?") ? (
     help_active=1;help_block_until_release=1;help_click=0;mb=0;rmb=0;
     chan_popup_active=0;capture_id=0;
 );
-panic_button(vw_x+vw_w+29,vw_y,19,vw_h);
+panic_button(vw_x+vw_w+5,vw_y,19,vw_h);
 
 
 
