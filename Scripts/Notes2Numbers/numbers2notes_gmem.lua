@@ -1,5 +1,5 @@
 -- @description numbers2notes_gmem
--- @version 1.9.68
+-- @version 1.9.69
 -- @author Rock Kennedy
 -- @noindex
 -- @about
@@ -3164,15 +3164,39 @@ local function replacement_list()
  table.sort(out,function(a,b)return a:lower()<b:lower() end)
  return out
 end
+-- Known kit changes are background work, not a reason to reveal the hub GUI.
+-- Only a missing association or failed automatic load needs a modal.
+function export.ServiceAutomaticDrumInstrument()
+ local r=reaper
+ local q=kit_sync.pending[1]
+ if not q or not q.automatic or not q.loading or q.opened then return end
+ local fx=pending_arranger(q)
+ if fx==nil then table.remove(kit_sync.pending,1);return end
+ if (r.GetPlayStateEx(q.project)&4)~=0 then return end
+ r.Undo_BeginBlock2(q.project)
+ local called,ok,why=pcall(switch_drum,q.project,q.track,fx,q.family,q.preset,q.replacement,q.direct)
+ r.Undo_EndBlock2(q.project,"N2N: Switch drum instrument",-1)
+ if not called then why=ok;ok=false end
+ local id=math.floor(r.TrackFX_GetParam(q.track,fx,4)+.5)
+ if id>=1 and id<=512 then
+  r.gmem_attach("N2N_Ecosystem_RSKennedy")
+  r.gmem_write(6602600+id,ok and 1 or -1)
+ end
+ q.loading=false;q.automatic=false
+ if ok then table.remove(kit_sync.pending,1)
+ elseif why and (tostring(why):find("Instrument not installed:",1,true) or tostring(why):find("Could not load ",1,true)) then q.mode=0
+ else q.failure=tostring(why) end
+end
 function export.DrumInstrumentFallbackToken()
-    return kit_sync.pending[1]
+    local q=kit_sync.pending[1]
+    if q and not q.automatic then return q end
 end
 function export.ResetDrumFallbackGUI()
     for _,q in ipairs(kit_sync.pending) do q.opened=false end
 end
 function export.DrawDrumInstrumentFallback(ctx)
  local r=reaper;local q=kit_sync.pending[1]
- if not q then return end
+ if not q or q.automatic then return end
  local fx=pending_arranger(q)
  if fx==nil then
   if not q.opened then table.remove(kit_sync.pending,1);return end
