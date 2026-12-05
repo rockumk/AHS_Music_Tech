@@ -1,8 +1,8 @@
 -- @description Numbers2Notes
--- @version 2.0.13
+-- @version 2.0.14
 -- @author Rock Kennedy
 -- @about
---   # Numbers2Notes 2.0.13
+--   # Numbers2Notes 2.0.14
 --   Nashville Number System Style Chord Charting for Reaper.
 --   Now includes automated setup wizard and non-destructive track handling.
 --   On macOS, includes signed and Apple-notarized N2N Core 0.2.0.
@@ -20,6 +20,7 @@
 --   [darwin-arm64 extension] reaper_n2n_core.dylib https://github.com/rockumk/AHS_Music_Tech/releases/download/n2n-core-v0.2.0/reaper_n2n_core.dylib
 
 -- @changelog
+--   + Synchronize known drum kits without raising the Numbers2Notes window.
 --   + Fix Tracks-tab Topline launch: recover stale window registration and open existing drafts without blocking.
 --   + Stage 2C: republish existing project harmony on Topline request without rendering.
 --   + macOS: install the signed and Apple-notarized universal N2N Core 0.2.0 extension with Numbers2Notes; restart REAPER after updating.
@@ -2190,6 +2191,7 @@ function IM_GUI_Loop()
         if gmem_export.ServiceDrumPatternSets then gmem_export.ServiceDrumPatternSets() end
         if gmem_export.ServiceDrumCatalog then gmem_export.ServiceDrumCatalog() end
         if gmem_export.ServiceDrumKitSync then gmem_export.ServiceDrumKitSync() end
+        if gmem_export.ServiceAutomaticDrumInstrument then gmem_export.ServiceAutomaticDrumInstrument() end
     end
     -- A delayed audition mute is a service, not a drawing operation.
     if audition_mute_time and reaper.time_precise() > audition_mute_time then
