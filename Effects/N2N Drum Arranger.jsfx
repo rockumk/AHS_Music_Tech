@@ -1,5 +1,5 @@
 desc: N2N Drum Arranger
-version: 7.8.12
+version: 7.8.13
 author: Rock Kennedy
 about:
   # N2N Drum Arranger v7.8.9 -
@@ -2806,8 +2806,8 @@ function panic_button(x,y,w,h) local(hov,tw,th) (
     hov=mx>=x && mx<x+w && my>=y && my<y+h;
     gfx_setfont(1,os_font,fontsize,'b');
     rect(x,y,w,h,hov?.37:.30,hov?.27:.30,hov?.12:.30,1);
-    gfx_measurestr("!",tw,th);
-    draw_text(x+(w-tw)/2,y+(h-th)/2,"!",1,.68,.18);
+    gfx_measurestr("! MIDI PANIC",tw,th);
+    draw_text(x+(w-tw)/2,y+(h-th)/2,"! MIDI PANIC",1,.68,.18);
     hov && mb && !p_mb && capture_id==0 && !help_active && !color_popup_active ? (
         panic_local_request=1;
         mix_request(7,0);
@@ -3003,16 +3003,18 @@ draw_x += item_w + ui_gap_small;
 // Groove now appears with track mix indicators on the row editor.
 
 
-// Help
-item_w = 18;
+// MIDI Panic, then Help: three and one section-column widths.
+item_w = 3*ttabw-ui_gap_small;
+panic_button(draw_x,draw_y,item_w,BTN_H);
+draw_x += item_w + ui_gap_small;
+item_w = ttabw-ui_gap_small;
 tip_offer(draw_x,draw_y,item_w,20,"Open help and visual synchronization settings.");
-btn(draw_x, draw_y, item_w, "?") ? (
+centered_btn(draw_x, draw_y, item_w, "?") ? (
     help_active=1;help_block_until_release=1;help_click=0;mb=0;rmb=0;
     color_popup_active=0;capture_id=0;
 );
 draw_x += item_w + ui_gap_small;
-panic_button(draw_x,draw_y,18,BTN_H);
-draw_x += 18 + ui_gap_small;
+
 // Mix controls are drawn from the actual Bridge B/C/D, User 1 and Drop rectangles below.
 mix_hover=0;
 // Read a failed request acknowledgement before drawing the section buttons.
@@ -3631,11 +3633,11 @@ btn(draw_x, draw_y, item_w, "   STRETCH") ? (
     track_label_x=draw_x; track_label_w=90;
     track_num>0 ? (
         track_caption_x=tab_right_x-stretch_w;
-        rect(track_caption_x,row1_y,stretch_w,22,track_r,track_g,track_b,1);
+        rect(track_caption_x,row1_y+3,stretch_w,20,track_r,track_g,track_b,1);
         lum=track_r*.299+track_g*.587+track_b*.114;
         gfx_setfont(1,os_font,fontsize,'b');
         gfx_measurestr("TRACK",track_tw,track_th);
-        draw_text(track_caption_x+(stretch_w-track_tw)/2,row1_y+(22-track_th)/2,"TRACK",lum>.5?0:1,lum>.5?0:1,lum>.5?0:1);
+        draw_text(track_caption_x+(stretch_w-track_tw)/2,row1_y+3+(20-track_th)/2,"TRACK",lum>.5?0:1,lum>.5?0:1,lum>.5?0:1);
         track_num_y=row1_y; track_num_h=ROW2_Y+60-row1_y;
         sprintf(#track_num_text,"%d",track_num);
         track_num_font=76;
