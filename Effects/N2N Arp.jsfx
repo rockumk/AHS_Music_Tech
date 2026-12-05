@@ -1,5 +1,5 @@
 desc:N2N Arp
-version: 12.4.10
+version: 12.4.11
 author: Rock Kennedy
 about:
   # N2N Arp v12.4.2
@@ -2885,12 +2885,15 @@ draw_power_button(power_x,power_y);
                         section_play_request(gui_t,1);
                     ) : rmb && !p_rmb ? (
                         gfx_x=mx; gfx_y=my;
-                        section_play_menu=gfx_showmenu("-2|-1|Play|Stop|Pause");
+                        section_play_menu=gfx_showmenu(play_state==0 ? "-2|-1|Play|Stop|Pause|Go to bar" : "-2|-1|Play|Stop|Pause|#Go to bar");
                         section_play_menu>0 ? (
                             last_tab_clk=0;
                             section_play_menu<=3 ? section_play_request(gui_t,3-section_play_menu) :
                             section_play_menu==4 ? mix_request(5,0) :
-                            section_play_menu==5 ? mix_request(6,0);
+                            section_play_menu==5 ? mix_request(6,0) :
+                            section_play_menu==6 && play_state==0 ? (
+                                !mix_request(8,gui_t*3) ? (section_error_tab=gui_t; section_error_until=time_precise()+0.45;);
+                            );
                         );
                     );
                 );
