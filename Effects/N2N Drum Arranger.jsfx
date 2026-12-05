@@ -1,5 +1,5 @@
 desc: N2N Drum Arranger
-version: 7.8.19
+version: 7.8.20
 author: Rock Kennedy
 about:
   # N2N Drum Arranger v7.8.9 -
@@ -161,7 +161,7 @@ slider17:0<-100,100,0.01>-N2N Mix Intensity
 slider18:250<-500,500,1>-Visual Sync (ms)
 
 @init
-version_display = "v7.8.9";
+version_display = "v7.8.20";
 init_gate = 0;
 
 fontsize = 12; // use 16 for PC and 11 for Mac
@@ -4422,6 +4422,60 @@ circle_hit = (
     draw_y + draw_h > sb_y + sb_h ? draw_y = sb_y + sb_h - draw_h;
     gfx_rect(sb_x + 2, draw_y, sb_w - 4, draw_h);
     
+
+    // Read-only offscreen note indicators: check actual visible section and inherited suggestions.
+    // No note storage, transport or mouse handling changes.
+    t_e>0 && visible_rows>0 && grid_y>=0 && grid_y<gfx_h ? (
+        off_top=scroll_offset;
+        off_count=visible_rows;
+        off_bottom=off_top+off_count;
+        off_above=0; off_below=0;
+        off_r=0;
+        off_steps=min(MAX_STEPS,max(0,eff_bars(t_e)*eff_sub(t_e)));
+        off_ghost_steps=is_ghosting && fb_tab>0 ? min(MAX_STEPS,max(0,eff_bars(fb_tab)*eff_sub(fb_tab))) : 0;
+        loop(MAX_ROWS,
+            off_side=off_r<off_top ? -1 : off_r>=off_bottom ? 1 : 0;
+            off_side!=0 && !(off_side<0 ? off_above : off_below) ? (
+                off_s=0; off_found=0;
+                while(off_s<max(off_steps,off_ghost_steps) && !off_found)(
+                    off_idx=off_r*vel_stride_row+off_s;
+                    (off_s<off_steps && mem[curr_pat_g_ptr+off_idx]) ||
+                    (off_s<off_ghost_steps && mem[fb_pat_g_ptr+off_idx]) ? off_found=1;
+                    off_s+=1;
+                );
+                off_found ? (off_side<0 ? off_above=1 : off_below=1;);
+            );
+            off_r+=1;
+        );
+        off_count>0 && (off_above || off_below) ? (
+            off_grid_h=off_count*row_h;
+            off_grid_h>=36 ? (
+                gfx_setfont(1,os_font,11,'b');
+                off_bh=16;
+                off_bw=106;
+                off_x=gx_s+gx_w-off_bw-5;
+                off_x=max(gx_s,off_x);
+                off_above ? (
+                    off_y=grid_y+2;
+                    rect(off_x,off_y,off_bw,off_bh,.09,.09,.09,.96);
+                    gfx_set(.97,.80,.43,1);
+                    gfx_line(off_x+5,off_y+10,off_x+10,off_y+5);
+                    gfx_line(off_x+10,off_y+5,off_x+15,off_y+10);
+                    draw_text(off_x+20,off_y+2,"Notes Above",.97,.80,.43);
+                );
+                off_below ? (
+                    off_y=grid_y+off_grid_h-off_bh-2;
+                    rect(off_x,off_y,off_bw,off_bh,.09,.09,.09,.96);
+                    gfx_set(.97,.80,.43,1);
+                    gfx_line(off_x+5,off_y+5,off_x+10,off_y+10);
+                    gfx_line(off_x+10,off_y+10,off_x+15,off_y+5);
+                    draw_text(off_x+20,off_y+2,"Notes Below",.97,.80,.43);
+                );
+                gfx_setfont(1,os_font,fontsize,'b');
+            );
+        );
+    );
+
     // Draw the sounding pattern's phase on its actual or inherited view.
     (gfx_highlight_actual || gfx_highlight_ghost) && gfx_phase_steps>0 ? (
         phx=gx_s+(gfx_phase_pos/gfx_phase_steps)*gx_w;
