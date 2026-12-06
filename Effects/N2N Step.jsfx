@@ -1,8 +1,8 @@
 desc: N2N Step
-version: 0.1.11
+version: 0.1.12
 author: Rock Kennedy
 about:
-  # N2N Step v0.1.11 -
+  # N2N Step v0.1.12 -
   GMEM song-form following, independent power switch, and pattern library.
 
 
@@ -31,7 +31,7 @@ slider19:0<-50,60,1>-Global Push/Pull
 slider14:0<0,1,1{Chromatic,Diatonic}>-Note View
 
 @init
-version_display = "v0.1.11";
+version_display = "v0.1.12";
 init_gate = 0;
 
 fontsize = 12; // use 16 for PC and 11 for Mac
@@ -2856,7 +2856,7 @@ draw_x += item_w + ui_gap_small;
 item_w = GW_HEIGHT_W + 53;
 tip_offer(draw_x,draw_y,item_w,20,"Drag to switch to manual layout and adjust drum row height.");
 mb && !p_mb && mx>=draw_x && mx<draw_x+item_w && my>=draw_y && my<draw_y+20 && slider13==0 ? (slider13=1;sliderchange(slider13););
-dr_glob(17, draw_x, draw_y, item_w, "H:", slider13==0 ? auto_row_height(gfx_h-grid_y-22,auto_kit_rows()) : slider11, 10, 30, 0, 0, -1, 0, 11);
+dr_glob(17, draw_x, draw_y, item_w, "H:", slider13==0 ? auto_row_height(gfx_h-grid_y-nav_bottom_h,auto_kit_rows()) : slider11, 10, 30, 0, 0, -1, 0, 11);
 draw_x += item_w + ui_gap_small;
 
 // Inst ID
@@ -3952,7 +3952,8 @@ gx_s=220;
     ruler_h = 15; 
     gap_h = 2;
     ruler_y = ty + 72;
-    grid_y = ruler_y + ruler_h + gap_h + 22;
+    nav_top_h=22*nav_show_above; nav_bottom_h=22*nav_show_below;
+    grid_y = ruler_y + ruler_h + gap_h + nav_top_h;
     // Build a display-only mapping; hidden accidentals occupy zero height.
     step_extent=slider13==0 ? auto_kit_rows() : MAX_ROWS;
     step_center_row=-1;
@@ -3971,7 +3972,7 @@ gx_s=220;
         step_i+=1;
     );
     layout_rows=max(1,step_n);
-    slider13==0 ? grid_height=auto_row_height(gfx_h-grid_y-22,layout_rows);
+    slider13==0 ? grid_height=auto_row_height(gfx_h-grid_y-nav_bottom_h,layout_rows);
     row_h = grid_height;
     is_half = eff_half(t_e);
     raw_steps_per_bar = st_v / eff_bars(t_e);
@@ -4047,10 +4048,10 @@ gx_s=220;
         row_drag_anchor = -1;
     );
     
-    rows_that_fit = floor((gfx_h - grid_y - 22) / row_h);
+    rows_that_fit = floor((gfx_h - grid_y - nav_bottom_h) / row_h);
     
     
-    visible_rows = min(slider13==0 ? auto_view_rows(gfx_h-grid_y-22,layout_rows) : slider7, rows_that_fit);
+    visible_rows = min(slider13==0 ? auto_view_rows(gfx_h-grid_y-nav_bottom_h,layout_rows) : slider7, rows_that_fit);
     visible_rows = max(0,visible_rows);
     step_center_row>=0 ? slider8=max(0,mem[step_rank+step_center_row]-floor(visible_rows*.5));
     step_previous_count=step_n; step_previous_mode=slider14;
@@ -4371,6 +4372,7 @@ gx_s=220;
             );
             off_r+=1;
         );
+        nav_show_above=off_above; nav_show_below=off_below;
         off_count>0 ? (
             off_grid_h=off_count*row_h;
             off_left=gx_s; off_width=gx_w;
@@ -4380,18 +4382,19 @@ gx_s=220;
             off_dir=0;
             loop(2,
                 off_y=off_dir==0 ? grid_y-22 : grid_y+off_grid_h+1;
-                off_active=off_dir==0 ? off_above : off_below;
+                off_active=off_dir==0 ? (off_above && nav_top_h>0) : (off_below && nav_bottom_h>0);
+                off_active ? (
                 rect(off_left,off_y,off_width,22,.10,.10,.10,1);
                 off_hover=mx>=off_x && mx<off_x+off_bw && my>=off_y && my<off_y+off_bh;
-                off_active ? rect(off_x,off_y,off_bw,off_bh,.28,.23,.10,1)
-                           : rect(off_x,off_y,off_bw,off_bh,.15,.15,.15,1);
-                off_cr=off_active?.97:.38; off_cg=off_active?.80:.38; off_cb=off_active?.43:.38;
+                rect(off_x,off_y,off_bw,off_bh,.08,.4,.4,1);
+                off_cr=1; off_cg=1; off_cb=1;
                 gfx_set(off_cr,off_cg,off_cb,1);
                 off_arrow=off_x+off_bw/2-53;
                 off_ay1=off_y+(off_dir==0?13:7);off_ay2=off_y+(off_dir==0?7:13);
                 gfx_line(off_arrow,off_ay1,off_arrow+5,off_ay2);
                 gfx_line(off_arrow+5,off_ay2,off_arrow+10,off_ay1);
                 draw_text(off_arrow+16,off_y+3,off_dir==0?"Notes Above":"Notes Below",off_cr,off_cg,off_cb);
+                );
                 off_dir+=1;
             );
             gfx_setfont(1,os_font,fontsize,'b');
