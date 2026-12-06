@@ -1,5 +1,5 @@
 -- @description N2N Topline
--- @version 5.8
+-- @version 5.9
 -- @author Rock Kennedy and Gemini 4 Hydrogen (which did an absolutely fabulous job of transforming the vision into solid Lua code)
 -- @about
 --   Numbers2Notes Topline Melody Editor (1200x640 minimum):
@@ -339,7 +339,7 @@ end
 local function set_col(col, a) gfx.set(col[1], col[2], col[3], a or 1.0) end
 local function get_chord_lanes_total_h() return (state.has_nns_chart and state.chord_lane_h or 0) + (state.has_letter_chart and state.chord_lane_h or 0) end
 local function get_ruler_y() return state.titlebar_h + state.toolbar_h + state.regions_h + get_chord_lanes_total_h() + state.reserved_h end
-local function get_top_area_y() return get_ruler_y() + state.ruler_h + 22 end
+local function get_top_area_y() return get_ruler_y() + state.ruler_h + (state.nav_top_h or 0) end
 local function get_grid_right_x(canvas_w) return canvas_w - state.vscroll_w - 2 end
 local function get_rel_step(pitch) return (pitch - state.tonic_pc) % 12 end
 local function is_pitch_diatonic(pitch) return CONFIG.step_definitions[get_rel_step(pitch)].diatonic end
@@ -2017,22 +2017,23 @@ local function draw_3_layer_grid_and_notes(canvas_w, grid_bottom_y)
       if above and below then break end
     end
   end
+  state.nav_above, state.nav_below = above, below
   if grid_bottom_y > top_area then
     local bw, bh = math.min(180,right_x-left_x), 20
     local bx = left_x + (right_x-left_x-bw)/2
-    local function indicator(y, up, active)
+    local function indicator(y, up)
       set_col({0.10,0.10,0.10},1); gfx.rect(left_x,y,right_x-left_x,22,1)
-      set_col(active and {0.28,0.23,0.10} or {0.15,0.15,0.15},1)
+      set_col({0.08,0.4,0.4},1)
       draw_filled_roundrect(bx,y,bw,bh,2)
-      set_col(active and {0.97,0.80,0.43} or {0.38,0.38,0.38},1)
+      set_col({1,1,1},1)
       local ax=bx+bw/2-53
       local y1,y2=y+(up and 13 or 7),y+(up and 7 or 13)
       gfx.line(ax,y1,ax+5,y2); gfx.line(ax+5,y2,ax+10,y1)
       gfx.setfont(1,"Segoe UI",12)
       gfx.x,gfx.y=ax+16,y+3; gfx.drawstr(up and "Notes Above" or "Notes Below")
     end
-    indicator(top_area-22,true,above)
-    indicator(grid_bottom_y,false,below)
+    if above and (state.nav_top_h or 0)>0 then indicator(top_area-22,true) end
+    if below and (state.nav_bottom_h or 0)>0 then indicator(grid_bottom_y,false) end
   end
 
   if state.drag and state.drag.type == "node4_drag" and state.drag.hover_dst then
@@ -2572,7 +2573,7 @@ local function handle_mouse()
   if state.section_glow_held and not l_down then state.section_glow_held = false; state.section_glow_until = reaper.time_precise() + 0.35 end
   local canvas_w = state.show_drawer and (gfx.w - state.drawer_w) or gfx.w
   local canvas_h = gfx.h - state.transport_h - state.param_bar_h - (state.show_vel_lane and state.vel_lane_h or 0)
-  local grid_bottom_y, ruler_y, top_area, right_x = canvas_h - state.hscroll_h - 22, get_ruler_y(), get_top_area_y(), get_grid_right_x(canvas_w)
+  local grid_bottom_y, ruler_y, top_area, right_x = canvas_h - state.hscroll_h - (state.nav_bottom_h or 0), get_ruler_y(), get_top_area_y(), get_grid_right_x(canvas_w)
 
   state.hover_pitch, state.hover_alt_seam = nil, nil
   if my >= top_area and my < grid_bottom_y and mx < right_x then
@@ -3119,7 +3120,9 @@ local function main()
 
   local canvas_w = state.show_drawer and (gfx.w - state.drawer_w) or gfx.w
   local canvas_h = gfx.h - state.transport_h - state.param_bar_h - (state.show_vel_lane and state.vel_lane_h or 0)
-  local grid_bottom_y = canvas_h - state.hscroll_h - 22
+  state.nav_top_h = state.nav_above and 22 or 0
+  state.nav_bottom_h = state.nav_below and 22 or 0
+  local grid_bottom_y = canvas_h - state.hscroll_h - state.nav_bottom_h
   update_auto_scroll(canvas_w)
 
   gfx.clear = pack_color(table.unpack(CONFIG.dark_mode and {0.10,0.11,0.14} or {0.98,0.98,0.99}))
@@ -3128,7 +3131,7 @@ local function main()
   draw_regions_bar(canvas_w)
   draw_chord_lanes_and_reserved(canvas_w)
   draw_ruler(canvas_w)
-  draw_horizontal_scrollbar(canvas_w, grid_bottom_y + 22)
+  draw_horizontal_scrollbar(canvas_w, grid_bottom_y + state.nav_bottom_h)
   draw_vertical_scrollbar(canvas_w, grid_bottom_y)
   draw_bottom_controls(canvas_w)
   draw_transport_bar(canvas_w)
