@@ -1,5 +1,5 @@
 -- @description Numbers2Notes
--- @version 2.0.15
+-- @version 2.0.16
 -- @author Rock Kennedy
 -- @about
 --   # Numbers2Notes 2.0.14
@@ -8,6 +8,7 @@
 --   On macOS, includes signed and Apple-notarized N2N Core 0.2.0.
 --   Restart REAPER after installing or updating the native extension.
 -- @provides
+--   N2N_PresetStateEngine.lua
 --   numbers2notes_advanced_user_setup.lua
 --   numbers2notes_config.lua
 --   numbers2notes_form.lua
@@ -20,6 +21,7 @@
 --   [darwin-arm64 extension] reaper_n2n_core.dylib https://github.com/rockumk/AHS_Music_Tech/releases/download/n2n-core-v0.2.0/reaper_n2n_core.dylib
 
 -- @changelog
+--   + Restore captured native instrument states when building or explicitly changing instrument presets.
 --   + Synchronize known drum kits without raising the Numbers2Notes window.
 --   + Fix Tracks-tab Topline launch: recover stale window registration and open existing drafts without blocking.
 --   + Stage 2C: republish existing project harmony on Topline request without rendering.
@@ -4729,16 +4731,16 @@ function Make_Monster_Drums_32_Chan()
     end
 end
 
-local function Safe_Add_FX(track, fx_search_name, preset_name, source_id)
+local function Safe_Add_FX(track, fx_search_name, preset_name, source_id, track_type)
     if not fx_search_name or fx_search_name == "" then
         return
     end
     local fx_idx = reaper.TrackFX_AddByName(track, fx_search_name, false, -1)
     if fx_idx >= 0 then
         local loaded = true
-        if preset_name and preset_name ~= "" then
-            loaded = reaper.TrackFX_SetPreset(track, fx_idx, preset_name)
-        end
+        local why
+        loaded,why = require("N2N_PresetStateEngine").apply(track,fx_idx,preset_name,track_type)
+        if not loaded then reaper.ShowConsoleMsg("N2N preset initialization failed: "..tostring(why).."\n") end
         return fx_idx,loaded
     else
         table.insert(G_MISSING_PLUGINS, {name = fx_search_name, source = source_id or 0})
@@ -4771,6 +4773,7 @@ function Build_Single_Track(tr)
     local existing_tracks = FOUND_TRACKS[unique_id]
     local track_to_use = nil
     local is_new = false
+    local initial_preset_failed = false
 
     if existing_tracks and #existing_tracks > 0 then
         track_to_use = table.remove(existing_tracks, 1)
@@ -4801,8 +4804,9 @@ function Build_Single_Track(tr)
             local fx_source = fx_info[4] or 0
 
             if fx_name and fx_name ~= "" then
-                local added_idx,loaded = Safe_Add_FX(track_to_use, fx_name, fx_preset, fx_source)
+                local added_idx,loaded = Safe_Add_FX(track_to_use, fx_name, fx_preset, fx_source, tr_type)
                 if added_idx and added_idx >= 0 then
+                    if not loaded and reaper.TrackFX_GetInstrument(track_to_use)==added_idx then initial_preset_failed=true end
                     reaper.TrackFX_SetEnabled(track_to_use, added_idx, fx_enabled)
                     if tr_type==31 and fx_name:find("N2N Drum Arranger",1,true) then
                         arranger_idx=added_idx
@@ -4843,11 +4847,9 @@ function Build_Single_Track(tr)
         local function apply(fx)
             if tr.factory_family and tr.factory_patch~=nil then
                 return gmem_export.ApplySynthPatch(track_to_use,fx,tr.factory_family,tr.factory_patch,1)
-            elseif choice.preset and choice.preset~="" then
-                if r.TrackFX_SetPreset(track_to_use,fx,choice.preset) then return true end
-                return false,"Preset not found or rejected"
+            else
+                return require("N2N_PresetStateEngine").apply(track_to_use,fx,choice.preset,tr_type)
             end
-            return true
         end
         local old=r.TrackFX_GetInstrument(track_to_use)
         -- Some JSFX instruments are not reported as VSTi by REAPER. Use a
@@ -4865,7 +4867,7 @@ function Build_Single_Track(tr)
         local done=false
         local why
         if matching>=0 and (is_new or matching==old or old<0) then
-            if is_new and tr.factory_patch==nil then done=true
+            if is_new and tr.factory_patch==nil and not initial_preset_failed then done=true
             elseif r.GetPlayState()==0 then done,why=apply(matching)
             else why="Stop playback first" end
         elseif is_new then
@@ -4917,7 +4919,7 @@ function Build_Single_Track(tr)
             end
         end
         if done then tr.patch_recipe.patch_pending=false; config.SaveBuilderForProject()
-        elseif why then r.ShowConsoleMsg("N2N instrument selection for "..tr[1]..": "..why.."\n") end
+        elseif why then tr.patch_recipe.patch_pending=true; config.SaveBuilderForProject(); r.ShowConsoleMsg("N2N instrument selection for "..tr[1]..": "..why.."\n") end
     end
 
     -- Project-persistent Topline identification, independent of track name.
