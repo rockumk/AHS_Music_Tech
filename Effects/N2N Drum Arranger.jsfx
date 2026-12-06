@@ -1,5 +1,5 @@
 desc: N2N Drum Arranger
-version: 7.8.18
+version: 7.8.23
 author: Rock Kennedy
 about:
   # N2N Drum Arranger v7.8.9 -
@@ -158,10 +158,10 @@ slider13:0<0,1,1{Auto,Manual}>-Row Layout
 slider15:0<0,9,1>-N2N Mix Prominence
 slider16:0<-100,100,0.01>-N2N Mix Position
 slider17:0<-100,100,0.01>-N2N Mix Intensity
-slider18:0<-500,500,1>-Visual Sync (ms)
+slider18:250<-500,500,1>-Visual Sync (ms)
 
 @init
-version_display = "v7.8.9";
+version_display = "v7.8.23";
 init_gate = 0;
 
 fontsize = 12; // use 16 for PC and 11 for Mac
@@ -2747,7 +2747,7 @@ function draw_visual_sync(x,y) local(delta,old,sx,sy,sw,knob,hover,tw,th) (
     visual_sync_drag ? slider18=max(-500,min(500,floor((mx-sx)*1000/sw-500+.5)));
     help_sync_button(x,y+50,48,"-") ? slider18=max(-500,slider18-delta);
     help_sync_button(x+158,y+50,48,"+") ? slider18=min(500,slider18+delta);
-    help_sync_button(x+216,y+50,64,"RESET") ? slider18=0;
+    help_sync_button(x+216,y+50,64,"RESET") ? slider18=250;
     rect(sx,sy+8,sw,5,.12,.12,.12,1);
     gfx_set(.55,.55,.55,1);gfx_line(sx+sw/2,sy+3,sx+sw/2,sy+18);
     knob=sx+(slider18+500)*sw/1000;
@@ -2982,7 +2982,7 @@ draw_x += item_w + ui_gap_small;
 item_w = GW_HEIGHT_W + 53;
 tip_offer(draw_x,draw_y,item_w,20,"Drag to switch to manual layout and adjust drum row height.");
 mb && !p_mb && mx>=draw_x && mx<draw_x+item_w && my>=draw_y && my<draw_y+20 && slider13==0 ? (slider13=1;sliderchange(slider13););
-dr_glob(17, draw_x, draw_y, item_w, "H:", slider13==0 ? auto_row_height(gfx_h-grid_y,auto_kit_rows()) : slider11, 10, 30, 0, 0, -1, 0, 11);
+dr_glob(17, draw_x, draw_y, item_w, "H:", slider13==0 ? auto_row_height(gfx_h-grid_y-nav_bottom_h,auto_kit_rows()) : slider11, 10, 30, 0, 0, -1, 0, 11);
 draw_x += item_w + ui_gap_small;
 
 // Inst ID
@@ -4096,9 +4096,10 @@ gx_s=220;
     ruler_h = 15; 
     gap_h = 2;
     ruler_y = ty + 72;
-    grid_y = ruler_y + ruler_h + gap_h;
+    nav_top_h=22*nav_show_above; nav_bottom_h=22*nav_show_below;
+    grid_y = ruler_y + ruler_h + gap_h + nav_top_h;
     layout_rows = slider13==0 ? auto_kit_rows() : MAX_ROWS;
-    slider13==0 ? grid_height=auto_row_height(gfx_h-grid_y,layout_rows);
+    slider13==0 ? grid_height=auto_row_height(gfx_h-grid_y-nav_bottom_h,layout_rows);
     row_h = grid_height;
     is_half = eff_half(t_e);
     raw_steps_per_bar = st_v / eff_bars(t_e);
@@ -4174,10 +4175,10 @@ gx_s=220;
         row_drag_anchor = -1;
     );
     
-    rows_that_fit = floor((gfx_h - grid_y) / row_h);
+    rows_that_fit = floor((gfx_h - grid_y - nav_bottom_h) / row_h);
     
     
-    visible_rows = min(slider13==0 ? auto_view_rows(gfx_h-grid_y,layout_rows) : slider7, rows_that_fit);
+    visible_rows = min(slider13==0 ? auto_view_rows(gfx_h-grid_y-nav_bottom_h,layout_rows) : slider7, rows_that_fit);
     visible_rows = max(0,visible_rows);
     scroll_val = slider8;
     max_scroll = max(0,layout_rows - visible_rows); 
@@ -4422,6 +4423,64 @@ circle_hit = (
     draw_y + draw_h > sb_y + sb_h ? draw_y = sb_y + sb_h - draw_h;
     gfx_rect(sb_x + 2, draw_y, sb_w - 4, draw_h);
     
+
+    // Read-only offscreen note indicators: check actual visible section and inherited suggestions.
+    // No note storage, transport or mouse handling changes.
+    t_e>0 && visible_rows>0 && grid_y>=0 && grid_y<gfx_h ? (
+        off_top=scroll_offset;
+        off_count=visible_rows;
+        off_bottom=off_top+off_count;
+        off_above=0; off_below=0; off_near_above=-1; off_near_below=MAX_ROWS+1;
+        off_r=0;
+        off_steps=min(MAX_STEPS,max(0,eff_bars(t_e)*eff_sub(t_e)));
+        off_ghost_steps=is_ghosting && fb_tab>0 ? min(MAX_STEPS,max(0,eff_bars(fb_tab)*eff_sub(fb_tab))) : 0;
+        loop(MAX_ROWS,
+            off_side=off_r<off_top ? -1 : off_r>=off_bottom ? 1 : 0;
+            off_side!=0 ? (
+                off_s=0; off_found=0;
+                while(off_s<max(off_steps,off_ghost_steps) && !off_found)(
+                    off_idx=off_r*vel_stride_row+off_s;
+                    (off_s<off_steps && mem[curr_pat_g_ptr+off_idx]) ||
+                    (off_s<off_ghost_steps && mem[fb_pat_g_ptr+off_idx]) ? off_found=1;
+                    off_s+=1;
+                );
+                off_found ? (
+                    off_target=off_r;
+                    off_side<0 ? (off_above=1;off_near_above=max(off_near_above,off_target-0);)
+                    : (off_below=1;off_near_below=min(off_near_below,off_target+0););
+                );
+            );
+            off_r+=1;
+        );
+        nav_show_above=off_above; nav_show_below=off_below;
+        off_count>0 ? (
+            off_grid_h=off_count*row_h;
+            off_left=gx_s; off_width=gx_w;
+            off_bw=min(180,off_width); off_bh=20;
+            off_x=off_left+(off_width-off_bw)/2;
+            gfx_setfont(1,os_font,12,'b');
+            off_dir=0;
+            loop(2,
+                off_y=off_dir==0 ? grid_y-22 : grid_y+off_grid_h+1;
+                off_active=off_dir==0 ? (off_above && nav_top_h>0) : (off_below && nav_bottom_h>0);
+                off_active ? (
+                rect(off_left,off_y,off_width,22,.10,.10,.10,1);
+                off_hover=mx>=off_x && mx<off_x+off_bw && my>=off_y && my<off_y+off_bh;
+                rect(off_x,off_y,off_bw,off_bh,.08,.4,.4,1);
+                off_cr=1; off_cg=1; off_cb=1;
+                gfx_set(off_cr,off_cg,off_cb,1);
+                off_arrow=off_x+off_bw/2-53;
+                off_ay1=off_y+(off_dir==0?13:7);off_ay2=off_y+(off_dir==0?7:13);
+                gfx_line(off_arrow,off_ay1,off_arrow+5,off_ay2);
+                gfx_line(off_arrow+5,off_ay2,off_arrow+10,off_ay1);
+                draw_text(off_arrow+16,off_y+3,off_dir==0?"Notes Above":"Notes Below",off_cr,off_cg,off_cb);
+                );
+                off_dir+=1;
+            );
+            gfx_setfont(1,os_font,fontsize,'b');
+        );
+    );
+
     // Draw the sounding pattern's phase on its actual or inherited view.
     (gfx_highlight_actual || gfx_highlight_ghost) && gfx_phase_steps>0 ? (
         phx=gx_s+(gfx_phase_pos/gfx_phase_steps)*gx_w;
