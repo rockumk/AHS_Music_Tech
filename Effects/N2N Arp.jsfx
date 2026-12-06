@@ -1,5 +1,5 @@
 desc:N2N Arp
-version: 12.4.16
+version: 12.4.17
 author: Rock Kennedy
 about:
   # N2N Arp v12.4.2
@@ -33,7 +33,7 @@ slider18:250<-500,500,1>-Visual Sync (ms)
 @init
 scale_dirty = 0;
 last_input_mode = -1;
-thisversion = "v12.4.16";
+thisversion = "v12.4.17";
 
 
 fontsize = 12;       // use 12 for PC and 11 for Mac
@@ -4104,7 +4104,7 @@ mouse_hwheel = 0;
                 off_active=off_dir==0 ? off_above : off_below;
                 rect(off_left,off_y,off_width,22,.10,.10,.10,1);
                 off_hover=mx>=off_x && mx<off_x+off_bw && my>=off_y && my<off_y+off_bh;
-                off_active ? rect(off_x,off_y,off_bw,off_bh,off_hover?.39:.28,.23,.10,1)
+                off_active ? rect(off_x,off_y,off_bw,off_bh,.28,.23,.10,1)
                            : rect(off_x,off_y,off_bw,off_bh,.15,.15,.15,1);
                 off_cr=off_active?.97:.38; off_cg=off_active?.80:.38; off_cb=off_active?.43:.38;
                 gfx_set(off_cr,off_cg,off_cb,1);
@@ -4113,12 +4113,6 @@ mouse_hwheel = 0;
                 gfx_line(off_arrow,off_ay1,off_arrow+5,off_ay2);
                 gfx_line(off_arrow+5,off_ay2,off_arrow+10,off_ay1);
                 draw_text(off_arrow+16,off_y+3,off_dir==0?"Notes Above":"Notes Below",off_cr,off_cg,off_cb);
-                off_active && off_hover && mb && !p_mb && !rmb && capture_id==0 && !help_active ? (
-                    off_dest=off_dir==0 ? off_near_above : off_near_below-off_count+1;
-                    slider8=clamp(off_dest,0,max_scroll);
-                    sliderchange(slider8);
-                    capture_id=77777;
-                );
                 off_dir+=1;
             );
             gfx_setfont(1,os_font,fontsize,'b');
