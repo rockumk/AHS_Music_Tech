@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<index version="1" name="AHS_Music_Tech" commit="4f45c3ba6783ed70a1eb0f0e367421780529a2c4">
+<index version="1" name="AHS_Music_Tech" commit="9769b8fcc5f6064e46a20f755ff287d3e76e3a79">
   <category name="Data/DrumArranger">
     <reapack name="[8-BIT] 01 Game Over.txt" type="midinotenames">
       <version name="1.2" author="Rock Kennedy" time="2026-03-31T03:52:35Z">
@@ -2750,6 +2750,25 @@ Auto Reload of Last Numbers2Notes Session]]></changelog>
         <source file="N2N_PresetStates/N2N_Plucks.b64">https://github.com/rockumk/AHS_Music_Tech/raw/4f45c3ba6783ed70a1eb0f0e367421780529a2c4/Scripts/Notes2Numbers/N2N_PresetStates/N2N_Plucks.b64</source>
         <source file="N2N_PresetStates/N2N_Vital_Default.b64">https://github.com/rockumk/AHS_Music_Tech/raw/4f45c3ba6783ed70a1eb0f0e367421780529a2c4/Scripts/Notes2Numbers/N2N_PresetStates/N2N_Vital_Default.b64</source>
         <source file="N2N_PresetStates/N2N_Default.b64">https://github.com/rockumk/AHS_Music_Tech/raw/4f45c3ba6783ed70a1eb0f0e367421780529a2c4/Scripts/Notes2Numbers/N2N_PresetStates/N2N_Default.b64</source>
+      </version>
+      <version name="2.0.18" author="Rock Kennedy" time="2026-12-06T03:15:00Z">
+        <changelog><![CDATA[+ Distribute native instrument states in Lua databases under PresetLibrary; no separate .b64 files.]]></changelog>
+        <source main="main">https://github.com/rockumk/AHS_Music_Tech/raw/9769b8fcc5f6064e46a20f755ff287d3e76e3a79/Scripts/Notes2Numbers/Numbers2Notes.lua</source>
+        <source file="numbers2notes_advanced_user_setup.lua">https://github.com/rockumk/AHS_Music_Tech/raw/9769b8fcc5f6064e46a20f755ff287d3e76e3a79/Scripts/Notes2Numbers/numbers2notes_advanced_user_setup.lua</source>
+        <source file="numbers2notes_config.lua">https://github.com/rockumk/AHS_Music_Tech/raw/9769b8fcc5f6064e46a20f755ff287d3e76e3a79/Scripts/Notes2Numbers/numbers2notes_config.lua</source>
+        <source file="numbers2notes_form.lua">https://github.com/rockumk/AHS_Music_Tech/raw/9769b8fcc5f6064e46a20f755ff287d3e76e3a79/Scripts/Notes2Numbers/numbers2notes_form.lua</source>
+        <source file="numbers2notes_gmem.lua">https://github.com/rockumk/AHS_Music_Tech/raw/9769b8fcc5f6064e46a20f755ff287d3e76e3a79/Scripts/Notes2Numbers/numbers2notes_gmem.lua</source>
+        <source file="numbers2notes_help.lua">https://github.com/rockumk/AHS_Music_Tech/raw/9769b8fcc5f6064e46a20f755ff287d3e76e3a79/Scripts/Notes2Numbers/numbers2notes_help.lua</source>
+        <source file="numbers2notes_musictheory.lua">https://github.com/rockumk/AHS_Music_Tech/raw/9769b8fcc5f6064e46a20f755ff287d3e76e3a79/Scripts/Notes2Numbers/numbers2notes_musictheory.lua</source>
+        <source file="numbers2notes_songs.lua">https://github.com/rockumk/AHS_Music_Tech/raw/9769b8fcc5f6064e46a20f755ff287d3e76e3a79/Scripts/Notes2Numbers/numbers2notes_songs.lua</source>
+        <source file="numbers2notes_spectrum.lua">https://github.com/rockumk/AHS_Music_Tech/raw/9769b8fcc5f6064e46a20f755ff287d3e76e3a79/Scripts/Notes2Numbers/numbers2notes_spectrum.lua</source>
+        <source platform="darwin64" type="extension" file="reaper_n2n_core.dylib">https://github.com/rockumk/AHS_Music_Tech/releases/download/n2n-core-v0.2.0/reaper_n2n_core.dylib</source>
+        <source platform="darwin-arm64" type="extension" file="reaper_n2n_core.dylib">https://github.com/rockumk/AHS_Music_Tech/releases/download/n2n-core-v0.2.0/reaper_n2n_core.dylib</source>
+        <source file="N2N_PresetStateEngine.lua">https://github.com/rockumk/AHS_Music_Tech/raw/9769b8fcc5f6064e46a20f755ff287d3e76e3a79/Scripts/Notes2Numbers/N2N_PresetStateEngine.lua</source>
+        <source file="N2N_PresetStateLibrary.lua">https://github.com/rockumk/AHS_Music_Tech/raw/9769b8fcc5f6064e46a20f755ff287d3e76e3a79/Scripts/Notes2Numbers/N2N_PresetStateLibrary.lua</source>
+        <source file="PresetLibrary/SurgeXT.lua">https://github.com/rockumk/AHS_Music_Tech/raw/9769b8fcc5f6064e46a20f755ff287d3e76e3a79/Scripts/Notes2Numbers/PresetLibrary/SurgeXT.lua</source>
+        <source file="PresetLibrary/Vital.lua">https://github.com/rockumk/AHS_Music_Tech/raw/9769b8fcc5f6064e46a20f755ff287d3e76e3a79/Scripts/Notes2Numbers/PresetLibrary/Vital.lua</source>
+        <source file="PresetLibrary/KeyzoneClassic.lua">https://github.com/rockumk/AHS_Music_Tech/raw/9769b8fcc5f6064e46a20f755ff287d3e76e3a79/Scripts/Notes2Numbers/PresetLibrary/KeyzoneClassic.lua</source>
       </version>
     </reapack>
   </category>
