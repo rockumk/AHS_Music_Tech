@@ -1,8 +1,8 @@
 -- @description Numbers2Notes
--- @version 2.0.18
+-- @version 2.0.19
 -- @author Rock Kennedy
 -- @about
---   # Numbers2Notes 2.0.18
+--   # Numbers2Notes 2.0.19
 --   Nashville Number System Style Chord Charting for Reaper.
 --   Now includes automated setup wizard and non-destructive track handling.
 --   On macOS, includes signed and Apple-notarized N2N Core 0.2.0.
@@ -25,6 +25,7 @@
 --   [darwin-arm64 extension] reaper_n2n_core.dylib https://github.com/rockumk/AHS_Music_Tech/releases/download/n2n-core-v0.2.0/reaper_n2n_core.dylib
 
 -- @changelog
+--   + Keep native FX placement independent from initial snapshot restoration; use the inserted FX index and report verification separately.
 --   + Package factory snapshots as Lua databases in PresetLibrary for reliable ReaPack distribution.
 --   + Restore captured native instrument states when building or explicitly changing instrument presets.
 --   + Synchronize known drum kits without raising the Numbers2Notes window.
@@ -4590,7 +4591,10 @@ function Compile_Dynamic_Track_Table(recipe)
                     if fx_info[1] == "REPLACEFX" and active_choice then
                         fx_info[1] = active_choice.search or ""
                         fx_info[4] = active_choice.pluginsources or 0
-                        if tr.type~=31 and tr.vsti_choice then fx_info[3]=active_choice.preset end
+                        if tr.type~=31 and tr.vsti_choice then
+                            fx_info[3]=active_choice.preset
+                            fx_info.n2n_selected_instrument=true
+                        end
                     end
 
                     if fx_info[3] == "REPLACEPRESET" and active_choice then
@@ -4736,21 +4740,15 @@ function Make_Monster_Drums_32_Chan()
     end
 end
 
-local function Safe_Add_FX(track, fx_search_name, preset_name, source_id, track_type)
+local function Safe_Add_FX(track, fx_search_name, source_id)
     if not fx_search_name or fx_search_name == "" then
-        return
+        return -1
     end
     local fx_idx = reaper.TrackFX_AddByName(track, fx_search_name, false, -1)
-    if fx_idx >= 0 then
-        local loaded = true
-        local why
-        loaded,why = require("N2N_PresetStateEngine").apply(track,fx_idx,preset_name,track_type)
-        if not loaded then reaper.ShowConsoleMsg("N2N preset initialization failed: "..tostring(why).."\n") end
-        return fx_idx,loaded
-    else
+    if fx_idx < 0 then
         table.insert(G_MISSING_PLUGINS, {name = fx_search_name, source = source_id or 0})
-        return -1,false
     end
+    return fx_idx
 end
 
 -- FIXED SIGNATURE: It only receives "tr", and pulls the types out safely!
@@ -4779,6 +4777,7 @@ function Build_Single_Track(tr)
     local track_to_use = nil
     local is_new = false
     local initial_preset_failed = false
+    local initial_instrument_idx = -1
 
     if existing_tracks and #existing_tracks > 0 then
         track_to_use = table.remove(existing_tracks, 1)
@@ -4800,29 +4799,56 @@ function Build_Single_Track(tr)
         -- INVISIBLE TAG: Locks the track permanently!
         reaper.GetSetMediaTrackInfo_String(track_to_use, "P_EXT:N2N:ID", unique_id, true)
 
-        local plug_order = 1000
         local arranger_idx,arranger_ready
+        local placed = {}
+        -- First use the established native FX insertion path, without loading any states.
         for _, fx_info in ipairs(tr[5]) do
             local fx_name = fx_info[1]
-            local fx_enabled = fx_info[2]
-            local fx_preset = fx_info[3]
-            local fx_source = fx_info[4] or 0
-
             if fx_name and fx_name ~= "" then
-                local added_idx,loaded = Safe_Add_FX(track_to_use, fx_name, fx_preset, fx_source, tr_type)
-                if added_idx and added_idx >= 0 then
-                    if not loaded and reaper.TrackFX_GetInstrument(track_to_use)==added_idx then initial_preset_failed=true end
-                    reaper.TrackFX_SetEnabled(track_to_use, added_idx, fx_enabled)
-                    if tr_type==31 and fx_name:find("N2N Drum Arranger",1,true) then
-                        arranger_idx=added_idx
-                        arranger_ready=loaded and fx_preset and fx_preset~=""
-                        if not arranger_ready and tr.drum_map and gmem_export.SelectDrumMap then
-                            arranger_ready=gmem_export.SelectDrumMap(track_to_use,added_idx,tr.drum_map)
-                        end
+                local added_idx = Safe_Add_FX(track_to_use, fx_name, fx_info[4] or 0)
+                local selected = fx_info.n2n_selected_instrument == true
+                if added_idx >= 0 then
+                    placed[#placed+1] = {idx=added_idx, info=fx_info, selected=selected}
+                    if selected then
+                        initial_instrument_idx = added_idx
+                        local _,actual = reaper.TrackFX_GetFXName(track_to_use,added_idx,"")
+                        reaper.ShowConsoleMsg("N2N instrument placed: "..tr[1].." | "..fx_name.." -> "..tostring(actual).."\n")
                     end
+                else
+                    reaper.ShowConsoleMsg("N2N FX insertion failed: "..tr[1].." | "..fx_name.."\n")
                 end
             end
-            plug_order = plug_order - 1
+        end
+        -- Only after placement, set presets. Managed instrument snapshots replace
+        -- native preset selection, while every other FX uses the original API.
+        for _, item in ipairs(placed) do
+            local added_idx,fx_info = item.idx,item.info
+            local fx_name,fx_enabled,fx_preset = fx_info[1],fx_info[2],fx_info[3]
+            local loaded,why = true,nil
+            if item.selected then
+                if tr.factory_patch==nil then
+                    local ok,result,reason=pcall(function()
+                        return require("N2N_PresetStateEngine").apply(track_to_use,added_idx,fx_preset,tr_type,true)
+                    end)
+                    loaded=ok and result==true
+                    if not loaded then why=ok and reason or result end
+                end
+                if not loaded then initial_preset_failed=true end
+            elseif fx_preset and fx_preset~="" then
+                loaded=reaper.TrackFX_SetPreset(track_to_use,added_idx,fx_preset)
+                if not loaded then why="Native preset not found: "..fx_preset end
+            end
+            if not loaded then
+                reaper.ShowConsoleMsg("N2N preset initialization failed: "..tr[1].." | "..fx_name.." | "..tostring(why).." (FX retained)\n")
+            end
+            reaper.TrackFX_SetEnabled(track_to_use,added_idx,fx_enabled)
+            if tr_type==31 and fx_name:find("N2N Drum Arranger",1,true) then
+                arranger_idx=added_idx
+                arranger_ready=loaded and fx_preset and fx_preset~=""
+                if not arranger_ready and tr.drum_map and gmem_export.SelectDrumMap then
+                    arranger_ready=gmem_export.SelectDrumMap(track_to_use,added_idx,tr.drum_map)
+                end
+            end
         end
         if arranger_idx and arranger_ready and gmem_export.SyncDrumInstrument then
             local ok,why=gmem_export.SyncDrumInstrument(0,track_to_use,arranger_idx)
@@ -4871,12 +4897,22 @@ function Build_Single_Track(tr)
         end
         local done=false
         local why
-        if matching>=0 and (is_new or matching==old or old<0) then
-            if is_new and tr.factory_patch==nil and not initial_preset_failed then done=true
-            elseif r.GetPlayState()==0 then done,why=apply(matching)
+        if is_new then
+            -- The insertion API already returned the exact FX index. Do not
+            -- re-identify a just-inserted instrument by its display name.
+            if initial_instrument_idx<0 then
+                why="Instrument insertion failed: "..tostring(choice.search)
+            elseif tr.factory_patch~=nil then
+                if r.GetPlayState()==0 then done,why=apply(initial_instrument_idx)
+                else why="Stop playback first" end
+            elseif initial_preset_failed then
+                why="Preset initialization failed; inserted instrument retained"
+            else
+                done=true
+            end
+        elseif matching>=0 and (matching==old or old<0) then
+            if r.GetPlayState()==0 then done,why=apply(matching)
             else why="Stop playback first" end
-        elseif is_new then
-            why="Requested instrument not found"
         elseif r.GetPlayState()~=0 then
             why="Stop playback before replacing the instrument"
         elseif old<0 then

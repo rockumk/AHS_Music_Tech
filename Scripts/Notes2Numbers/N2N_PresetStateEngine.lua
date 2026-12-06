@@ -1,5 +1,5 @@
 -- @noindex
--- @version 0.2.0
+-- @version 0.2.1
 -- Factory snapshot application; unmanaged presets retain native REAPER behavior.
 local M={}
 local r=reaper
@@ -29,7 +29,7 @@ local function native(track,fx,preset)
   if r.TrackFX_SetPreset(track,fx,preset) then return true end
   return false,"Native preset not found: "..preset
 end
-function M.apply(track,fx,preset,typ)
+function M.apply(track,fx,preset,typ,initial)
   preset=preset or ""
   local family,valid,name,ident=identify(track,fx)
   if not family then return native(track,fx,preset) end
@@ -51,6 +51,17 @@ function M.apply(track,fx,preset,typ)
   if not entry then return false,reason end
   if r.GetPlayState()~=0 then return false,"Stop playback before restoring state" end
   local key,data=entry[1],entry[2]
+  -- New instruments have no user state to protect. A synchronous readback
+  -- may lag or be normalized by the plugin, so never undo an accepted initial
+  -- write based on that readback. Existing-track replacement stays strict.
+  if initial then
+    local accepted=r.TrackFX_SetNamedConfigParm(track,fx,key,data)
+    if not accepted then return false,"Snapshot rejected: "..preset end
+    local read,after=r.TrackFX_GetNamedConfigParm(track,fx,key)
+    local status=read and after==data and "exact readback" or "readback unverified; audition required"
+    r.ShowConsoleMsg("N2N snapshot submitted: "..preset..(family=="surge" and (typ==41 and " [MPE 48]" or " [MPE off]") or "").." ("..status..")\n")
+    return true
+  end
   local ok,old=r.TrackFX_GetNamedConfigParm(track,fx,key)
   if not ok or not old or old=="" then return false,"Cannot save current plugin state" end
   local function rollback(why)
