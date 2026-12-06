@@ -1,5 +1,5 @@
 desc: N2N Drum Arranger
-version: 7.8.20
+version: 7.8.21
 author: Rock Kennedy
 about:
   # N2N Drum Arranger v7.8.9 -
@@ -161,7 +161,7 @@ slider17:0<-100,100,0.01>-N2N Mix Intensity
 slider18:250<-500,500,1>-Visual Sync (ms)
 
 @init
-version_display = "v7.8.20";
+version_display = "v7.8.21";
 init_gate = 0;
 
 fontsize = 12; // use 16 for PC and 11 for Mac
@@ -2982,7 +2982,7 @@ draw_x += item_w + ui_gap_small;
 item_w = GW_HEIGHT_W + 53;
 tip_offer(draw_x,draw_y,item_w,20,"Drag to switch to manual layout and adjust drum row height.");
 mb && !p_mb && mx>=draw_x && mx<draw_x+item_w && my>=draw_y && my<draw_y+20 && slider13==0 ? (slider13=1;sliderchange(slider13););
-dr_glob(17, draw_x, draw_y, item_w, "H:", slider13==0 ? auto_row_height(gfx_h-grid_y,auto_kit_rows()) : slider11, 10, 30, 0, 0, -1, 0, 11);
+dr_glob(17, draw_x, draw_y, item_w, "H:", slider13==0 ? auto_row_height(gfx_h-grid_y-22,auto_kit_rows()) : slider11, 10, 30, 0, 0, -1, 0, 11);
 draw_x += item_w + ui_gap_small;
 
 // Inst ID
@@ -4096,9 +4096,9 @@ gx_s=220;
     ruler_h = 15; 
     gap_h = 2;
     ruler_y = ty + 72;
-    grid_y = ruler_y + ruler_h + gap_h;
+    grid_y = ruler_y + ruler_h + gap_h + 22;
     layout_rows = slider13==0 ? auto_kit_rows() : MAX_ROWS;
-    slider13==0 ? grid_height=auto_row_height(gfx_h-grid_y,layout_rows);
+    slider13==0 ? grid_height=auto_row_height(gfx_h-grid_y-22,layout_rows);
     row_h = grid_height;
     is_half = eff_half(t_e);
     raw_steps_per_bar = st_v / eff_bars(t_e);
@@ -4174,10 +4174,10 @@ gx_s=220;
         row_drag_anchor = -1;
     );
     
-    rows_that_fit = floor((gfx_h - grid_y) / row_h);
+    rows_that_fit = floor((gfx_h - grid_y - 22) / row_h);
     
     
-    visible_rows = min(slider13==0 ? auto_view_rows(gfx_h-grid_y,layout_rows) : slider7, rows_that_fit);
+    visible_rows = min(slider13==0 ? auto_view_rows(gfx_h-grid_y-22,layout_rows) : slider7, rows_that_fit);
     visible_rows = max(0,visible_rows);
     scroll_val = slider8;
     max_scroll = max(0,layout_rows - visible_rows); 
@@ -4429,13 +4429,13 @@ circle_hit = (
         off_top=scroll_offset;
         off_count=visible_rows;
         off_bottom=off_top+off_count;
-        off_above=0; off_below=0;
+        off_above=0; off_below=0; off_near_above=-1; off_near_below=MAX_ROWS+1;
         off_r=0;
         off_steps=min(MAX_STEPS,max(0,eff_bars(t_e)*eff_sub(t_e)));
         off_ghost_steps=is_ghosting && fb_tab>0 ? min(MAX_STEPS,max(0,eff_bars(fb_tab)*eff_sub(fb_tab))) : 0;
         loop(MAX_ROWS,
             off_side=off_r<off_top ? -1 : off_r>=off_bottom ? 1 : 0;
-            off_side!=0 && !(off_side<0 ? off_above : off_below) ? (
+            off_side!=0 ? (
                 off_s=0; off_found=0;
                 while(off_s<max(off_steps,off_ghost_steps) && !off_found)(
                     off_idx=off_r*vel_stride_row+off_s;
@@ -4443,36 +4443,44 @@ circle_hit = (
                     (off_s<off_ghost_steps && mem[fb_pat_g_ptr+off_idx]) ? off_found=1;
                     off_s+=1;
                 );
-                off_found ? (off_side<0 ? off_above=1 : off_below=1;);
+                off_found ? (
+                    off_target=off_r;
+                    off_side<0 ? (off_above=1;off_near_above=max(off_near_above,off_target-0);)
+                    : (off_below=1;off_near_below=min(off_near_below,off_target+0););
+                );
             );
             off_r+=1;
         );
-        off_count>0 && (off_above || off_below) ? (
+        off_count>0 ? (
             off_grid_h=off_count*row_h;
-            off_grid_h>=36 ? (
-                gfx_setfont(1,os_font,11,'b');
-                off_bh=16;
-                off_bw=106;
-                off_x=gx_s+gx_w-off_bw-5;
-                off_x=max(gx_s,off_x);
-                off_above ? (
-                    off_y=grid_y+2;
-                    rect(off_x,off_y,off_bw,off_bh,.09,.09,.09,.96);
-                    gfx_set(.97,.80,.43,1);
-                    gfx_line(off_x+5,off_y+10,off_x+10,off_y+5);
-                    gfx_line(off_x+10,off_y+5,off_x+15,off_y+10);
-                    draw_text(off_x+20,off_y+2,"Notes Above",.97,.80,.43);
+            off_left=gx_s; off_width=gx_w;
+            off_bw=min(180,off_width); off_bh=20;
+            off_x=off_left+(off_width-off_bw)/2;
+            gfx_setfont(1,os_font,12,'b');
+            off_dir=0;
+            loop(2,
+                off_y=off_dir==0 ? grid_y-22 : grid_y+off_grid_h+1;
+                off_active=off_dir==0 ? off_above : off_below;
+                rect(off_left,off_y,off_width,22,.10,.10,.10,1);
+                off_hover=mx>=off_x && mx<off_x+off_bw && my>=off_y && my<off_y+off_bh;
+                off_active ? rect(off_x,off_y,off_bw,off_bh,off_hover?.39:.28,.23,.10,1)
+                           : rect(off_x,off_y,off_bw,off_bh,.15,.15,.15,1);
+                off_cr=off_active?.97:.38; off_cg=off_active?.80:.38; off_cb=off_active?.43:.38;
+                gfx_set(off_cr,off_cg,off_cb,1);
+                off_arrow=off_x+off_bw/2-53;
+                off_ay1=off_y+(off_dir==0?13:7);off_ay2=off_y+(off_dir==0?7:13);
+                gfx_line(off_arrow,off_ay1,off_arrow+5,off_ay2);
+                gfx_line(off_arrow+5,off_ay2,off_arrow+10,off_ay1);
+                draw_text(off_arrow+16,off_y+3,off_dir==0?"Notes Above":"Notes Below",off_cr,off_cg,off_cb);
+                off_active && off_hover && mb && !p_mb && !rmb && capture_id==0 && !help_active ? (
+                    off_dest=off_dir==0 ? off_near_above : off_near_below-off_count+1;
+                    slider8=clamp(off_dest,0,max_scroll);
+                    sliderchange(slider8);
+                    capture_id=77777;
                 );
-                off_below ? (
-                    off_y=grid_y+off_grid_h-off_bh-2;
-                    rect(off_x,off_y,off_bw,off_bh,.09,.09,.09,.96);
-                    gfx_set(.97,.80,.43,1);
-                    gfx_line(off_x+5,off_y+5,off_x+10,off_y+10);
-                    gfx_line(off_x+10,off_y+10,off_x+15,off_y+5);
-                    draw_text(off_x+20,off_y+2,"Notes Below",.97,.80,.43);
-                );
-                gfx_setfont(1,os_font,fontsize,'b');
+                off_dir+=1;
             );
+            gfx_setfont(1,os_font,fontsize,'b');
         );
     );
 
