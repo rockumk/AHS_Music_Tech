@@ -1,8 +1,8 @@
 -- @description Numbers2Notes
--- @version 2.0.17
+-- @version 2.0.18
 -- @author Rock Kennedy
 -- @about
---   # Numbers2Notes 2.0.17
+--   # Numbers2Notes 2.0.18
 --   Nashville Number System Style Chord Charting for Reaper.
 --   Now includes automated setup wizard and non-destructive track handling.
 --   On macOS, includes signed and Apple-notarized N2N Core 0.2.0.
@@ -10,21 +10,9 @@
 -- @provides
 --   N2N_PresetStateEngine.lua
 --   N2N_PresetStateLibrary.lua
---   N2N_PresetStates/N2N_Ambient2.b64
---   N2N_PresetStates/N2N_Ambient3.b64
---   N2N_PresetStates/N2N_Ambient.b64
---   N2N_PresetStates/N2N_Bass_1.b64
---   N2N_PresetStates/N2N_Bass.b64
---   N2N_PresetStates/N2N_Blips.b64
---   N2N_PresetStates/N2N_Chill.b64
---   N2N_PresetStates/N2N_Chords.b64
---   N2N_PresetStates/N2N_Delay_Pops_2.b64
---   N2N_PresetStates/N2N_Distort.b64
---   N2N_PresetStates/N2N_Like.b64
---   N2N_PresetStates/N2N_Pie.b64
---   N2N_PresetStates/N2N_Plucks.b64
---   N2N_PresetStates/N2N_Vital_Default.b64
---   N2N_PresetStates/N2N_Default.b64
+--   PresetLibrary/SurgeXT.lua
+--   PresetLibrary/Vital.lua
+--   PresetLibrary/KeyzoneClassic.lua
 --   numbers2notes_advanced_user_setup.lua
 --   numbers2notes_config.lua
 --   numbers2notes_form.lua
@@ -37,6 +25,7 @@
 --   [darwin-arm64 extension] reaper_n2n_core.dylib https://github.com/rockumk/AHS_Music_Tech/releases/download/n2n-core-v0.2.0/reaper_n2n_core.dylib
 
 -- @changelog
+--   + Package factory snapshots as Lua databases in PresetLibrary for reliable ReaPack distribution.
 --   + Restore captured native instrument states when building or explicitly changing instrument presets.
 --   + Synchronize known drum kits without raising the Numbers2Notes window.
 --   + Fix Tracks-tab Topline launch: recover stale window registration and open existing drafts without blocking.
