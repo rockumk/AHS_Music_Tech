@@ -1,14 +1,30 @@
 -- @description Numbers2Notes
--- @version 2.0.16
+-- @version 2.0.17
 -- @author Rock Kennedy
 -- @about
---   # Numbers2Notes 2.0.14
+--   # Numbers2Notes 2.0.17
 --   Nashville Number System Style Chord Charting for Reaper.
 --   Now includes automated setup wizard and non-destructive track handling.
 --   On macOS, includes signed and Apple-notarized N2N Core 0.2.0.
 --   Restart REAPER after installing or updating the native extension.
 -- @provides
 --   N2N_PresetStateEngine.lua
+--   N2N_PresetStateLibrary.lua
+--   N2N_PresetStates/N2N_Ambient2.b64
+--   N2N_PresetStates/N2N_Ambient3.b64
+--   N2N_PresetStates/N2N_Ambient.b64
+--   N2N_PresetStates/N2N_Bass_1.b64
+--   N2N_PresetStates/N2N_Bass.b64
+--   N2N_PresetStates/N2N_Blips.b64
+--   N2N_PresetStates/N2N_Chill.b64
+--   N2N_PresetStates/N2N_Chords.b64
+--   N2N_PresetStates/N2N_Delay_Pops_2.b64
+--   N2N_PresetStates/N2N_Distort.b64
+--   N2N_PresetStates/N2N_Like.b64
+--   N2N_PresetStates/N2N_Pie.b64
+--   N2N_PresetStates/N2N_Plucks.b64
+--   N2N_PresetStates/N2N_Vital_Default.b64
+--   N2N_PresetStates/N2N_Default.b64
 --   numbers2notes_advanced_user_setup.lua
 --   numbers2notes_config.lua
 --   numbers2notes_form.lua
