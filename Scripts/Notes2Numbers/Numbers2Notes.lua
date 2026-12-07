@@ -1,18 +1,13 @@
 -- @description Numbers2Notes
--- @version 2.0.18
+-- @version 2.0.20
 -- @author Rock Kennedy
 -- @about
---   # Numbers2Notes 2.0.18
+--   # Numbers2Notes 2.0.20
 --   Nashville Number System Style Chord Charting for Reaper.
 --   Now includes automated setup wizard and non-destructive track handling.
 --   On macOS, includes signed and Apple-notarized N2N Core 0.2.0.
 --   Restart REAPER after installing or updating the native extension.
 -- @provides
---   N2N_PresetStateEngine.lua
---   N2N_PresetStateLibrary.lua
---   PresetLibrary/SurgeXT.lua
---   PresetLibrary/Vital.lua
---   PresetLibrary/KeyzoneClassic.lua
 --   numbers2notes_advanced_user_setup.lua
 --   numbers2notes_config.lua
 --   numbers2notes_form.lua
@@ -25,8 +20,7 @@
 --   [darwin-arm64 extension] reaper_n2n_core.dylib https://github.com/rockumk/AHS_Music_Tech/releases/download/n2n-core-v0.2.0/reaper_n2n_core.dylib
 
 -- @changelog
---   + Package factory snapshots as Lua databases in PresetLibrary for reliable ReaPack distribution.
---   + Restore captured native instrument states when building or explicitly changing instrument presets.
+--   + Retain pre-snapshot native presets; add opt-in N2N Step Sequencer and preserve saved builder recipes.
 --   + Synchronize known drum kits without raising the Numbers2Notes window.
 --   + Fix Tracks-tab Topline launch: recover stale window registration and open existing drafts without blocking.
 --   + Stage 2C: republish existing project harmony on Topline request without rendering.
@@ -346,6 +340,12 @@ do
             if tr.type==32 or tr.type==33 then tr.active=false end
             rows[#rows+1]=tr
         end
+        -- Step was appended to the recipe; migrate existing projects without
+        -- disturbing their original rows, clones or instrument selections.
+        if base==#defaults-1 and defaults[#defaults].type==42 then
+            rows[#rows+1]=copy(defaults[#defaults])
+            base=base+1
+        end
         assert(base==#defaults)
         return rows
     end
@@ -363,8 +363,8 @@ do
             local _, cues = reaper.GetProjExtState(project,"N2N","ManualCueTrackState")
             -- Legacy positions cannot be trusted if added rows changed the row count.
             for i,tr in ipairs(config.track_recipe) do
-                if #legacy==#defaults then tr.active=legacy:sub(i,i)=="1" end
-                tr.manual_cue=#cues==#defaults and cues:sub(i,i)=="1"
+                if i<=#legacy and (#legacy==#defaults or (#legacy==#defaults-1 and defaults[#defaults].type==42)) then tr.active=legacy:sub(i,i)=="1" end
+                tr.manual_cue=i<=#cues and (#cues==#defaults or (#cues==#defaults-1 and defaults[#defaults].type==42)) and cues:sub(i,i)=="1"
                 if tr.type==32 or tr.type==33 then tr.active=false end
             end
         end
@@ -1523,7 +1523,7 @@ function Draw_Track_Builder_Modal()
                 if template and template[5] then
                     for _, fx in ipairs(template[5]) do
                         local name = (fx[1] or ""):lower()
-                        if name:find("n2n drum arranger",1,true) or name:find("n2n rhythm",1,true) or name:find("n2n arp",1,true) then
+                        if name:find("n2n drum arranger",1,true) or name:find("n2n rhythm",1,true) or name:find("n2n arp",1,true) or name:find("n2n step",1,true) then
                             has_arranger = true; break
                         end
                     end
@@ -4635,7 +4635,7 @@ function Track_Needs_Cue_Child(tr)
 
     for _, fx_info in ipairs(tr[5]) do
         local fx_name = fx_info[1]
-        if fx_name and (fx_name:find("N2N Drum Arranger") or fx_name:find("N2N Rhythm") or fx_name:find("N2N Arp")) then
+        if fx_name and (fx_name:find("N2N Drum Arranger") or fx_name:find("N2N Rhythm") or fx_name:find("N2N Arp") or fx_name:find("N2N Step")) then
             return true
         end
     end
@@ -4736,16 +4736,16 @@ function Make_Monster_Drums_32_Chan()
     end
 end
 
-local function Safe_Add_FX(track, fx_search_name, preset_name, source_id, track_type)
+local function Safe_Add_FX(track, fx_search_name, preset_name, source_id)
     if not fx_search_name or fx_search_name == "" then
         return
     end
     local fx_idx = reaper.TrackFX_AddByName(track, fx_search_name, false, -1)
     if fx_idx >= 0 then
         local loaded = true
-        local why
-        loaded,why = require("N2N_PresetStateEngine").apply(track,fx_idx,preset_name,track_type)
-        if not loaded then reaper.ShowConsoleMsg("N2N preset initialization failed: "..tostring(why).."\n") end
+        if preset_name and preset_name ~= "" then
+            loaded = reaper.TrackFX_SetPreset(track, fx_idx, preset_name)
+        end
         return fx_idx,loaded
     else
         table.insert(G_MISSING_PLUGINS, {name = fx_search_name, source = source_id or 0})
@@ -4778,7 +4778,6 @@ function Build_Single_Track(tr)
     local existing_tracks = FOUND_TRACKS[unique_id]
     local track_to_use = nil
     local is_new = false
-    local initial_preset_failed = false
 
     if existing_tracks and #existing_tracks > 0 then
         track_to_use = table.remove(existing_tracks, 1)
@@ -4809,9 +4808,8 @@ function Build_Single_Track(tr)
             local fx_source = fx_info[4] or 0
 
             if fx_name and fx_name ~= "" then
-                local added_idx,loaded = Safe_Add_FX(track_to_use, fx_name, fx_preset, fx_source, tr_type)
+                local added_idx,loaded = Safe_Add_FX(track_to_use, fx_name, fx_preset, fx_source)
                 if added_idx and added_idx >= 0 then
-                    if not loaded and reaper.TrackFX_GetInstrument(track_to_use)==added_idx then initial_preset_failed=true end
                     reaper.TrackFX_SetEnabled(track_to_use, added_idx, fx_enabled)
                     if tr_type==31 and fx_name:find("N2N Drum Arranger",1,true) then
                         arranger_idx=added_idx
@@ -4852,9 +4850,11 @@ function Build_Single_Track(tr)
         local function apply(fx)
             if tr.factory_family and tr.factory_patch~=nil then
                 return gmem_export.ApplySynthPatch(track_to_use,fx,tr.factory_family,tr.factory_patch,1)
-            else
-                return require("N2N_PresetStateEngine").apply(track_to_use,fx,choice.preset,tr_type)
+            elseif choice.preset and choice.preset~="" then
+                if r.TrackFX_SetPreset(track_to_use,fx,choice.preset) then return true end
+                return false,"Preset not found or rejected"
             end
+            return true
         end
         local old=r.TrackFX_GetInstrument(track_to_use)
         -- Some JSFX instruments are not reported as VSTi by REAPER. Use a
@@ -4872,7 +4872,7 @@ function Build_Single_Track(tr)
         local done=false
         local why
         if matching>=0 and (is_new or matching==old or old<0) then
-            if is_new and tr.factory_patch==nil and not initial_preset_failed then done=true
+            if is_new and tr.factory_patch==nil then done=true
             elseif r.GetPlayState()==0 then done,why=apply(matching)
             else why="Stop playback first" end
         elseif is_new then
@@ -4924,7 +4924,7 @@ function Build_Single_Track(tr)
             end
         end
         if done then tr.patch_recipe.patch_pending=false; config.SaveBuilderForProject()
-        elseif why then tr.patch_recipe.patch_pending=true; config.SaveBuilderForProject(); r.ShowConsoleMsg("N2N instrument selection for "..tr[1]..": "..why.."\n") end
+        elseif why then r.ShowConsoleMsg("N2N instrument selection for "..tr[1]..": "..why.."\n") end
     end
 
     -- Project-persistent Topline identification, independent of track name.
@@ -5192,7 +5192,7 @@ function Organize_Tracks_And_Routing(dynamic_table)
         local is_instrument =
             (tr.type_id == 16 and tr.mode_id > 0) or (tr.type_id == 17 and tr.mode_id > 0) or
             (tr.type_id == 20 and tr.mode_id > 0) or
-            (tr.type_id == 31)
+            (tr.type_id == 31) or (tr.type_id == 42)
 
         if is_instrument then
             for _, fx_idx in ipairs(fx_indices) do

@@ -1,18 +1,19 @@
 -- @description numbers2notes_config
--- @version 1.7.12
+-- @version 1.7.13
 -- @noindex
 -- @author Rock Kennedy
 -- @about
 --   Configuration file for Numbers2Notes.
 --   Contains Plugin Source URLs and the Master Track Layout.
 -- @changelog
+--   + Optional N2N Step Sequencer track, appended for saved recipe compatibility.
 --   + Added N2N Topline Output Option
 
 local config = {}
 
 -- N2N Dynamics: zero-based instrument source, -1 = traditional dynamics without instrument-specific timbre.
 -- Unknown synth patches must be classified by the musician in N2N Mix.
-config.performance_dynamics_types = {[41]=-1,[21]=-1,[22]=-1,[16]=-1,[17]=-1,[20]=6,[31]=1}
+config.performance_dynamics_types = {[41]=-1,[21]=-1,[22]=-1,[16]=-1,[17]=-1,[20]=6,[31]=1,[42]=-1}
 
 
 -- 1. PLUGIN SOURCES (Instructions/Links)
@@ -304,7 +305,8 @@ config.track_recipe = {
   
   { type = 99, ItemLabel = "Empty Tracks for Audio", IndentMIDI = -1, divider_before = true, Tr_divider_before = true, active = true, single = false, audio_choice = config.audiochoice[1], audio_list = config.audiochoice, addchain = true },
 	
-  { type = 30, ItemLabel = "Shared FX with Sends on all N2N channels", IndentMIDI = -1, divider_before = true, Tr_divider_before = true, active = true, single = false, vst_choice = config.vst_fx_options[8], vst_list = config.vst_fx_options, addchain = false }
+  { type = 30, ItemLabel = "Shared FX with Sends on all N2N channels", IndentMIDI = -1, divider_before = true, Tr_divider_before = true, active = true, single = false, vst_choice = config.vst_fx_options[8], vst_list = config.vst_fx_options, addchain = false },
+  { type = 42, ItemLabel = "N2N Step Sequencer", IndentMIDI = -1, divider_before = true, Tr_divider_before = true, active = false, single = false, vsti_choice = config.vsti_synth_options[1], vsti_list = config.vsti_synth_options, addchain = true }
   
   
   
@@ -480,6 +482,12 @@ config.track_table = {
 			{"JS: Back2Key_N2N.jsfx", true, nil, 3},
             {"REPLACEFX", true, "REPLACEPRESET", 0}
         }, {}, 0, {160, 179, 207}, 1.0}
+    },
+    [42] = {
+        [1] = {"N2N Step ##", true, true, 0, {
+            {"JS: N2N Step.jsfx", true, nil, 3},
+            {"REPLACEFX", true, "REPLACEPRESET", 0}
+        }, {}, 0, {185, 160, 207}, 0.85}
     },
     [31] = {
         [1] = {"N2N Drums REPLACEFX ##", true, true, 0, {
