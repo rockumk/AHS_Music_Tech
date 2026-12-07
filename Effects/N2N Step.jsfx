@@ -1,8 +1,8 @@
 desc: N2N Step
-version: 0.1.14
+version: 0.1.15
 author: Rock Kennedy
 about:
-  # N2N Step v0.1.14 -
+  # N2N Step v0.1.15 -
   GMEM song-form following, independent power switch, and pattern library.
 
 
@@ -46,7 +46,7 @@ slider14:1<0,1,1{Chromatic,Diatonic}>-Note View
 slider20:1<0,2,1{Note,Number,Both}>-Note Labels
 
 @init
-version_display = "v0.1.14";
+version_display = "v0.1.15";
 init_gate = 0;
 step_map_loaded = 0;
 
@@ -1043,6 +1043,34 @@ local(tmp, t, basev, baseg, basel, i, offa, offb, va, vb, ga, gb, la, lb, slot_a
 
 
 
+// Repair the ascending, mostly-white dual-label maps distributed in 0.1.14.
+// Restrict the migration to a complete ascending MIDI map with dual labels.
+// swap_rows moves all stored pattern data, not just the note names.
+function step_repair_legacy_maps() local(r,src,n,degree,valid,sep) (
+    valid=1; r=0;
+    loop(MAX_ROWS,
+        src=row_name_str_base+r; n=strlen(src);
+        sep=n>=2 ? str_getchar(src,n-2)==124 : 0;
+        n>=3 ? (sep=sep || str_getchar(src,n-3)==124;);
+        (mem[row_note_base+r]!=r || !sep) ? valid=0;
+        r+=1;
+    );
+    valid ? (
+        r=0; loop(floor(MAX_ROWS/2),swap_rows(r,MAX_ROWS-1-r); r+=1;);
+        r=0; loop(MAX_ROWS,
+            src=row_name_str_base+r; n=strlen(src);
+            degree=str_getchar(src,n-1)-48;
+            mem[row_color_base+r]=str_getchar(src,n-2)!=124 ? 17 :
+                degree==1 ? 1 : degree==2 ? 3 : degree==3 ? 5 :
+                degree==4 ? 7 : degree==5 ? 11 : degree==6 ? 13 : degree==7 ? 15 : 0;
+            r+=1;
+        );
+        needs_tab_update=1;
+        step_map_loaded=1;
+    );
+    valid;
+);
+
 // =========================================================
 // SMART FALLBACK LOOKUP CHART
 // =========================================================
@@ -1780,6 +1808,7 @@ file_avail(0) > 0 ? (
         );
     );
     
+    step_repair_legacy_maps();
     scan_all_tabs();
     step_map_loaded = 1; // Serialized rows are authoritative; do not reload on upgrade.
     slider5 = preserved_id;
@@ -1826,6 +1855,7 @@ file_avail(0) > 0 ? (
 
 @slider
 (slider10 != last_kit_idx) ? (
+    step_repair_legacy_maps();
     load_kit_from_slider();
     last_kit_idx = slider10;
     needs_tab_update = 1; // Ensures the engine knows the grid/kit changed
@@ -1875,6 +1905,7 @@ midi_trigger_queued >= 0 ? (
 
 (init_gate < 100) ? (init_gate += 1;);
 // A new instance must load its map even when the selector is already at zero.
+!step_map_loaded ? step_repair_legacy_maps();
 (!step_map_loaded || slider10 != last_kit_idx) ? (
     load_kit_from_slider();
     last_kit_idx = slider10;
