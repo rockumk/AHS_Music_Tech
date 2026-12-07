@@ -25,6 +25,7 @@
 --   [darwin-arm64 extension] reaper_n2n_core.dylib https://github.com/rockumk/AHS_Music_Tech/releases/download/n2n-core-v0.2.0/reaper_n2n_core.dylib
 
 -- @changelog
+--   + Add opt-in N2N Step Sequencer and preserve saved builder recipes (experimental snapshot branch).
 --   + Keep native FX placement independent from initial snapshot restoration; use the inserted FX index and report verification separately.
 --   + Package factory snapshots as Lua databases in PresetLibrary for reliable ReaPack distribution.
 --   + Restore captured native instrument states when building or explicitly changing instrument presets.
@@ -347,6 +348,12 @@ do
             if tr.type==32 or tr.type==33 then tr.active=false end
             rows[#rows+1]=tr
         end
+        -- Step was appended to the recipe; migrate existing projects without
+        -- disturbing their original rows, clones or instrument selections.
+        if base==#defaults-1 and defaults[#defaults].type==42 then
+            rows[#rows+1]=copy(defaults[#defaults])
+            base=base+1
+        end
         assert(base==#defaults)
         return rows
     end
@@ -364,8 +371,8 @@ do
             local _, cues = reaper.GetProjExtState(project,"N2N","ManualCueTrackState")
             -- Legacy positions cannot be trusted if added rows changed the row count.
             for i,tr in ipairs(config.track_recipe) do
-                if #legacy==#defaults then tr.active=legacy:sub(i,i)=="1" end
-                tr.manual_cue=#cues==#defaults and cues:sub(i,i)=="1"
+                if i<=#legacy and (#legacy==#defaults or (#legacy==#defaults-1 and defaults[#defaults].type==42)) then tr.active=legacy:sub(i,i)=="1" end
+                tr.manual_cue=i<=#cues and (#cues==#defaults or (#cues==#defaults-1 and defaults[#defaults].type==42)) and cues:sub(i,i)=="1"
                 if tr.type==32 or tr.type==33 then tr.active=false end
             end
         end
@@ -1524,7 +1531,7 @@ function Draw_Track_Builder_Modal()
                 if template and template[5] then
                     for _, fx in ipairs(template[5]) do
                         local name = (fx[1] or ""):lower()
-                        if name:find("n2n drum arranger",1,true) or name:find("n2n rhythm",1,true) or name:find("n2n arp",1,true) then
+                        if name:find("n2n drum arranger",1,true) or name:find("n2n rhythm",1,true) or name:find("n2n arp",1,true) or name:find("n2n step",1,true) then
                             has_arranger = true; break
                         end
                     end
@@ -4639,7 +4646,7 @@ function Track_Needs_Cue_Child(tr)
 
     for _, fx_info in ipairs(tr[5]) do
         local fx_name = fx_info[1]
-        if fx_name and (fx_name:find("N2N Drum Arranger") or fx_name:find("N2N Rhythm") or fx_name:find("N2N Arp")) then
+        if fx_name and (fx_name:find("N2N Drum Arranger") or fx_name:find("N2N Rhythm") or fx_name:find("N2N Arp") or fx_name:find("N2N Step")) then
             return true
         end
     end
@@ -5228,7 +5235,7 @@ function Organize_Tracks_And_Routing(dynamic_table)
         local is_instrument =
             (tr.type_id == 16 and tr.mode_id > 0) or (tr.type_id == 17 and tr.mode_id > 0) or
             (tr.type_id == 20 and tr.mode_id > 0) or
-            (tr.type_id == 31)
+            (tr.type_id == 31) or (tr.type_id == 42)
 
         if is_instrument then
             for _, fx_idx in ipairs(fx_indices) do

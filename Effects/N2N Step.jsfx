@@ -1,10 +1,59 @@
 desc: N2N Step
-version: 0.1.12
+version: 0.1.13
 author: Rock Kennedy
 about:
-  # N2N Step v0.1.12 -
+  # N2N Step v0.1.13 -
   GMEM song-form following, independent power switch, and pattern library.
 
+
+provides:[data] ../Data/N2NStep/MIDINoteNames/01 C - Note Names with Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/01 C - Note Names with Accidentals.txt
+provides:[data] ../Data/N2NStep/MIDINoteNames/01 C - Note Names No Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/01 C - Note Names No Accidentals.txt
+provides:[data] ../Data/N2NStep/MIDINoteNames/01 C - Nashville Numbers with Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/01 C - Nashville Numbers with Accidentals.txt
+provides:[data] ../Data/N2NStep/MIDINoteNames/01 C - Nashville Numbers No Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/01 C - Nashville Numbers No Accidentals.txt
+provides:[data] ../Data/N2NStep/MIDINoteNames/02 C# - Note Names with Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/02 C# - Note Names with Accidentals.txt
+provides:[data] ../Data/N2NStep/MIDINoteNames/02 C# - Note Names No Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/02 C# - Note Names No Accidentals.txt
+provides:[data] ../Data/N2NStep/MIDINoteNames/02 C# - Nashville Numbers with Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/02 C# - Nashville Numbers with Accidentals.txt
+provides:[data] ../Data/N2NStep/MIDINoteNames/02 C# - Nashville Numbers No Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/02 C# - Nashville Numbers No Accidentals.txt
+provides:[data] ../Data/N2NStep/MIDINoteNames/03 D - Note Names with Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/03 D - Note Names with Accidentals.txt
+provides:[data] ../Data/N2NStep/MIDINoteNames/03 D - Note Names No Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/03 D - Note Names No Accidentals.txt
+provides:[data] ../Data/N2NStep/MIDINoteNames/03 D - Nashville Numbers with Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/03 D - Nashville Numbers with Accidentals.txt
+provides:[data] ../Data/N2NStep/MIDINoteNames/03 D - Nashville Numbers No Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/03 D - Nashville Numbers No Accidentals.txt
+provides:[data] ../Data/N2NStep/MIDINoteNames/04 Eb - Note Names with Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/04 Eb - Note Names with Accidentals.txt
+provides:[data] ../Data/N2NStep/MIDINoteNames/04 Eb - Note Names No Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/04 Eb - Note Names No Accidentals.txt
+provides:[data] ../Data/N2NStep/MIDINoteNames/04 Eb - Nashville Numbers with Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/04 Eb - Nashville Numbers with Accidentals.txt
+provides:[data] ../Data/N2NStep/MIDINoteNames/04 Eb - Nashville Numbers No Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/04 Eb - Nashville Numbers No Accidentals.txt
+provides:[data] ../Data/N2NStep/MIDINoteNames/05 E - Note Names with Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/05 E - Note Names with Accidentals.txt
+provides:[data] ../Data/N2NStep/MIDINoteNames/05 E - Note Names No Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/05 E - Note Names No Accidentals.txt
+provides:[data] ../Data/N2NStep/MIDINoteNames/05 E - Nashville Numbers with Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/05 E - Nashville Numbers with Accidentals.txt
+provides:[data] ../Data/N2NStep/MIDINoteNames/05 E - Nashville Numbers No Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/05 E - Nashville Numbers No Accidentals.txt
+provides:[data] ../Data/N2NStep/MIDINoteNames/06 F - Note Names with Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/06 F - Note Names with Accidentals.txt
+provides:[data] ../Data/N2NStep/MIDINoteNames/06 F - Note Names No Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/06 F - Note Names No Accidentals.txt
+provides:[data] ../Data/N2NStep/MIDINoteNames/06 F - Nashville Numbers with Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/06 F - Nashville Numbers with Accidentals.txt
+provides:[data] ../Data/N2NStep/MIDINoteNames/06 F - Nashville Numbers No Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/06 F - Nashville Numbers No Accidentals.txt
+provides:[data] ../Data/N2NStep/MIDINoteNames/07 F# - Note Names with Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/07 F# - Note Names with Accidentals.txt
+provides:[data] ../Data/N2NStep/MIDINoteNames/07 F# - Note Names No Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/07 F# - Note Names No Accidentals.txt
+provides:[data] ../Data/N2NStep/MIDINoteNames/07 F# - Nashville Numbers with Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/07 F# - Nashville Numbers with Accidentals.txt
+provides:[data] ../Data/N2NStep/MIDINoteNames/07 F# - Nashville Numbers No Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/07 F# - Nashville Numbers No Accidentals.txt
+provides:[data] ../Data/N2NStep/MIDINoteNames/08 G - Note Names with Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/08 G - Note Names with Accidentals.txt
+provides:[data] ../Data/N2NStep/MIDINoteNames/08 G - Note Names No Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/08 G - Note Names No Accidentals.txt
+provides:[data] ../Data/N2NStep/MIDINoteNames/08 G - Nashville Numbers with Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/08 G - Nashville Numbers with Accidentals.txt
+provides:[data] ../Data/N2NStep/MIDINoteNames/08 G - Nashville Numbers No Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/08 G - Nashville Numbers No Accidentals.txt
+provides:[data] ../Data/N2NStep/MIDINoteNames/09 Ab - Note Names with Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/09 Ab - Note Names with Accidentals.txt
+provides:[data] ../Data/N2NStep/MIDINoteNames/09 Ab - Note Names No Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/09 Ab - Note Names No Accidentals.txt
+provides:[data] ../Data/N2NStep/MIDINoteNames/09 Ab - Nashville Numbers with Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/09 Ab - Nashville Numbers with Accidentals.txt
+provides:[data] ../Data/N2NStep/MIDINoteNames/09 Ab - Nashville Numbers No Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/09 Ab - Nashville Numbers No Accidentals.txt
+provides:[data] ../Data/N2NStep/MIDINoteNames/10 A - Note Names with Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/10 A - Note Names with Accidentals.txt
+provides:[data] ../Data/N2NStep/MIDINoteNames/10 A - Note Names No Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/10 A - Note Names No Accidentals.txt
+provides:[data] ../Data/N2NStep/MIDINoteNames/10 A - Nashville Numbers with Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/10 A - Nashville Numbers with Accidentals.txt
+provides:[data] ../Data/N2NStep/MIDINoteNames/10 A - Nashville Numbers No Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/10 A - Nashville Numbers No Accidentals.txt
+provides:[data] ../Data/N2NStep/MIDINoteNames/11 Bb - Note Names with Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/11 Bb - Note Names with Accidentals.txt
+provides:[data] ../Data/N2NStep/MIDINoteNames/11 Bb - Note Names No Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/11 Bb - Note Names No Accidentals.txt
+provides:[data] ../Data/N2NStep/MIDINoteNames/11 Bb - Nashville Numbers with Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/11 Bb - Nashville Numbers with Accidentals.txt
+provides:[data] ../Data/N2NStep/MIDINoteNames/11 Bb - Nashville Numbers No Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/11 Bb - Nashville Numbers No Accidentals.txt
+provides:[data] ../Data/N2NStep/MIDINoteNames/12 B - Note Names with Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/12 B - Note Names with Accidentals.txt
+provides:[data] ../Data/N2NStep/MIDINoteNames/12 B - Note Names No Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/12 B - Note Names No Accidentals.txt
+provides:[data] ../Data/N2NStep/MIDINoteNames/12 B - Nashville Numbers with Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/12 B - Nashville Numbers with Accidentals.txt
+provides:[data] ../Data/N2NStep/MIDINoteNames/12 B - Nashville Numbers No Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/12 B - Nashville Numbers No Accidentals.txt
 
 options:maxmem=32000000
 options:gmem=N2N_Ecosystem_RSKennedy
@@ -31,7 +80,7 @@ slider19:0<-50,60,1>-Global Push/Pull
 slider14:0<0,1,1{Chromatic,Diatonic}>-Note View
 
 @init
-version_display = "v0.1.12";
+version_display = "v0.1.13";
 init_gate = 0;
 
 fontsize = 12; // use 16 for PC and 11 for Mac
