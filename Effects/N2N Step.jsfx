@@ -42,8 +42,8 @@ slider16:0<-100,100,0.01>-N2N Mix Position
 slider17:0<-100,100,0.01>-N2N Mix Intensity
 slider18:250<-500,500,1>-Visual Sync (ms)
 slider19:0<-50,60,1>-Global Push/Pull
-slider14:0<0,1,1{Chromatic,Diatonic}>-Note View
-slider20:2<0,2,1{Note,Number,Both}>-Note Labels
+slider14:1<0,1,1{Chromatic,Diatonic}>-Note View
+slider20:1<0,2,1{Note,Number,Both}>-Note Labels
 
 @init
 version_display = "v0.1.14";
