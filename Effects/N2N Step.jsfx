@@ -1,59 +1,24 @@
 desc: N2N Step
-version: 0.1.13
+version: 0.1.14
 author: Rock Kennedy
 about:
-  # N2N Step v0.1.13 -
+  # N2N Step v0.1.14 -
   GMEM song-form following, independent power switch, and pattern library.
 
 
-provides:[data] ../Data/N2NStep/MIDINoteNames/01 C - Note Names with Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/01 C - Note Names with Accidentals.txt
-provides:[data] ../Data/N2NStep/MIDINoteNames/01 C - Note Names No Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/01 C - Note Names No Accidentals.txt
-provides:[data] ../Data/N2NStep/MIDINoteNames/01 C - Nashville Numbers with Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/01 C - Nashville Numbers with Accidentals.txt
-provides:[data] ../Data/N2NStep/MIDINoteNames/01 C - Nashville Numbers No Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/01 C - Nashville Numbers No Accidentals.txt
-provides:[data] ../Data/N2NStep/MIDINoteNames/02 C# - Note Names with Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/02 C# - Note Names with Accidentals.txt
-provides:[data] ../Data/N2NStep/MIDINoteNames/02 C# - Note Names No Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/02 C# - Note Names No Accidentals.txt
-provides:[data] ../Data/N2NStep/MIDINoteNames/02 C# - Nashville Numbers with Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/02 C# - Nashville Numbers with Accidentals.txt
-provides:[data] ../Data/N2NStep/MIDINoteNames/02 C# - Nashville Numbers No Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/02 C# - Nashville Numbers No Accidentals.txt
-provides:[data] ../Data/N2NStep/MIDINoteNames/03 D - Note Names with Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/03 D - Note Names with Accidentals.txt
-provides:[data] ../Data/N2NStep/MIDINoteNames/03 D - Note Names No Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/03 D - Note Names No Accidentals.txt
-provides:[data] ../Data/N2NStep/MIDINoteNames/03 D - Nashville Numbers with Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/03 D - Nashville Numbers with Accidentals.txt
-provides:[data] ../Data/N2NStep/MIDINoteNames/03 D - Nashville Numbers No Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/03 D - Nashville Numbers No Accidentals.txt
-provides:[data] ../Data/N2NStep/MIDINoteNames/04 Eb - Note Names with Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/04 Eb - Note Names with Accidentals.txt
-provides:[data] ../Data/N2NStep/MIDINoteNames/04 Eb - Note Names No Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/04 Eb - Note Names No Accidentals.txt
-provides:[data] ../Data/N2NStep/MIDINoteNames/04 Eb - Nashville Numbers with Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/04 Eb - Nashville Numbers with Accidentals.txt
-provides:[data] ../Data/N2NStep/MIDINoteNames/04 Eb - Nashville Numbers No Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/04 Eb - Nashville Numbers No Accidentals.txt
-provides:[data] ../Data/N2NStep/MIDINoteNames/05 E - Note Names with Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/05 E - Note Names with Accidentals.txt
-provides:[data] ../Data/N2NStep/MIDINoteNames/05 E - Note Names No Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/05 E - Note Names No Accidentals.txt
-provides:[data] ../Data/N2NStep/MIDINoteNames/05 E - Nashville Numbers with Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/05 E - Nashville Numbers with Accidentals.txt
-provides:[data] ../Data/N2NStep/MIDINoteNames/05 E - Nashville Numbers No Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/05 E - Nashville Numbers No Accidentals.txt
-provides:[data] ../Data/N2NStep/MIDINoteNames/06 F - Note Names with Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/06 F - Note Names with Accidentals.txt
-provides:[data] ../Data/N2NStep/MIDINoteNames/06 F - Note Names No Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/06 F - Note Names No Accidentals.txt
-provides:[data] ../Data/N2NStep/MIDINoteNames/06 F - Nashville Numbers with Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/06 F - Nashville Numbers with Accidentals.txt
-provides:[data] ../Data/N2NStep/MIDINoteNames/06 F - Nashville Numbers No Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/06 F - Nashville Numbers No Accidentals.txt
-provides:[data] ../Data/N2NStep/MIDINoteNames/07 F# - Note Names with Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/07 F# - Note Names with Accidentals.txt
-provides:[data] ../Data/N2NStep/MIDINoteNames/07 F# - Note Names No Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/07 F# - Note Names No Accidentals.txt
-provides:[data] ../Data/N2NStep/MIDINoteNames/07 F# - Nashville Numbers with Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/07 F# - Nashville Numbers with Accidentals.txt
-provides:[data] ../Data/N2NStep/MIDINoteNames/07 F# - Nashville Numbers No Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/07 F# - Nashville Numbers No Accidentals.txt
-provides:[data] ../Data/N2NStep/MIDINoteNames/08 G - Note Names with Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/08 G - Note Names with Accidentals.txt
-provides:[data] ../Data/N2NStep/MIDINoteNames/08 G - Note Names No Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/08 G - Note Names No Accidentals.txt
-provides:[data] ../Data/N2NStep/MIDINoteNames/08 G - Nashville Numbers with Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/08 G - Nashville Numbers with Accidentals.txt
-provides:[data] ../Data/N2NStep/MIDINoteNames/08 G - Nashville Numbers No Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/08 G - Nashville Numbers No Accidentals.txt
-provides:[data] ../Data/N2NStep/MIDINoteNames/09 Ab - Note Names with Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/09 Ab - Note Names with Accidentals.txt
-provides:[data] ../Data/N2NStep/MIDINoteNames/09 Ab - Note Names No Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/09 Ab - Note Names No Accidentals.txt
-provides:[data] ../Data/N2NStep/MIDINoteNames/09 Ab - Nashville Numbers with Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/09 Ab - Nashville Numbers with Accidentals.txt
-provides:[data] ../Data/N2NStep/MIDINoteNames/09 Ab - Nashville Numbers No Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/09 Ab - Nashville Numbers No Accidentals.txt
-provides:[data] ../Data/N2NStep/MIDINoteNames/10 A - Note Names with Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/10 A - Note Names with Accidentals.txt
-provides:[data] ../Data/N2NStep/MIDINoteNames/10 A - Note Names No Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/10 A - Note Names No Accidentals.txt
-provides:[data] ../Data/N2NStep/MIDINoteNames/10 A - Nashville Numbers with Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/10 A - Nashville Numbers with Accidentals.txt
-provides:[data] ../Data/N2NStep/MIDINoteNames/10 A - Nashville Numbers No Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/10 A - Nashville Numbers No Accidentals.txt
-provides:[data] ../Data/N2NStep/MIDINoteNames/11 Bb - Note Names with Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/11 Bb - Note Names with Accidentals.txt
-provides:[data] ../Data/N2NStep/MIDINoteNames/11 Bb - Note Names No Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/11 Bb - Note Names No Accidentals.txt
-provides:[data] ../Data/N2NStep/MIDINoteNames/11 Bb - Nashville Numbers with Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/11 Bb - Nashville Numbers with Accidentals.txt
-provides:[data] ../Data/N2NStep/MIDINoteNames/11 Bb - Nashville Numbers No Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/11 Bb - Nashville Numbers No Accidentals.txt
-provides:[data] ../Data/N2NStep/MIDINoteNames/12 B - Note Names with Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/12 B - Note Names with Accidentals.txt
-provides:[data] ../Data/N2NStep/MIDINoteNames/12 B - Note Names No Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/12 B - Note Names No Accidentals.txt
-provides:[data] ../Data/N2NStep/MIDINoteNames/12 B - Nashville Numbers with Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/12 B - Nashville Numbers with Accidentals.txt
-provides:[data] ../Data/N2NStep/MIDINoteNames/12 B - Nashville Numbers No Accidentals.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/12 B - Nashville Numbers No Accidentals.txt
+
+provides:[data] ../Data/N2NStep/MIDINoteNames/01 C.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/01 C.txt
+provides:[data] ../Data/N2NStep/MIDINoteNames/02 Db.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/02 Db.txt
+provides:[data] ../Data/N2NStep/MIDINoteNames/03 D.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/03 D.txt
+provides:[data] ../Data/N2NStep/MIDINoteNames/04 Eb.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/04 Eb.txt
+provides:[data] ../Data/N2NStep/MIDINoteNames/05 E.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/05 E.txt
+provides:[data] ../Data/N2NStep/MIDINoteNames/06 F.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/06 F.txt
+provides:[data] ../Data/N2NStep/MIDINoteNames/07 F#.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/07 F#.txt
+provides:[data] ../Data/N2NStep/MIDINoteNames/08 G.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/08 G.txt
+provides:[data] ../Data/N2NStep/MIDINoteNames/09 Ab.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/09 Ab.txt
+provides:[data] ../Data/N2NStep/MIDINoteNames/10 A.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/10 A.txt
+provides:[data] ../Data/N2NStep/MIDINoteNames/11 Bb.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/11 Bb.txt
+provides:[data] ../Data/N2NStep/MIDINoteNames/12 B.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/12 B.txt
 
 options:maxmem=32000000
 options:gmem=N2N_Ecosystem_RSKennedy
@@ -77,11 +42,13 @@ slider16:0<-100,100,0.01>-N2N Mix Position
 slider17:0<-100,100,0.01>-N2N Mix Intensity
 slider18:250<-500,500,1>-Visual Sync (ms)
 slider19:0<-50,60,1>-Global Push/Pull
-slider14:0<0,1,1{Chromatic,Diatonic}>-Note View
+slider14:1<0,1,1{Chromatic,Diatonic}>-Note View
+slider20:1<0,2,1{Note,Number,Both}>-Note Labels
 
 @init
-version_display = "v0.1.13";
+version_display = "v0.1.14";
 init_gate = 0;
+step_map_loaded = 0;
 
 fontsize = 12; // use 16 for PC and 11 for Mac
 osfont = "Helvetica";
@@ -895,6 +862,7 @@ local(handle, note_out, chan_out, color_idx_out, current_chan, cur_row_idx, pars
             strcpy(SLOT_LINE, ""); 
         );
         file_close(handle);
+        step_map_loaded = 1;
     );
 );
 
@@ -1813,6 +1781,7 @@ file_avail(0) > 0 ? (
     );
     
     scan_all_tabs();
+    step_map_loaded = 1; // Serialized rows are authoritative; do not reload on upgrade.
     slider5 = preserved_id;
     last_kit_idx = slider10;
     last_reported_id = slider5;
@@ -1853,11 +1822,10 @@ file_avail(0) > 0 ? (
     form_magic=24631; file_var(0,form_magic); file_var(0,form_count);
     form_count>0 ? file_mem(0,form_cache,form_count*3);
 );
-load_kit_from_slider;
-
+// Fresh instances load the selected map in @block; saved patterns retain their rows.
 
 @slider
-(init_gate >= 100 && slider10 != last_kit_idx) ? (
+(slider10 != last_kit_idx) ? (
     load_kit_from_slider();
     last_kit_idx = slider10;
     needs_tab_update = 1; // Ensures the engine knows the grid/kit changed
@@ -1905,10 +1873,12 @@ midi_trigger_queued >= 0 ? (
 
 (slider9 == 0) ? ( slider6 = gmem[1]; );
 
-(init_gate < 100) ? (
-    // The first 100 blocks after a load, keep tracker synced while UI settles
+(init_gate < 100) ? (init_gate += 1;);
+// A new instance must load its map even when the selector is already at zero.
+(!step_map_loaded || slider10 != last_kit_idx) ? (
+    load_kit_from_slider();
     last_kit_idx = slider10;
-    init_gate += 1;
+    needs_tab_update = 1;
 );
 
 // Accept deliberate host ID changes only when the destination slot is unowned.
@@ -2466,6 +2436,22 @@ ctrl_dn  = (mouse_cap & 4);
 alt_dn   = (mouse_cap & 16);
 
 function draw_text(x,y,s,r,g,b) ( gfx_set(r,g,b,1); gfx_x=x; gfx_y=y; gfx_drawstr(s); );
+
+// Display-only label formatting: never changes the stored row or pattern.
+function step_display_name(row,out) local(src,i,n,sep) (
+    src=row_name_str_base+row;
+    n=strlen(src);
+    n>0 ? (
+        sep=-1; i=0;
+        loop(n, str_getchar(src,i)==124 && sep<0 ? sep=i; i+=1;);
+        sep>=0 ? (
+            slider20==0 ? strcpy_substr(out,src,0,sep) :
+            slider20==1 ? strcpy_substr(out,src,sep+1,n-sep-1) : (
+                strcpy(out,src); str_setchar(out,sep,32);
+            );
+        ) : strcpy(out,src);
+    ) : get_d_name(mem[row_name_idx+row],out);
+);
 function rect(x,y,w,h,r,g,b,a) ( gfx_set(r,g,b,a); gfx_rect(x,y,w,h); );
 
 function find_covering_head(row_idx, step_idx, st_v)
@@ -3646,15 +3632,25 @@ ty = draw_y;
         slider14=mx>=step_toggle_x+step_tw;
         sliderchange(slider14);
     );
+    // Three-way label selector, independent of chromatic/diatonic visibility.
+    step_label_x=step_toggle_x+step_toggle_w+6; step_label_w=150; step_label_seg=50;
+    rect(step_label_x,ty,step_label_w,22,.19,.19,.19,1);
+    rect(step_label_x+slider20*step_label_seg,ty,step_label_seg-1,22,.43,.27,.57,1);
+    gfx_measurestr("NOTE",step_txtw,step_txth);
+    draw_text(step_label_x+(step_label_seg-step_txtw)/2,ty+5,"NOTE",1,1,1);
+    gfx_measurestr("NUMBER",step_txtw,step_txth);
+    draw_text(step_label_x+step_label_seg+(step_label_seg-step_txtw)/2,ty+5,"NUMBER",1,1,1);
+    gfx_measurestr("BOTH",step_txtw,step_txth);
+    draw_text(step_label_x+2*step_label_seg+(step_label_seg-step_txtw)/2,ty+5,"BOTH",1,1,1);
+    mb && !p_mb && !rmb && mx>=step_label_x && mx<step_label_x+step_label_w && my>=ty && my<ty+22 ? (
+        slider20=min(2,floor((mx-step_label_x)/step_label_seg));
+        sliderchange(slider20);
+    );
     ty+=34;
     upser = 5;
     gfx_setfont(1, os_font, fontsize, 'b'); 
     draw_text(10, ty-upser, "NOTE:", 0.7,0.7,0.7); 
-    strlen(row_name_str_base + sel_r * str_size) > 0 ? (
-        strcpy(#dn_cur, row_name_str_base + sel_r * str_size);
-    ) : (
-        get_d_name(mem[row_name_idx+sel_r], #dn_cur); 
-    );
+    step_display_name(sel_r,#dn_cur);
     set_ui_color(mem[row_color_base+sel_r]); 
     gfx_x=65;
     gfx_y=ty-upser;
@@ -4159,8 +4155,7 @@ gx_s=220;
         mem[row_solo_base+r_g]?
             draw_text(32,ry+textoffset,"S",0,1,1):
             draw_text(32,ry+textoffset,"S",0.4,0.4,0.4);
-        STRING_SLOT_ID = row_name_str_base + r_g; 
-        strlen(STRING_SLOT_ID) > 0 ? ( strcpy(#gn_row, STRING_SLOT_ID); ) : ( get_d_name(mem[row_name_idx+r_g], #gn_row); );
+        step_display_name(r_g,#gn_row);
         set_ui_color(mem[row_color_base+r_g]); 
         circle_x = 53;
         circle_y = ry + circleoffset;

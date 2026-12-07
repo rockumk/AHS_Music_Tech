@@ -1,8 +1,8 @@
 -- @description Numbers2Notes
--- @version 2.0.20
+-- @version 2.0.21
 -- @author Rock Kennedy
 -- @about
---   # Numbers2Notes 2.0.20
+--   # Numbers2Notes 2.0.21
 --   Nashville Number System Style Chord Charting for Reaper.
 --   Now includes automated setup wizard and non-destructive track handling.
 --   On macOS, includes signed and Apple-notarized N2N Core 0.2.0.
@@ -20,6 +20,7 @@
 --   [darwin-arm64 extension] reaper_n2n_core.dylib https://github.com/rockumk/AHS_Music_Tech/releases/download/n2n-core-v0.2.0/reaper_n2n_core.dylib
 
 -- @changelog
+--   + Automatically select song-key map on newly built Step tracks.
 --   + Retain pre-snapshot native presets; add opt-in N2N Step Sequencer and preserve saved builder recipes.
 --   + Synchronize known drum kits without raising the Numbers2Notes window.
 --   + Fix Tracks-tab Topline launch: recover stale window registration and open existing drafts without blocking.
@@ -4925,6 +4926,23 @@ function Build_Single_Track(tr)
         end
         if done then tr.patch_recipe.patch_pending=false; config.SaveBuilderForProject()
         elseif why then r.ShowConsoleMsg("N2N instrument selection for "..tr[1]..": "..why.."\n") end
+    end
+
+    -- New Step tracks use the actual chart key (Apply_Project_Settings runs later).
+    -- Existing Step rows/patterns and user label preferences are left untouched.
+    if is_new and tr_type==42 then
+        local key = set_the_key(header_area)
+        local pc = musictheory.key_table[key] or 0
+        local maps = {"01 C","02 Db","03 D","04 Eb","05 E","06 F","07 F#","08 G","09 Ab","10 A","11 Bb","12 B"}
+        for fx=0,reaper.TrackFX_GetCount(track_to_use)-1 do
+            local ok,name=reaper.TrackFX_GetFXName(track_to_use,fx,"")
+            if ok and name:lower():find("n2n step",1,true) then
+                if not gmem_export.SelectDrumMap(track_to_use,fx,maps[pc+1]..".txt") then
+                    reaper.ShowConsoleMsg("N2N Step: could not select "..maps[pc+1].." tonal map. Check ReaPack installation.\n")
+                end
+                break
+            end
+        end
     end
 
     -- Project-persistent Topline identification, independent of track name.
