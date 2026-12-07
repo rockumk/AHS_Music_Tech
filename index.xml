@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<index version="1" name="AHS_Music_Tech" commit="9769b8fcc5f6064e46a20f755ff287d3e76e3a79">
+<index version="1" name="AHS_Music_Tech" commit="ca4b7642e9718b2dc5a2bbdb5320ddc892b3bac9">
   <category name="Data/DrumArranger">
     <reapack name="[8-BIT] 01 Game Over.txt" type="midinotenames">
       <version name="1.2" author="Rock Kennedy" time="2026-03-31T03:52:35Z">
@@ -897,7 +897,7 @@
       <version name="12.4.2" author="Rock Kennedy" time="2026-12-04T05:06:46Z">
         <source>https://github.com/rockumk/AHS_Music_Tech/raw/dcb6f507c8d011e83c20be5ba5f13d50b5f712da/Effects/N2N%20Arp.jsfx</source>
       </version>
-    <version name="12.4.18" author="Rock Kennedy" time="2026-12-06T02:22:50Z">
+      <version name="12.4.18" author="Rock Kennedy" time="2026-12-06T02:22:50Z">
         <changelog><![CDATA[+ Latest AuditN2N Arp refinements.]]></changelog>
         <source>https://github.com/rockumk/AHS_Music_Tech/raw/4f45c3ba6783ed70a1eb0f0e367421780529a2c4/Effects/N2N%20Arp.jsfx</source>
       </version>
@@ -1239,13 +1239,60 @@
         <source>https://github.com/rockumk/AHS_Music_Tech/raw/e458a868b3e8453bf35952760ca280329ee50faf/Effects/N2N%20Drum%20Arranger.jsfx</source>
         <source type="data" file="AHS_Music_Tech/DrumArranger/Zero Based MIDI.txt">https://github.com/rockumk/AHS_Music_Tech/raw/e458a868b3e8453bf35952760ca280329ee50faf/Data/DrumArranger/Zero%20Based%20MIDI.txt</source>
       </version>
-    <version name="7.8.23" author="Rock Kennedy" time="2026-12-06T02:22:50Z">
+      <version name="7.8.23" author="Rock Kennedy" time="2026-12-06T02:22:50Z">
         <changelog><![CDATA[+ Latest AuditN2N automatic resizing and interface refinements.]]></changelog>
         <source>https://github.com/rockumk/AHS_Music_Tech/raw/4f45c3ba6783ed70a1eb0f0e367421780529a2c4/Effects/N2N%20Drum%20Arranger.jsfx</source>
         <source type="data" file="AHS_Music_Tech/DrumArranger/Zero Based MIDI.txt">https://github.com/rockumk/AHS_Music_Tech/raw/4f45c3ba6783ed70a1eb0f0e367421780529a2c4/Data/DrumArranger/Zero%20Based%20MIDI.txt</source>
       </version>
     </reapack>
+    <reapack name="N2N Dynamics Lite.jsfx" type="effect" desc="N2N Dynamics Lite">
+      <metadata>
+        <description><![CDATA[{\rtf1\ansi\deff0{\fonttbl{\f0 \fswiss Helvetica;}{\f1 \fmodern Courier;}}
+{\colortbl;\red255\green0\blue0;\red0\green0\blue255;}
+\widowctrl\hyphauto
+
+{\pard \ql \f0 \sa180 \li0 \fi0 \outlinelevel0 \b \fs36 N2N Dynamics Lite\par}
+{\pard \ql \f0 \sa180 \li0 \fi0 Standard volume and stereo balance for Numbers2Notes.\par}
+}
+]]></description>
+      </metadata>
+      <version name="1.0" author="Rock Kennedy">
+        <source>https://github.com/rockumk/AHS_Music_Tech/raw/58d79ca108a2acc418c68117268d29181607ec3d/Effects/N2N%20Dynamics%20Lite.jsfx</source>
+      </version>
+      <version name="1.1" author="Rock Kennedy" time="2026-11-30T04:23:27Z">
+        <source>https://github.com/rockumk/AHS_Music_Tech/raw/cf64d983a4648788447fc48c6f429211ea979645/Effects/N2N%20Dynamics%20Lite.jsfx</source>
+      </version>
+    </reapack>
+    <reapack name="N2N Mix Meter.jsfx" type="effect" desc="N2N Mix Meter (Mix Stage)">
+      <metadata>
+        <description><![CDATA[{\rtf1\ansi\deff0{\fonttbl{\f0 \fswiss Helvetica;}{\f1 \fmodern Courier;}}
+{\colortbl;\red255\green0\blue0;\red0\green0\blue255;}
+\widowctrl\hyphauto
+
+{\pard \ql \f0 \sa180 \li0 \fi0 Stereo K-weighted gated energy measurement and gain control. Reference: ITU-R BS.1770, Annex 1. Sample peak only, not true peak. Diagnostic protocol v1: section times in seconds; results per occurrence. Optional oversampled saturation/clipping and linked lookahead peak control. Legacy parameters 1-3 and gmem reports preserved. Extended peak estimates are not certified dBTP. Fixed latency is reported even when enhancement is off for seamless switching.\par}
+}
+]]></description>
+      </metadata>
+      <version name="0.2.1" author="Rock Kennedy" time="2026-12-01T04:06:25Z">
+        <source>https://github.com/rockumk/AHS_Music_Tech/raw/76a0d841759bef5cbb933f34ad75e69700fda069/Effects/N2N%20Mix%20Meter.jsfx</source>
+      </version>
+    </reapack>
+    <reapack name="N2N Scale Drone.jsfx" type="effect" desc="N2N Scale Drone">
+      <version name="1.11" author="Rock Kennedy" time="2026-01-20T13:18:35Z">
+        <source>https://github.com/rockumk/AHS_Music_Tech/raw/834a99a1f472a38aa1a866879c9783e740e3cc3c/Effects/N2N%20Scale%20Drone.jsfx</source>
+      </version>
+    </reapack>
     <reapack name="N2N Step.jsfx" type="effect" desc="N2N Step">
+      <metadata>
+        <description><![CDATA[{\rtf1\ansi\deff0{\fonttbl{\f0 \fswiss Helvetica;}{\f1 \fmodern Courier;}}
+{\colortbl;\red255\green0\blue0;\red0\green0\blue255;}
+\widowctrl\hyphauto
+
+{\pard \ql \f0 \sa180 \li0 \fi0 \outlinelevel0 \b \fs36 N2N Step v0.1.13 -\par}
+{\pard \ql \f0 \sa180 \li0 \fi0 GMEM song-form following, independent power switch, and pattern library.\par}
+}
+]]></description>
+      </metadata>
       <version name="0.1.12" author="Rock Kennedy" time="2026-12-06T02:22:50Z">
         <changelog><![CDATA[+ N2N Step prototype with song-form following and pattern library.]]></changelog>
         <source>https://github.com/rockumk/AHS_Music_Tech/raw/4f45c3ba6783ed70a1eb0f0e367421780529a2c4/Effects/N2N%20Step.jsfx</source>
@@ -1301,43 +1348,6 @@
         <source type="data" file="AHS_Music_Tech/N2NStep/MIDINoteNames/12 B - Nashville Numbers with Accidentals.txt">https://github.com/rockumk/AHS_Music_Tech/raw/ca4b7642e9718b2dc5a2bbdb5320ddc892b3bac9/Data/N2NStep/MIDINoteNames/12%20B%20-%20Nashville%20Numbers%20with%20Accidentals.txt</source>
         <source type="data" file="AHS_Music_Tech/N2NStep/MIDINoteNames/12 B - Note Names No Accidentals.txt">https://github.com/rockumk/AHS_Music_Tech/raw/ca4b7642e9718b2dc5a2bbdb5320ddc892b3bac9/Data/N2NStep/MIDINoteNames/12%20B%20-%20Note%20Names%20No%20Accidentals.txt</source>
         <source type="data" file="AHS_Music_Tech/N2NStep/MIDINoteNames/12 B - Note Names with Accidentals.txt">https://github.com/rockumk/AHS_Music_Tech/raw/ca4b7642e9718b2dc5a2bbdb5320ddc892b3bac9/Data/N2NStep/MIDINoteNames/12%20B%20-%20Note%20Names%20with%20Accidentals.txt</source>
-      </version>
-    </reapack>
-    <reapack name="N2N Dynamics Lite.jsfx" type="effect" desc="N2N Dynamics Lite">
-      <metadata>
-        <description><![CDATA[{\rtf1\ansi\deff0{\fonttbl{\f0 \fswiss Helvetica;}{\f1 \fmodern Courier;}}
-{\colortbl;\red255\green0\blue0;\red0\green0\blue255;}
-\widowctrl\hyphauto
-
-{\pard \ql \f0 \sa180 \li0 \fi0 \outlinelevel0 \b \fs36 N2N Dynamics Lite\par}
-{\pard \ql \f0 \sa180 \li0 \fi0 Standard volume and stereo balance for Numbers2Notes.\par}
-}
-]]></description>
-      </metadata>
-      <version name="1.0" author="Rock Kennedy">
-        <source>https://github.com/rockumk/AHS_Music_Tech/raw/58d79ca108a2acc418c68117268d29181607ec3d/Effects/N2N%20Dynamics%20Lite.jsfx</source>
-      </version>
-      <version name="1.1" author="Rock Kennedy" time="2026-11-30T04:23:27Z">
-        <source>https://github.com/rockumk/AHS_Music_Tech/raw/cf64d983a4648788447fc48c6f429211ea979645/Effects/N2N%20Dynamics%20Lite.jsfx</source>
-      </version>
-    </reapack>
-    <reapack name="N2N Mix Meter.jsfx" type="effect" desc="N2N Mix Meter (Mix Stage)">
-      <metadata>
-        <description><![CDATA[{\rtf1\ansi\deff0{\fonttbl{\f0 \fswiss Helvetica;}{\f1 \fmodern Courier;}}
-{\colortbl;\red255\green0\blue0;\red0\green0\blue255;}
-\widowctrl\hyphauto
-
-{\pard \ql \f0 \sa180 \li0 \fi0 Stereo K-weighted gated energy measurement and gain control. Reference: ITU-R BS.1770, Annex 1. Sample peak only, not true peak. Diagnostic protocol v1: section times in seconds; results per occurrence. Optional oversampled saturation/clipping and linked lookahead peak control. Legacy parameters 1-3 and gmem reports preserved. Extended peak estimates are not certified dBTP. Fixed latency is reported even when enhancement is off for seamless switching.\par}
-}
-]]></description>
-      </metadata>
-      <version name="0.2.1" author="Rock Kennedy" time="2026-12-01T04:06:25Z">
-        <source>https://github.com/rockumk/AHS_Music_Tech/raw/76a0d841759bef5cbb933f34ad75e69700fda069/Effects/N2N%20Mix%20Meter.jsfx</source>
-      </version>
-    </reapack>
-    <reapack name="N2N Scale Drone.jsfx" type="effect" desc="N2N Scale Drone">
-      <version name="1.11" author="Rock Kennedy" time="2026-01-20T13:18:35Z">
-        <source>https://github.com/rockumk/AHS_Music_Tech/raw/834a99a1f472a38aa1a866879c9783e740e3cc3c/Effects/N2N%20Scale%20Drone.jsfx</source>
       </version>
     </reapack>
     <reapack name="N2N_Chooser.jsfx" type="effect" desc="N2N Chooser">
@@ -2052,7 +2062,7 @@
       <version name="5.6" author="Rock Kennedy and Gemini 4 Hydrogen (which did an absolutely fabulous job of transforming the vision into solid Lua code)" time="2026-12-04T13:16:12Z">
         <source main="main">https://github.com/rockumk/AHS_Music_Tech/raw/1db2b4addb66d786b99b2340b253110c689b5294/Scripts/N2N%20Topline.lua</source>
       </version>
-    <version name="5.9" author="Rock Kennedy and Gemini 4 Hydrogen (which did an absolutely fabulous job of transforming the vision into solid Lua code)" time="2026-12-06T02:22:50Z">
+      <version name="5.9" author="Rock Kennedy and Gemini 4 Hydrogen (which did an absolutely fabulous job of transforming the vision into solid Lua code)" time="2026-12-06T02:22:50Z">
         <changelog><![CDATA[+ Latest Topline indicators and harmony integration.]]></changelog>
         <source main="main">https://github.com/rockumk/AHS_Music_Tech/raw/4f45c3ba6783ed70a1eb0f0e367421780529a2c4/Scripts/N2N%20Topline.lua</source>
       </version>
@@ -2177,7 +2187,7 @@
 {\colortbl;\red255\green0\blue0;\red0\green0\blue255;}
 \widowctrl\hyphauto
 
-{\pard \ql \f0 \sa180 \li0 \fi0 \outlinelevel0 \b \fs36 Numbers2Notes 2.0.13\par}
+{\pard \ql \f0 \sa180 \li0 \fi0 \outlinelevel0 \b \fs36 Numbers2Notes 2.0.20\par}
 {\pard \ql \f0 \sa180 \li0 \fi0 Nashville Number System Style Chord Charting for Reaper. Now includes automated setup wizard and non-destructive track handling. On macOS, includes signed and Apple-notarized N2N Core 0.2.0. Restart REAPER after installing or updating the native extension.\par}
 }
 ]]></description>
@@ -2770,7 +2780,7 @@ Auto Reload of Last Numbers2Notes Session]]></changelog>
         <source platform="darwin64" type="extension" file="reaper_n2n_core.dylib">https://github.com/rockumk/AHS_Music_Tech/releases/download/n2n-core-v0.2.0/reaper_n2n_core.dylib</source>
         <source platform="darwin-arm64" type="extension" file="reaper_n2n_core.dylib">https://github.com/rockumk/AHS_Music_Tech/releases/download/n2n-core-v0.2.0/reaper_n2n_core.dylib</source>
       </version>
-    <version name="2.0.17" author="Rock Kennedy" time="2026-12-06T02:22:50Z">
+      <version name="2.0.17" author="Rock Kennedy" time="2026-12-06T02:22:50Z">
         <changelog><![CDATA[+ Factory native instrument snapshots for Surge XT, Vital and Keyzone Classic, without installed REAPER presets.
 + Role-specific Surge MPE 48 initialization for Topline; ordinary renders retain existing sounds.
 + Include GMEM 1.9.72 and latest AuditN2N refinements.]]></changelog>
