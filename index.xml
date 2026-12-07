@@ -1349,6 +1349,22 @@
         <source type="data" file="AHS_Music_Tech/N2NStep/MIDINoteNames/12 B - Note Names No Accidentals.txt">https://github.com/rockumk/AHS_Music_Tech/raw/ca4b7642e9718b2dc5a2bbdb5320ddc892b3bac9/Data/N2NStep/MIDINoteNames/12%20B%20-%20Note%20Names%20No%20Accidentals.txt</source>
         <source type="data" file="AHS_Music_Tech/N2NStep/MIDINoteNames/12 B - Note Names with Accidentals.txt">https://github.com/rockumk/AHS_Music_Tech/raw/ca4b7642e9718b2dc5a2bbdb5320ddc892b3bac9/Data/N2NStep/MIDINoteNames/12%20B%20-%20Note%20Names%20with%20Accidentals.txt</source>
       </version>
+      <version name="0.1.14" author="Rock Kennedy" time="2026-12-07T03:25:00Z">
+        <changelog><![CDATA[+ Twelve tonal maps, independent three-way note labels and Chromatic/Diatonic view; default Number and Diatonic.]]></changelog>
+        <source>https://github.com/rockumk/AHS_Music_Tech/raw/d231a5f8fe2a338a46f56487f64a232c4c9ead34/Effects/N2N%20Step.jsfx</source>
+        <source type="data" file="AHS_Music_Tech/N2NStep/MIDINoteNames/01 C.txt">https://github.com/rockumk/AHS_Music_Tech/raw/d231a5f8fe2a338a46f56487f64a232c4c9ead34/Data/N2NStep/MIDINoteNames/01%20C.txt</source>
+        <source type="data" file="AHS_Music_Tech/N2NStep/MIDINoteNames/02 Db.txt">https://github.com/rockumk/AHS_Music_Tech/raw/d231a5f8fe2a338a46f56487f64a232c4c9ead34/Data/N2NStep/MIDINoteNames/02%20Db.txt</source>
+        <source type="data" file="AHS_Music_Tech/N2NStep/MIDINoteNames/03 D.txt">https://github.com/rockumk/AHS_Music_Tech/raw/d231a5f8fe2a338a46f56487f64a232c4c9ead34/Data/N2NStep/MIDINoteNames/03%20D.txt</source>
+        <source type="data" file="AHS_Music_Tech/N2NStep/MIDINoteNames/04 Eb.txt">https://github.com/rockumk/AHS_Music_Tech/raw/d231a5f8fe2a338a46f56487f64a232c4c9ead34/Data/N2NStep/MIDINoteNames/04%20Eb.txt</source>
+        <source type="data" file="AHS_Music_Tech/N2NStep/MIDINoteNames/05 E.txt">https://github.com/rockumk/AHS_Music_Tech/raw/d231a5f8fe2a338a46f56487f64a232c4c9ead34/Data/N2NStep/MIDINoteNames/05%20E.txt</source>
+        <source type="data" file="AHS_Music_Tech/N2NStep/MIDINoteNames/06 F.txt">https://github.com/rockumk/AHS_Music_Tech/raw/d231a5f8fe2a338a46f56487f64a232c4c9ead34/Data/N2NStep/MIDINoteNames/06%20F.txt</source>
+        <source type="data" file="AHS_Music_Tech/N2NStep/MIDINoteNames/07 F#.txt">https://github.com/rockumk/AHS_Music_Tech/raw/d231a5f8fe2a338a46f56487f64a232c4c9ead34/Data/N2NStep/MIDINoteNames/07%20F%23.txt</source>
+        <source type="data" file="AHS_Music_Tech/N2NStep/MIDINoteNames/08 G.txt">https://github.com/rockumk/AHS_Music_Tech/raw/d231a5f8fe2a338a46f56487f64a232c4c9ead34/Data/N2NStep/MIDINoteNames/08%20G.txt</source>
+        <source type="data" file="AHS_Music_Tech/N2NStep/MIDINoteNames/09 Ab.txt">https://github.com/rockumk/AHS_Music_Tech/raw/d231a5f8fe2a338a46f56487f64a232c4c9ead34/Data/N2NStep/MIDINoteNames/09%20Ab.txt</source>
+        <source type="data" file="AHS_Music_Tech/N2NStep/MIDINoteNames/10 A.txt">https://github.com/rockumk/AHS_Music_Tech/raw/d231a5f8fe2a338a46f56487f64a232c4c9ead34/Data/N2NStep/MIDINoteNames/10%20A.txt</source>
+        <source type="data" file="AHS_Music_Tech/N2NStep/MIDINoteNames/11 Bb.txt">https://github.com/rockumk/AHS_Music_Tech/raw/d231a5f8fe2a338a46f56487f64a232c4c9ead34/Data/N2NStep/MIDINoteNames/11%20Bb.txt</source>
+        <source type="data" file="AHS_Music_Tech/N2NStep/MIDINoteNames/12 B.txt">https://github.com/rockumk/AHS_Music_Tech/raw/d231a5f8fe2a338a46f56487f64a232c4c9ead34/Data/N2NStep/MIDINoteNames/12%20B.txt</source>
+      </version>
     </reapack>
     <reapack name="N2N_Chooser.jsfx" type="effect" desc="N2N Chooser">
       <metadata>
@@ -2843,6 +2859,20 @@ Auto Reload of Last Numbers2Notes Session]]></changelog>
         <source file="numbers2notes_musictheory.lua">https://github.com/rockumk/AHS_Music_Tech/raw/ca4b7642e9718b2dc5a2bbdb5320ddc892b3bac9/Scripts/Notes2Numbers/numbers2notes_musictheory.lua</source>
         <source file="numbers2notes_songs.lua">https://github.com/rockumk/AHS_Music_Tech/raw/ca4b7642e9718b2dc5a2bbdb5320ddc892b3bac9/Scripts/Notes2Numbers/numbers2notes_songs.lua</source>
         <source file="numbers2notes_spectrum.lua">https://github.com/rockumk/AHS_Music_Tech/raw/ca4b7642e9718b2dc5a2bbdb5320ddc892b3bac9/Scripts/Notes2Numbers/numbers2notes_spectrum.lua</source>
+        <source platform="darwin64" type="extension" file="reaper_n2n_core.dylib">https://github.com/rockumk/AHS_Music_Tech/releases/download/n2n-core-v0.2.0/reaper_n2n_core.dylib</source>
+        <source platform="darwin-arm64" type="extension" file="reaper_n2n_core.dylib">https://github.com/rockumk/AHS_Music_Tech/releases/download/n2n-core-v0.2.0/reaper_n2n_core.dylib</source>
+      </version>
+      <version name="2.0.21" author="Rock Kennedy" time="2026-12-07T03:25:00Z">
+        <changelog><![CDATA[+ Select current chart key automatically on newly built Step tracks; preserve existing patterns.]]></changelog>
+        <source main="main">https://github.com/rockumk/AHS_Music_Tech/raw/d231a5f8fe2a338a46f56487f64a232c4c9ead34/Scripts/Notes2Numbers/Numbers2Notes.lua</source>
+        <source file="numbers2notes_advanced_user_setup.lua">https://github.com/rockumk/AHS_Music_Tech/raw/d231a5f8fe2a338a46f56487f64a232c4c9ead34/Scripts/Notes2Numbers/numbers2notes_advanced_user_setup.lua</source>
+        <source file="numbers2notes_config.lua">https://github.com/rockumk/AHS_Music_Tech/raw/d231a5f8fe2a338a46f56487f64a232c4c9ead34/Scripts/Notes2Numbers/numbers2notes_config.lua</source>
+        <source file="numbers2notes_form.lua">https://github.com/rockumk/AHS_Music_Tech/raw/d231a5f8fe2a338a46f56487f64a232c4c9ead34/Scripts/Notes2Numbers/numbers2notes_form.lua</source>
+        <source file="numbers2notes_gmem.lua">https://github.com/rockumk/AHS_Music_Tech/raw/d231a5f8fe2a338a46f56487f64a232c4c9ead34/Scripts/Notes2Numbers/numbers2notes_gmem.lua</source>
+        <source file="numbers2notes_help.lua">https://github.com/rockumk/AHS_Music_Tech/raw/d231a5f8fe2a338a46f56487f64a232c4c9ead34/Scripts/Notes2Numbers/numbers2notes_help.lua</source>
+        <source file="numbers2notes_musictheory.lua">https://github.com/rockumk/AHS_Music_Tech/raw/d231a5f8fe2a338a46f56487f64a232c4c9ead34/Scripts/Notes2Numbers/numbers2notes_musictheory.lua</source>
+        <source file="numbers2notes_songs.lua">https://github.com/rockumk/AHS_Music_Tech/raw/d231a5f8fe2a338a46f56487f64a232c4c9ead34/Scripts/Notes2Numbers/numbers2notes_songs.lua</source>
+        <source file="numbers2notes_spectrum.lua">https://github.com/rockumk/AHS_Music_Tech/raw/d231a5f8fe2a338a46f56487f64a232c4c9ead34/Scripts/Notes2Numbers/numbers2notes_spectrum.lua</source>
         <source platform="darwin64" type="extension" file="reaper_n2n_core.dylib">https://github.com/rockumk/AHS_Music_Tech/releases/download/n2n-core-v0.2.0/reaper_n2n_core.dylib</source>
         <source platform="darwin-arm64" type="extension" file="reaper_n2n_core.dylib">https://github.com/rockumk/AHS_Music_Tech/releases/download/n2n-core-v0.2.0/reaper_n2n_core.dylib</source>
       </version>
