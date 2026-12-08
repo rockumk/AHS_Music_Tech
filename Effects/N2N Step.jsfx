@@ -1,5 +1,5 @@
 desc: N2N Step
-version: 0.1.16
+version: 0.1.17
 author: Rock Kennedy
 about:
   # N2N Step v0.1.15 -
@@ -7,18 +7,19 @@ about:
 
 
 
-provides:[data] ../Data/N2NStep/MIDINoteNames/01 C.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/01 C.txt
-provides:[data] ../Data/N2NStep/MIDINoteNames/02 Db.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/02 Db.txt
-provides:[data] ../Data/N2NStep/MIDINoteNames/03 D.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/03 D.txt
-provides:[data] ../Data/N2NStep/MIDINoteNames/04 Eb.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/04 Eb.txt
-provides:[data] ../Data/N2NStep/MIDINoteNames/05 E.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/05 E.txt
-provides:[data] ../Data/N2NStep/MIDINoteNames/06 F.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/06 F.txt
-provides:[data] ../Data/N2NStep/MIDINoteNames/07 F#.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/07 F#.txt
-provides:[data] ../Data/N2NStep/MIDINoteNames/08 G.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/08 G.txt
-provides:[data] ../Data/N2NStep/MIDINoteNames/09 Ab.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/09 Ab.txt
-provides:[data] ../Data/N2NStep/MIDINoteNames/10 A.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/10 A.txt
-provides:[data] ../Data/N2NStep/MIDINoteNames/11 Bb.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/11 Bb.txt
-provides:[data] ../Data/N2NStep/MIDINoteNames/12 B.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/12 B.txt
+provides:
+  [data] ../Data/N2NStep/MIDINoteNames/01 C.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/01 C.txt
+  [data] ../Data/N2NStep/MIDINoteNames/02 Db.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/02 Db.txt
+  [data] ../Data/N2NStep/MIDINoteNames/03 D.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/03 D.txt
+  [data] ../Data/N2NStep/MIDINoteNames/04 Eb.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/04 Eb.txt
+  [data] ../Data/N2NStep/MIDINoteNames/05 E.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/05 E.txt
+  [data] ../Data/N2NStep/MIDINoteNames/06 F.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/06 F.txt
+  [data] ../Data/N2NStep/MIDINoteNames/07 F#.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/07 F#.txt
+  [data] ../Data/N2NStep/MIDINoteNames/08 G.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/08 G.txt
+  [data] ../Data/N2NStep/MIDINoteNames/09 Ab.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/09 Ab.txt
+  [data] ../Data/N2NStep/MIDINoteNames/10 A.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/10 A.txt
+  [data] ../Data/N2NStep/MIDINoteNames/11 Bb.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/11 Bb.txt
+  [data] ../Data/N2NStep/MIDINoteNames/12 B.txt > AHS_Music_Tech/N2NStep/MIDINoteNames/12 B.txt
 
 options:maxmem=32000000
 options:gmem=N2N_Ecosystem_RSKennedy
