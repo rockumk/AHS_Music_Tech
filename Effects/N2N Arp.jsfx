@@ -1901,11 +1901,23 @@ gmem_source_addr = -1;
 c_inst = gmem[GMEM_INST_BASE + slider5 - 1];
 c_type = gmem[GMEM_TYPE_BASE + MY_TYPE_ID];
 c_glob = gmem[GMEM_GLOBAL_ADDR];
+// Discard broadcasts observed under a manual lock without consuming them
+// for other instances. A changed or cleared mailbox can be accepted anew.
+mem[ui_locked_tab]>=0 ? (
+    ignored_type_cue=c_type; ignored_global_cue=c_glob;
+) : (
+    c_type!=ignored_type_cue ? ignored_type_cue=0;
+    c_glob!=ignored_global_cue ? ignored_global_cue=0;
+);
+
 
 // Priority: Inst > Type > Global
 (c_inst > 0) ? ( raw_val = c_inst; gmem_source_addr = GMEM_INST_BASE + slider5 - 1; ) :
 (c_type > 0) ? ( raw_val = c_type; gmem_source_addr = GMEM_TYPE_BASE + MY_TYPE_ID; ) :
 (c_glob > 0) ? ( raw_val = c_glob; gmem_source_addr = GMEM_GLOBAL_ADDR; ) : ( raw_val = 0; );
+
+ignored_broadcast=(gmem_source_addr==GMEM_TYPE_BASE+MY_TYPE_ID && c_type>0 && c_type==ignored_type_cue) ||
+    (gmem_source_addr==GMEM_GLOBAL_ADDR && c_glob>0 && c_glob==ignored_global_cue);
 
 (raw_val > 0) ? (
     t_cue = get_tab_from_pc(raw_val - 1);
@@ -1937,7 +1949,7 @@ explicit_live ? (
     final_target_tab=midi_cue_tab; final_priority=2;
 );
 (final_priority==0 && !explicit_live && form_count==0 && !midi_form_override &&
- gmem_cue_tab>=0 && gmem_source_addr!=cue_clear_addr && gmem[reg_base+my_slot]==my_key) ? (
+ gmem_cue_tab>=0 && !ignored_broadcast && gmem_source_addr!=cue_clear_addr && gmem[reg_base+my_slot]==my_key) ? (
     final_target_tab=gmem_cue_tab; final_priority=1; final_legacy=1;
 );
 // A higher-priority pending cue survives lower-priority arrivals until execution.
