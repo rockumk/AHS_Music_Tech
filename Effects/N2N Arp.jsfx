@@ -1,5 +1,5 @@
 desc:N2N Arp
-version: 12.4.20
+version: 12.4.21
 author: Rock Kennedy
 about:
   # N2N Arp v12.4.2
@@ -224,7 +224,7 @@ drag_lock_row = -1; drag_mode = 0; last_drag_idx = -1;
 
 playback_shift = 0; last_play_tab = -1; last_play_offset = -1; pc_triggered = 0;
 // Separate visual snapshot from audio lookahead and the editor's selected tab.
-vis_seq=0; vis_audio_requested=-1; vis_audio_source=0; vis_audio_step=-1; vis_audio_phase=0; vis_audio_total=0; vis_audio_running=0;
+vis_seq=0; vis_audio_timeline=-1; gfx_timeline_tab=-1; vis_audio_requested=-1; vis_audio_source=0; vis_audio_step=-1; vis_audio_phase=0; vis_audio_total=0; vis_audio_running=0;
 gfx_follow_target=-1; gfx_vis_source=0; gfx_vis_requested=-1; gfx_vis_step=-1; gfx_vis_phase=0; gfx_vis_total=0; gfx_vis_running=0;
 
 input_filter_mask = 32767; 
@@ -1852,7 +1852,7 @@ while (midirecv(off, m1, m23)) (
             (trig_t != -2) ? (
                 midi_cue_source != 0 ? (midi_cue_tab = trig_t; midi_cue_source = 2;); // PC cannot replace a Note in the same block
             );
-            mem[ui_locked_tab]<0 ? sync_reset_req = 1;
+            // Reset timing only when a non-redundant cue executes.
             eat = 1;
         );
     );
@@ -1972,7 +1972,16 @@ current_bar_num = floor(check_pos / 4);
 (current_bar_num != last_bar_checked) ? (
     last_bar_checked = current_bar_num;
     (cue_armed && mem[ui_locked_tab]<0) ? (
-        cue_pending_midi ? midi_form_override=1;
+        // A legacy cue agreeing with the published song form is not an override.
+        cue_form_at=form_count>0 ? form_find(check_pos) : -1;
+        cue_matches_form=form_count>0 && ((form_at>=0 && cue_target_tab==form_raw) ||
+            (cue_form_at>=0 && cue_target_tab==mem[form_cache+cue_form_at*3+2]));
+        cue_pending_midi ? (midi_form_override=!cue_matches_form; needs_tab_update=1;);
+        cue_pending_midi && cue_matches_form ? (
+            cue_armed=0; cue_pending_midi=0; cue_pending_priority=0;
+            cue_clear_pending=1; midi_cue_tab=-1; midi_cue_source=-1;
+            mem[ui_play_prog_tab]=form_raw; gmem[GM_BASE+2]=form_raw;
+        ) : (
         cue_pending_midi=0; cue_pending_priority=0;
         mem[ui_play_prog_tab] = cue_target_tab;
         mem[ui_play_offset] = 0;
@@ -1984,6 +1993,7 @@ current_bar_num = floor(check_pos / 4);
         cue_armed = 0;
         cue_clear_pending = 1;
         midi_cue_tab = -1; midi_cue_source = -1;
+        );
     );
 );
 
@@ -2231,6 +2241,8 @@ t_pl=effective_play_tab;
 // for an adjacent span visited by the swing/groove lookahead.
 vis_seq+=1;
 vis_audio_requested=raw_target;
+// Timeline marker is independent of requested/audible pattern and power.
+vis_audio_timeline=form_count>0 && form_at>=0 ? form_raw : -1;
 vis_audio_source=effective_play_tab;
 vis_audio_running=(play_state&1) && !mem[ui_power_off] && effective_play_tab>0;
 vis_audio_step=-1; vis_audio_phase=0; vis_audio_total=0;
@@ -2770,10 +2782,12 @@ row2_y = UI_TOP_Y + 24;
 gfx_seq_before=vis_seq;
 gfx_seq_before%2==0 ? (
     gfx_tmp_requested=vis_audio_requested; gfx_tmp_source=vis_audio_source;
+    gfx_tmp_timeline=vis_audio_timeline;
     gfx_tmp_step=vis_audio_step; gfx_tmp_phase=vis_audio_phase;
     gfx_tmp_total=vis_audio_total; gfx_tmp_running=vis_audio_running;
     gfx_seq_before==vis_seq ? (
         gfx_vis_requested=gfx_tmp_requested; gfx_vis_source=gfx_tmp_source;
+        gfx_timeline_tab=gfx_tmp_timeline;
         gfx_vis_step=gfx_tmp_step; gfx_vis_phase=gfx_tmp_phase;
         gfx_vis_total=gfx_tmp_total; gfx_vis_running=gfx_tmp_running;
     );
@@ -2927,9 +2941,9 @@ draw_power_button(power_x,power_y);
                     );
                 );
 
-                // Current MIDI-cued section: yellow lower half (13px of the 26px button).
+                // Yellow marks only the current song-form timeline section.
                 // Draw before the black lock and the white populated-section dog-ear.
-                (arrow_req==gui_t && !mem[ui_power_off]) ? rect(draw_x-1, draw_y+18, item_w-4, 7, 1.0, 1.0, 0.2, 1);
+                (gfx_timeline_tab==gui_t) ? rect(draw_x-1, draw_y+18, item_w-4, 7, 1.0, 1.0, 0.2, 1);
                 gfx_set(0.0, 0.0, 0.0, 1); gfx_circle(draw_x+item_w-17, ly=draw_y+8, 6, 0); gfx_circle(draw_x+item_w-17, ly=draw_y+8, 5, 0); gfx_circle(draw_x+item_w-17, ly=draw_y+8, 4, 0); 
                 lx=draw_x+item_w-25; ly=draw_y+9; lw=17; lh=14; rect(lx,ly,lw,lh, 0,0,0,1); 
 
@@ -2996,7 +3010,7 @@ draw_power_button(power_x,power_y);
             arrow_eff_w = pat_w; arrow_eff_h = ui_tab_h + 3;
         );
         
-        is_curr = (mem[ui_edit_tab] == i); is_play = (arrow_req==i && !mem[ui_power_off]); is_lock = (mem[ui_locked_tab] == i);
+        is_curr = (mem[ui_edit_tab] == i); is_play = (gfx_timeline_tab==i); is_lock = (mem[ui_locked_tab] == i);
         is_curr ? (r=.0; g=.25; b=.45;) : (r=0.35; g=0.35; b=0.35;); 
         rect(px+1, py, pat_w, ui_tab_h+3, r, g, b, 1);
         
