@@ -1,5 +1,5 @@
 -- @description numbers2notes_gmem
--- @version 1.9.72
+-- @version 1.9.73
 -- @author Rock Kennedy
 -- @noindex
 -- @about
@@ -2699,6 +2699,41 @@ function drum.files(dir,ext)
  end
  return out
 end
+-- N2N Step has exactly twelve curated tonal maps. Keep these out of the
+-- drum import path even when a user has placed them in REAPER's native folder.
+drum.step_map_names={"01 C.txt","02 Db.txt","03 D.txt","04 Eb.txt","05 E.txt","06 F.txt",
+ "07 F#.txt","08 G.txt","09 Ab.txt","10 A.txt","11 Bb.txt","12 B.txt"}
+drum.step_map_lookup={}
+for _,name in ipairs(drum.step_map_names) do drum.step_map_lookup[name:lower()]=true end
+function export.ImportStepNoteNames()
+ local r=reaper
+ local root=r.GetResourcePath()
+ local stage=root.."/Data/AHS_Music_Tech/N2NStep"
+ local dest=stage.."/MIDINoteNames"
+ r.RecursiveCreateDirectory(dest,0)
+ local count=0
+ for _,name in ipairs(drum.step_map_names) do
+  -- ReaPack installs directly into dest. Only recover missing files from
+  -- a staging folder or the native MIDI note names directory.
+  local existing=io.open(dest.."/"..name,"rb")
+  if existing then existing:close()
+  else
+   for _,src in ipairs({stage,root.."/MIDINoteNames"}) do
+    local f=io.open(src.."/"..name,"rb")
+    if f then
+     local body=f:read("*a");f:close()
+     local out=body and #body>0 and io.open(dest.."/"..name,"wb")
+     if out then
+      local ok=out:write(body);local closed=out:close()
+      if ok and closed then count=count+1;break
+      else os.remove(dest.."/"..name) end
+     end
+    end
+   end
+  end
+ end
+ return count
+end
 function export.ImportDrumNoteNames(checkpoint)
  local r=reaper;local dest=drum.dir();r.RecursiveCreateDirectory(dest,0)
  local exists={}
@@ -2708,7 +2743,7 @@ function export.ImportDrumNoteNames(checkpoint)
  for _,src in ipairs({r.GetResourcePath().."/Data/AHS_Music_Tech/DrumArranger",r.GetResourcePath().."/MIDINoteNames"}) do
   for _,n in ipairs(drum.files(src,".txt")) do
    if checkpoint then checkpoint() end
-   if n:lower()~="read_me_for_kit_info.txt" then
+   if n:lower()~="read_me_for_kit_info.txt" and not drum.step_map_lookup[n:lower()] then
     local target=drum.map_name(n)
     if not exists[target:lower()] then
      local f=io.open(src.."/"..n,"rb")
@@ -2964,6 +2999,7 @@ function drum.build_catalog()
  drum.publish(best,lists);drum.save_cache(best,lists)
 end
 function export.StartDrumCatalog()
+ export.ImportStepNoteNames()
  if not drum.started then drum.started=true;drum.load_cache() end
  if drum.job then drum.refresh_requested=true;return end
  drum.job=coroutine.create(drum.build_catalog)
