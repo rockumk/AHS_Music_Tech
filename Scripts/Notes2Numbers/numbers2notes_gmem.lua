@@ -822,6 +822,11 @@ local function service_pending_arranger_play(project,now)
     end
     -- A separate defer iteration, a short settle interval and confirmed stop
     -- prevent a seek during playback and give REAPER time to flush old notes.
+    if (r.GetPlayStateEx(project)&4)~=0 then
+        pending_arranger_play=nil
+        arranger_play_failed(p.id,p.key,p.stamp,p.payload)
+        return
+    end
     if now<p.ready or r.GetPlayStateEx(project)~=0 then return end
     pending_arranger_play=nil
     r.SetEditCurPos2(project,p.target,true,false)
@@ -830,6 +835,7 @@ end
 local function play_arranger_section(project, id, key, stamp, payload, stretched_index, seek_only)
     local r=reaper
     if type(stretched_index)~="function" or payload~=math.floor(payload) or payload<3 or payload>236 then return end
+    if (r.GetPlayStateEx(project)&4)~=0 then arranger_play_failed(id,key,stamp,payload); return end
     if seek_only and r.GetPlayStateEx(project)~=0 then arranger_play_failed(id,key,stamp,payload); return end
     local tab,preroll=math.floor(payload/3),payload%3
     -- Rebuild from the active project's rendered regions before resolving the request.
