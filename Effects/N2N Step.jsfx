@@ -1,5 +1,5 @@
 desc: N2N Step
-version: 0.1.15
+version: 0.1.16
 author: Rock Kennedy
 about:
   # N2N Step v0.1.15 -
@@ -1297,14 +1297,15 @@ function send_tab_trigger(t_idx) local(out_n) (
 
     (out_n != -1) ? (
         midi_trigger_queued = out_n; 
-        cue_armed = 1;
-        cue_target_tab = t_idx;
-        cue_pending_priority=3; cue_pending_midi=1;
+        mem[ui_locked_tab]<0 ? (
+            cue_armed = 1;
+            cue_target_tab = t_idx;
+            cue_pending_priority=3; cue_pending_midi=1;
+        );
         
         // REFINED: Only update grid if REC is OFF.
         // This ensures clicking a tab while recording doesn't make it appear on the grid.
-        rec_cues_active == 0 ? (
-            mem[ui_edit_tab] = t_idx;
+        rec_cues_active == 0 && !hub_browse && mem[ui_locked_tab]<0 ? ( mem[ui_edit_tab] = t_idx;
         );
         
         needs_tab_update = 1;
@@ -2099,7 +2100,7 @@ while (midirecv(off, m1, m23)) (
         );
 
     (ch == 16) ? (
-        (status == 0xB0 && d1 == 0) ? (
+        (status == 0xB0 && d1 == 0 && mem[ui_locked_tab]<0) ? (
              requested_start_bar = d2; 
              requested_start_bar < 1 ? requested_start_bar = 1;
         ) 
@@ -2170,12 +2171,12 @@ explicit_live ? (
     final_target_tab=gmem_cue_tab; final_priority=1; final_legacy=1;
 );
 // A higher-priority pending cue survives lower-priority arrivals until execution.
-(final_target_tab>=0 && (!cue_armed || final_priority>=cue_pending_priority)) ? (
+(mem[ui_locked_tab]<0 && final_target_tab>=0 && (!cue_armed || final_priority>=cue_pending_priority)) ? (
     cue_armed=1; cue_target_tab=final_target_tab;
     cue_pending_priority=final_priority; cue_pending_midi=final_priority>=2;
-    mem[ui_locked_tab]=-1; gmem[GM_BASE+1]=-1;
     cue_clear_addr=final_legacy?gmem_source_addr:-1;
 );
+mem[ui_locked_tab]>=0 ? (cue_armed=0; cue_pending_priority=0; cue_pending_midi=0; midi_form_override=0;);
 midi_cue_tab=-1; midi_cue_source=-1;
 
 // --- D. EXECUTION (The Bar Line) ---
@@ -2188,7 +2189,7 @@ current_bar_num = floor(check_pos / 4);
 
 (current_bar_num != last_bar_checked) ? (
     last_bar_checked = current_bar_num;
-    (cue_armed) ? (
+    (cue_armed && mem[ui_locked_tab]<0) ? (
         cue_pending_midi ? (midi_form_override=1; needs_tab_update=1;);
         cue_pending_midi=0; cue_pending_priority=0;
         mem[ui_play_prog_tab] = cue_target_tab;
@@ -3019,7 +3020,7 @@ hub_edit_cmd>0 && gmem[hub_edit_addr]==my_key && gmem[reg_base+my_slot]==my_key 
 // Do not change the edit tab in the middle of a mouse gesture.
 mem[ui_locked_tab]==-1 && !mem[ui_power_off] ? (
     gfx_next_tab=gfx_requested_tab;
-    hub_browse && gfx_requested_tab!=hub_browse_request ? hub_browse=0;
+    // Manual browsing persists until Follow is explicitly selected.
     !hub_browse && gfx_next_tab>=1 && gfx_next_tab<TOTAL_TABS ? (
         ((play_state&1) || gfx_next_tab!=gfx_follow_target) && !mb && !rmb && !color_popup_active && !help_active ? (
             mem[ui_edit_tab]=gfx_next_tab;
@@ -3082,7 +3083,7 @@ draw_power_button(power_x,power_y);
         gfx_setfont(1,os_font,fontsize,'b');
         tip_offer(follow_group_x,follow_group_y,follow_group_w,follow_group_h,"Follow song sections instead of locking to one pattern.");
 (mb && !p_mb && mx>=follow_group_x && mx<follow_group_x+follow_group_w && my>=follow_group_y && my<follow_group_y+follow_group_h) ? (
-            mem[ui_locked_tab]=-1; gmem[GM_BASE+1]=-1; gfx_follow_target=-1; hub_browse=0; cue_release_requested=1; needs_tab_update=1;
+            mem[ui_locked_tab]=-1; gmem[GM_BASE+1]=-1; gfx_follow_target=-1; hub_browse=0; last_tab_clk=0; cue_release_requested=1; needs_tab_update=1;
         );
     );
     !eligible_song_tab(mem[ui_edit_tab]) && mem[ui_edit_tab]!=26 && mem[ui_edit_tab]!=77 ? mem[ui_edit_tab]=26;
@@ -3139,18 +3140,18 @@ draw_power_button(power_x,power_y);
                 );
             );
             // Tab Clicking
-            (!shift_dn && mb && p_mb == 0 && mx>=draw_x && mx<draw_x+item_w-24 && my>=draw_y && my<draw_y+26) ? ( 
+            (!shift_dn && mb && p_mb == 0 && mx>=draw_x && mx<draw_x+item_w-28 && my>=draw_y && my<draw_y+26) ? ( 
                 rec_cues_active ? (
                     send_tab_trigger(gui_t);
                     mem[tab_flash_base + gui_t] = 10;
                     mem[row_flash_base + 0] = 5; 
                 ) : (
                     (time_precise() - last_tab_clk < 0.3 && last_tab_idx == gui_t) ? (
-                        mem[ui_locked_tab] = gui_t; mem[ui_edit_tab] = gui_t;   
-                        gmem[GM_BASE+1] = mem[ui_locked_tab]; last_tab_clk = 0; 
+                        mem[ui_edit_tab]=gui_t; hub_browse=1; last_tab_clk=0; needs_tab_update=1;
+                        !(play_state&4) ? section_play_request(gui_t,0); 
                     ) : (
                         mem[ui_edit_tab] = gui_t;
-                        mem[ui_locked_tab] == 0 ? mem[ui_locked_tab] = -1; 
+                        hub_browse=1; needs_tab_update=1; 
                         last_tab_clk = time_precise(); last_tab_idx = gui_t;
                         // Keep a manually browsed section available for editing until the song advances.
                         hub_browse=1; hub_browse_request=gfx_requested_tab; hub_browse_source=gfx_requested_source;
@@ -3173,7 +3174,10 @@ draw_power_button(power_x,power_y);
 
             (!shift_dn && mb && p_mb == 0 && mx>=lx-3 && mx<lx+lw+3 && my>=ly-2 && my<ly+lh+2) ? ( 
                 rec_cues_active == 0 ? (
-                    mem[ui_locked_tab]=(mem[ui_locked_tab]==gui_t?-1:gui_t); 
+                    mem[ui_locked_tab]=(mem[ui_locked_tab]==gui_t?-1:gui_t);
+                    hub_browse=1; last_tab_clk=0; cue_release_requested=1;
+                    mem[ui_locked_tab]>=0 ? mem[ui_edit_tab]=gui_t;
+                    needs_tab_update=1; 
                     gmem[GM_BASE+1]=mem[ui_locked_tab]; mem[ui_play_offset] = 0; playback_shift = 0; needs_tab_update = 1;
                 );
             );
