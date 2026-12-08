@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<index version="1" name="AHS_Music_Tech" commit="ca4b7642e9718b2dc5a2bbdb5320ddc892b3bac9">
+<index version="1" name="AHS_Music_Tech" commit="39f82e38cd679ce1c00af5fb9ac7b79e87be8672">
   <category name="Data/DrumArranger">
     <reapack name="[8-BIT] 01 Game Over.txt" type="midinotenames">
       <version name="1.2" author="Rock Kennedy" time="2026-03-31T03:52:35Z">
@@ -901,6 +901,9 @@
         <changelog><![CDATA[+ Latest AuditN2N Arp refinements.]]></changelog>
         <source>https://github.com/rockumk/AHS_Music_Tech/raw/4f45c3ba6783ed70a1eb0f0e367421780529a2c4/Effects/N2N%20Arp.jsfx</source>
       </version>
+      <version name="12.4.19" author="Rock Kennedy" time="2026-12-08T04:47:10Z">
+        <source>https://github.com/rockumk/AHS_Music_Tech/raw/afd9025e3b7e50943b37bb826a525d6679514faf/Effects/N2N%20Arp.jsfx</source>
+      </version>
     </reapack>
     <reapack name="N2N Drum Arranger.jsfx" type="effect" desc="N2N Drum Arranger">
       <metadata>
@@ -908,7 +911,7 @@
 {\colortbl;\red255\green0\blue0;\red0\green0\blue255;}
 \widowctrl\hyphauto
 
-{\pard \ql \f0 \sa180 \li0 \fi0 \outlinelevel0 \b \fs36 N2N Drum Arranger v7.8.3 -\par}
+{\pard \ql \f0 \sa180 \li0 \fi0 \outlinelevel0 \b \fs36 N2N Drum Arranger v7.8.9 -\par}
 {\pard \ql \f0 \sa180 \li0 \fi0 GMEM song-form following, independent power switch, and pattern library.\par}
 }
 ]]></description>
@@ -1244,6 +1247,10 @@
         <source>https://github.com/rockumk/AHS_Music_Tech/raw/4f45c3ba6783ed70a1eb0f0e367421780529a2c4/Effects/N2N%20Drum%20Arranger.jsfx</source>
         <source type="data" file="AHS_Music_Tech/DrumArranger/Zero Based MIDI.txt">https://github.com/rockumk/AHS_Music_Tech/raw/4f45c3ba6783ed70a1eb0f0e367421780529a2c4/Data/DrumArranger/Zero%20Based%20MIDI.txt</source>
       </version>
+      <version name="7.8.24" author="Rock Kennedy" time="2026-12-08T04:47:12Z">
+        <source>https://github.com/rockumk/AHS_Music_Tech/raw/9aa34786d34b9f6e51f230e7bfb16758162c9b34/Effects/N2N%20Drum%20Arranger.jsfx</source>
+        <source type="data" file="AHS_Music_Tech/DrumArranger/Zero Based MIDI.txt">https://github.com/rockumk/AHS_Music_Tech/raw/9aa34786d34b9f6e51f230e7bfb16758162c9b34/Data/DrumArranger/Zero%20Based%20MIDI.txt</source>
+      </version>
     </reapack>
     <reapack name="N2N Dynamics Lite.jsfx" type="effect" desc="N2N Dynamics Lite">
       <metadata>
@@ -1288,7 +1295,7 @@
 {\colortbl;\red255\green0\blue0;\red0\green0\blue255;}
 \widowctrl\hyphauto
 
-{\pard \ql \f0 \sa180 \li0 \fi0 \outlinelevel0 \b \fs36 N2N Step v0.1.13 -\par}
+{\pard \ql \f0 \sa180 \li0 \fi0 \outlinelevel0 \b \fs36 N2N Step v0.1.15 -\par}
 {\pard \ql \f0 \sa180 \li0 \fi0 GMEM song-form following, independent power switch, and pattern library.\par}
 }
 ]]></description>
@@ -1380,6 +1387,9 @@
         <source type="data" file="AHS_Music_Tech/N2NStep/MIDINoteNames/10 A.txt">https://github.com/rockumk/AHS_Music_Tech/raw/6fdc7f7592565a8e8ac433f4bce54b453c8443fe/Data/N2NStep/MIDINoteNames/10%20A.txt</source>
         <source type="data" file="AHS_Music_Tech/N2NStep/MIDINoteNames/11 Bb.txt">https://github.com/rockumk/AHS_Music_Tech/raw/6fdc7f7592565a8e8ac433f4bce54b453c8443fe/Data/N2NStep/MIDINoteNames/11%20Bb.txt</source>
         <source type="data" file="AHS_Music_Tech/N2NStep/MIDINoteNames/12 B.txt">https://github.com/rockumk/AHS_Music_Tech/raw/6fdc7f7592565a8e8ac433f4bce54b453c8443fe/Data/N2NStep/MIDINoteNames/12%20B.txt</source>
+      </version>
+      <version name="0.1.16" author="Rock Kennedy" time="2026-12-08T04:47:14Z">
+        <source>https://github.com/rockumk/AHS_Music_Tech/raw/2b0c19bd52e6e9f7ef02734647781c1225cf2b37/Effects/N2N%20Step.jsfx</source>
       </version>
     </reapack>
     <reapack name="N2N_Chooser.jsfx" type="effect" desc="N2N Chooser">
@@ -2219,7 +2229,7 @@
 {\colortbl;\red255\green0\blue0;\red0\green0\blue255;}
 \widowctrl\hyphauto
 
-{\pard \ql \f0 \sa180 \li0 \fi0 \outlinelevel0 \b \fs36 Numbers2Notes 2.0.20\par}
+{\pard \ql \f0 \sa180 \li0 \fi0 \outlinelevel0 \b \fs36 Numbers2Notes 2.0.21\par}
 {\pard \ql \f0 \sa180 \li0 \fi0 Nashville Number System Style Chord Charting for Reaper. Now includes automated setup wizard and non-destructive track handling. On macOS, includes signed and Apple-notarized N2N Core 0.2.0. Restart REAPER after installing or updating the native extension.\par}
 }
 ]]></description>
