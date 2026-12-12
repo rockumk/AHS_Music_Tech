@@ -3014,7 +3014,7 @@ function state.handle_section_click(sec, surface)
   if (gfx.mouse_cap&8)~=0 then
     state.section_click=nil
     state.cue_section(sec,1,true)
-  elseif last and last.uid==sec.uid and last.surface==surface and now-last.time<.35 and math.abs(x-last.x)<8 and math.abs(y-last.y)<8 then
+  elseif last and last.uid==sec.uid and last.surface==surface and now-last.time<.50 and math.abs(x-last.x)<8 and math.abs(y-last.y)<8 then
     state.section_click=nil
     state.cue_section(sec,0,true,true)
   else
