@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<index version="1" name="AHS_Music_Tech" commit="20a69bdcaa95d74c548f12a5b7fd42dd669e5ea9">
+<index version="1" name="AHS_Music_Tech" commit="e7db6f31b53b9b90a182b309d72fcaa63d7f53ad">
   <category name="Data/DrumArranger">
     <reapack name="[8-BIT] 01 Game Over.txt" type="midinotenames">
       <version name="1.2" author="Rock Kennedy" time="2026-03-31T03:52:35Z">
@@ -2388,6 +2388,7 @@
 {\pard \ql \f0 \sa0 \li360 \fi-360 \bullet \tx360\tab Proportional multi-note tail resizing with temporary floor\par}
 {\pard \ql \f0 \sa0 \li360 \fi-360 \bullet \tx360\tab 3-Layer NNS diatonic/chromatic roll + gmem Harmony, Groove (5000000..5000031), 8th Swing (gmem[2])\par}
 {\pard \ql \f0 \sa0 \li360 \fi-360 \bullet \tx360\tab 4-Node MPE ([Green, Black, White, Red] chains), true-lane snap + Alt chromatic, Vibrato patterns (<, >, <>)\par}
+{\pard \ql \f0 \sa0 \li360 \fi-360 \bullet \tx360\tab Contextual Velocity / MIDI CC / MIDI PC lane + Pedal Down strip (CC64)\par}
 {\pard \ql \f0 \sa0 \li360 \fi-360 \bullet \tx360\tab Section-owned hidden clips, Commit / Recommit* with lossless Track Reload & Export Topline (.mid)\sa180\par}
 }
 ]]></description>
@@ -2413,6 +2414,9 @@
       <version name="5.9" author="Rock Kennedy and Gemini 4 Hydrogen (which did an absolutely fabulous job of transforming the vision into solid Lua code)" time="2026-12-06T02:22:50Z">
         <changelog><![CDATA[+ Latest Topline indicators and harmony integration.]]></changelog>
         <source main="main">https://github.com/rockumk/AHS_Music_Tech/raw/4f45c3ba6783ed70a1eb0f0e367421780529a2c4/Scripts/N2N%20Topline.lua</source>
+      </version>
+      <version name="6.0" author="Rock Kennedy and Gemini 4 Hydrogen (which did an absolutely fabulous job of transforming the vision into solid Lua code)" time="2026-12-12T23:40:14Z">
+        <source main="main">https://github.com/rockumk/AHS_Music_Tech/raw/e7db6f31b53b9b90a182b309d72fcaa63d7f53ad/Scripts/N2N%20Topline.lua</source>
       </version>
     </reapack>
     <reapack name="RestartRecording.lua" type="script" desc="RestartRecording">
