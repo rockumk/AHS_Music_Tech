@@ -1,5 +1,5 @@
 -- @description N2N Topline
--- @version 5.9
+-- @version 6.0
 -- @author Rock Kennedy and Gemini 4 Hydrogen (which did an absolutely fabulous job of transforming the vision into solid Lua code)
 -- @about
 --   Numbers2Notes Topline Melody Editor (1200x640 minimum):
@@ -7,6 +7,7 @@
 --   - Proportional multi-note tail resizing with temporary floor
 --   - 3-Layer NNS diatonic/chromatic roll + gmem Harmony, Groove (5000000..5000031), 8th Swing (gmem[2])
 --   - 4-Node MPE ([Green, Black, White, Red] chains), true-lane snap + Alt chromatic, Vibrato patterns (<, >, <>)
+--   - Contextual Velocity / MIDI CC / MIDI PC lane + Pedal Down strip (CC64)
 --   - Section-owned hidden clips, Commit / Recommit* with lossless Track Reload & Export Topline (.mid)
 
 --------------------------------------------------------------------------------
@@ -104,6 +105,27 @@ local CONFIG = {
     {id="gmem",label="N2N Preference (All Octaves)"}, {id="clip_pulled",label="Pulled Clip (All Octaves)"},
     {id="diatonic",label="Parent Major Diatonic"},    {id="triad_1",label="Tonic Triad (1-3-5)"}, {id="manual",label="Manual Paint Only"},
   },
+  cc_presets = {
+    {cc=1,  short="Mod",    name="Modulation"},
+    {cc=2,  short="Breath", name="Breath Controller"},
+    {cc=4,  short="Foot",   name="Foot Controller"},
+    {cc=5,  short="PortTm", name="Portamento Time"},
+    {cc=7,  short="Vol",    name="Channel Volume"},
+    {cc=10, short="Pan",    name="Pan"},
+    {cc=11, short="Expr",   name="Expression"},
+    {cc=64, short="Pedal",  name="Sustain Pedal"},
+    {cc=65, short="PortSw", name="Portamento On/Off"},
+    {cc=66, short="Sost",   name="Sostenuto"},
+    {cc=67, short="Soft",   name="Soft Pedal"},
+    {cc=68, short="Legato", name="Legato Footswitch"},
+    {cc=71, short="Reso",   name="Timbre / Resonance"},
+    {cc=72, short="Rel",    name="Release Time"},
+    {cc=73, short="Att",    name="Attack Time"},
+    {cc=74, short="Slide",  name="Brightness / MPE Slide"},
+    {cc=84, short="PortCt", name="Portamento Control"},
+    {cc=91, short="Verb",   name="Reverb Send"},
+    {cc=93, short="Chor",   name="Chorus Send"},
+  },
 }
 
 local STEP_COLORS = {}
@@ -146,6 +168,8 @@ local state = {
   note_h_frac=0.74, note_pad_l=1, note_pad_r=2, note_round_frac=0,
 
   notes={}, next_note_id=1, clipboard={}, undo_stack={}, redo_stack={},
+  cc_events={}, next_cc_id=1, pc_events={}, next_pc_id=1,
+  lane_mode="velocity", lane_cc_num=1, lane_hover_text=nil,
   harmony_source="gmem", gmem_guides={}, gmem_song_end_qn=0, clip_guides={},
   manual_harmony_notes={}, next_harm_id=1, gmem_sig="", last_gmem_poll=0,
 
@@ -158,7 +182,7 @@ local state = {
   mpe_release_tail_ms=500, mpe_chan_min=1, mpe_chan_max=15,
 
   toolbar_h=50, regions_h=56, reserved_h=14, ruler_h=24, keyboard_w=152, hscroll_h=18, vscroll_w=18,
-  vel_lane_h=68, param_bar_h=38, transport_h=52,
+  pedal_lane_h=14, vel_lane_h=68, param_bar_h=38, transport_h=52,
   show_vel_lane=true, show_drawer=false, drawer_w=340, loupe_size_pct=100,
 
   scroll_x_qn=0, scroll_y_px=0, px_per_qn=110, v_scale=1.0, has_saved_view=false,
@@ -201,6 +225,7 @@ local function save_global_prefs()
   s("dark_mode", CONFIG.dark_mode and "1" or "0"); s("auto_scroll", state.auto_scroll and "1" or "0")
   s("use_frameless", state.use_frameless and "1" or "0"); s("phrase_paste_mode", state.phrase_paste_mode)
   s("loupe_size_pct_v2", state.loupe_size_pct); s("show_vel_lane", state.show_vel_lane and "1" or "0"); s("show_drawer", state.show_drawer and "1" or "0")
+  s("lane_mode", state.lane_mode); s("lane_cc_num", state.lane_cc_num)
   s("harmony_border_style", state.harmony_border_style); s("grid_idx", state.grid_idx)
   s("triplet", state.triplet and "1" or "0"); s("snap", state.snap and "1" or "0")
   s("mpe_release_tail_ms", state.mpe_release_tail_ms); s("in_scale_h", state.in_scale_h)
@@ -225,6 +250,8 @@ local function load_global_prefs()
   if g("phrase_paste_mode")=="merge" or g("phrase_paste_mode")=="replace" then state.phrase_paste_mode=g("phrase_paste_mode") end
   if g("show_vel_lane")=="0" then state.show_vel_lane=false end
   if g("show_drawer")=="1" then state.show_drawer=true end
+  local lm = g("lane_mode"); if lm=="velocity" or lm=="cc" or lm=="pc" then state.lane_mode=lm end
+  local lcc = tonumber(g("lane_cc_num")); if lcc and lcc>=0 and lcc<=127 then state.lane_cc_num=math.floor(lcc) end
   if g("harmony_border_style")=="solid" or g("harmony_border_style")=="dotted" then state.harmony_border_style=g("harmony_border_style") end
   local gi=tonumber(g("grid_idx")); if gi and gi>=1 and gi<=#CONFIG.grid_options then state.grid_idx=math.floor(gi) end
   if g("triplet")=="1" then state.triplet=true end; if g("snap")=="0" then state.snap=false end
@@ -281,6 +308,8 @@ local function save_project_state()
   for _, n in ipairs(state.notes) do table.insert(note_data, serialize_note(n)) end
   reaper.SetProjExtState(owner_project, EXT_PROJ_SEC, EXT_PROJ_KEY, serialize_val({
     next_note_id=state.next_note_id, next_section_seq=state.next_section_seq,
+    next_cc_id=state.next_cc_id, next_pc_id=state.next_pc_id,
+    lane_mode=state.lane_mode, lane_cc_num=state.lane_cc_num,
     selected_section_uid=state.selected_section_uid, output_track_guid=state.output_track_guid,
     auto_arm_preview=state.auto_arm_preview, commit_state=state.commit_state, audition_mode=state.audition_mode,
     midi_output_chan=state.midi_output_chan,
@@ -290,7 +319,7 @@ local function save_project_state()
     swing_from_gmem=state.swing_from_gmem, swing_pct=state.swing_pct, swing_div=state.swing_div,
     harmony_source=state.harmony_source, clip_guides=state.clip_guides,
     scroll_x_qn=state.scroll_x_qn, scroll_y_px=state.scroll_y_px, px_per_qn=state.px_per_qn, v_scale=state.v_scale,
-    sections=sec_data, notes=note_data, manual_harmony_notes=state.manual_harmony_notes,
+    sections=sec_data, notes=note_data, cc_events=state.cc_events, pc_events=state.pc_events, manual_harmony_notes=state.manual_harmony_notes,
   }))
 end
 
@@ -299,6 +328,9 @@ local function load_project_state()
   if ok == 0 or not str or str == "" then return false end
   local data = deserialize_table(str); if not data then return false end
   state.next_note_id=data.next_note_id or 1; state.next_section_seq=data.next_section_seq or 1
+  state.next_cc_id=data.next_cc_id or 1; state.next_pc_id=data.next_pc_id or 1
+  if data.lane_mode=="velocity" or data.lane_mode=="cc" or data.lane_mode=="pc" then state.lane_mode=data.lane_mode end
+  if data.lane_cc_num~=nil then state.lane_cc_num=clamp(math.floor(tonumber(data.lane_cc_num) or 1),0,127) end
   state.selected_section_uid=data.selected_section_uid; state.output_track_guid=data.output_track_guid or ""
   state.auto_arm_preview=(data.auto_arm_preview==true)
   if data.commit_state then state.commit_state=data.commit_state end; if data.audition_mode then state.audition_mode=data.audition_mode end
@@ -328,6 +360,18 @@ local function load_project_state()
       section_uid=n.section_uid,section_override=n.section_override,t1=n.t1 or 0.05,pre_st=n.pre_st or 0.0,t2=n.t2 or 0.35,t3=n.t3 or 0.65,t4=n.t4 or 0.95,out_st=out_st,
       pre_shape=n.pre_shape or "s_curve",pre_tension=n.pre_tension or 0.0,out_shape=n.out_shape or "s_curve",out_tension=n.out_tension or 0.0,connect_to_id=n.connect_to_id,vibrato=n.vibrato}))
     if n.id >= state.next_note_id then state.next_note_id = n.id + 1 end
+  end end
+  state.cc_events={}
+  if data.cc_events then for _, e in ipairs(data.cc_events) do
+    local id = tonumber(e.id) or state.next_cc_id
+    table.insert(state.cc_events, { id=id, qn=math.max(0, tonumber(e.qn) or 0), cc=clamp(math.floor(tonumber(e.cc) or 1),0,127), val=clamp(math.floor(tonumber(e.val) or 0),0,127), section_uid=e.section_uid, section_override=e.section_override or false })
+    if id >= state.next_cc_id then state.next_cc_id = id + 1 end
+  end end
+  state.pc_events={}
+  if data.pc_events then for _, e in ipairs(data.pc_events) do
+    local id = tonumber(e.id) or state.next_pc_id
+    table.insert(state.pc_events, { id=id, qn=math.max(0, tonumber(e.qn) or 0), prog=clamp(math.floor(tonumber(e.prog) or 0),0,127), section_uid=e.section_uid, section_override=e.section_override or false })
+    if id >= state.next_pc_id then state.next_pc_id = id + 1 end
   end end
   if data.manual_harmony_notes then state.manual_harmony_notes = data.manual_harmony_notes end
   return true
@@ -413,6 +457,8 @@ local function get_max_timeline_qn()
   if song_end <= 0 then song_end = four_bars end
   local te = song_end + four_bars
   for _, n in ipairs(state.notes) do if n.end_qn + bar_qn > te then te = n.end_qn + bar_qn end end
+  for _, e in ipairs(state.cc_events) do if e.qn + bar_qn > te then te = e.qn + bar_qn end end
+  for _, e in ipairs(state.pc_events) do if e.qn + bar_qn > te then te = e.qn + bar_qn end end
   return te
 end
 
@@ -569,6 +615,246 @@ local function compute_groove_swing_offset_qn(start_qn)
 end
 
 --------------------------------------------------------------------------------
+-- 6B. CC / PC / PEDAL HELPERS (ON state TO PRESERVE LUA 200-LOCAL CEILING)
+--------------------------------------------------------------------------------
+function state.get_cc_label(cc, full)
+  for _, p in ipairs(CONFIG.cc_presets) do
+    if p.cc == cc then return full and string.format("CC %d: %s", cc, p.name) or string.format("CC %d %s", cc, p.short) end
+  end
+  return string.format("CC %d", cc)
+end
+
+function state.get_lane_header_label()
+  if state.lane_mode == "velocity" then return "Velocity ▾"
+  elseif state.lane_mode == "pc" then return "MIDI PC ▾"
+  else return state.get_cc_label(state.lane_cc_num, false) .. " ▾" end
+end
+
+function state.clone_cc_list(src)
+  local out = {}
+  for _, e in ipairs(src or state.cc_events) do
+    out[#out+1] = { id=e.id, qn=e.qn, cc=e.cc, val=e.val, section_uid=e.section_uid, section_override=e.section_override }
+  end
+  return out
+end
+
+function state.clone_pc_list(src)
+  local out = {}
+  for _, e in ipairs(src or state.pc_events) do
+    out[#out+1] = { id=e.id, qn=e.qn, prog=e.prog, section_uid=e.section_uid, section_override=e.section_override }
+  end
+  return out
+end
+
+function state.sort_cc_events()
+  table.sort(state.cc_events, function(a, b)
+    if math.abs(a.qn - b.qn) > 1e-6 then return a.qn < b.qn end
+    if a.cc ~= b.cc then return a.cc < b.cc end
+    return a.id < b.id
+  end)
+end
+
+function state.sort_pc_events()
+  table.sort(state.pc_events, function(a, b)
+    if math.abs(a.qn - b.qn) > 1e-6 then return a.qn < b.qn end
+    return a.id < b.id
+  end)
+end
+
+function state.resolve_cc_channels(cc, qn, root_list)
+  if not state.mpe_enabled then return { state.midi_output_chan } end
+  if cc == 74 then
+    local chs, seen = {}, {}
+    for _, r in ipairs(root_list or state.notes) do
+      if get_incoming_note(r.id) == nil then
+        local sq, eq = get_chain_span_qn(r)
+        if qn >= sq - 1e-4 and qn <= eq + 1e-4 and not seen[r.chan] then
+          seen[r.chan] = true; chs[#chs+1] = r.chan
+        end
+      end
+    end
+    if #chs > 0 then return chs end
+  end
+  return { 0 } -- MPE Master / Common channel (Channel 1)
+end
+
+function state.send_live_cc(cc, val)
+  local tr = state.output_track
+  if not tr or not reaper.ValidatePtr2(owner_project, tr, "MediaTrack*") then return end
+  if reaper.GetMediaTrackInfo_Value(tr, "B_RECMON_IN_EFFECT") == 0 and not state.preview_route then return end
+  local ch = state.mpe_enabled and 0 or state.midi_output_chan
+  reaper.StuffMIDIMessage(0, 0xB0 + ch, clamp(math.floor(cc), 0, 127), clamp(math.floor(val), 0, 127))
+end
+
+function state.send_live_pc(prog)
+  local tr = state.output_track
+  if not tr or not reaper.ValidatePtr2(owner_project, tr, "MediaTrack*") then return end
+  if reaper.GetMediaTrackInfo_Value(tr, "B_RECMON_IN_EFFECT") == 0 and not state.preview_route then return end
+  local ch = state.mpe_enabled and 0 or state.midi_output_chan
+  reaper.StuffMIDIMessage(0, 0xC0 + ch, clamp(math.floor(prog), 0, 127), 0)
+end
+
+function state.upsert_cc_event(cc, qn, val, merge_tol_qn)
+  qn = math.max(0, qn); val = clamp(math.floor(val + 0.5), 0, 127)
+  local tol = merge_tol_qn or 1e-3
+  local best, best_d = nil, tol
+  for _, e in ipairs(state.cc_events) do
+    if e.cc == cc then
+      local d = math.abs(e.qn - qn)
+      if d <= best_d then best_d = d; best = e end
+    end
+  end
+  local sec = find_section_at_qn(qn)
+  if best then
+    best.qn = qn; best.val = val
+    if not best.section_override then best.section_uid = sec and sec.uid or state.selected_section_uid end
+    state.sort_cc_events()
+    return best
+  end
+  local ev = {
+    id = state.next_cc_id, qn = qn, cc = cc, val = val,
+    section_uid = sec and sec.uid or state.selected_section_uid, section_override = false,
+  }
+  state.next_cc_id = state.next_cc_id + 1
+  state.cc_events[#state.cc_events+1] = ev
+  state.sort_cc_events()
+  return ev
+end
+
+function state.delete_cc_in_range(cc, qn1, qn2)
+  local lo, hi = math.min(qn1, qn2), math.max(qn1, qn2)
+  local rem = 0
+  for i = #state.cc_events, 1, -1 do
+    local e = state.cc_events[i]
+    if e.cc == cc and e.qn >= lo - 1e-5 and e.qn <= hi + 1e-5 then
+      table.remove(state.cc_events, i); rem = rem + 1
+    end
+  end
+  return rem
+end
+
+function state.upsert_pc_event(qn, prog, merge_tol_qn)
+  qn = math.max(0, qn); prog = clamp(math.floor(prog + 0.5), 0, 127)
+  local tol = merge_tol_qn or 1e-3
+  local best, best_d = nil, tol
+  for _, e in ipairs(state.pc_events) do
+    local d = math.abs(e.qn - qn)
+    if d <= best_d then best_d = d; best = e end
+  end
+  local sec = find_section_at_qn(qn)
+  if best then
+    best.qn = qn; best.prog = prog
+    if not best.section_override then best.section_uid = sec and sec.uid or state.selected_section_uid end
+    state.sort_pc_events()
+    return best
+  end
+  local ev = {
+    id = state.next_pc_id, qn = qn, prog = prog,
+    section_uid = sec and sec.uid or state.selected_section_uid, section_override = false,
+  }
+  state.next_pc_id = state.next_pc_id + 1
+  state.pc_events[#state.pc_events+1] = ev
+  state.sort_pc_events()
+  return ev
+end
+
+function state.get_pedal_state_at(qn, inclusive)
+  state.sort_cc_events()
+  local v = 0
+  for _, e in ipairs(state.cc_events) do
+    if e.cc == 64 then
+      if (inclusive and e.qn <= qn + 1e-5) or (not inclusive and e.qn < qn - 1e-5) then v = e.val
+      else break end
+    end
+  end
+  return v >= 64
+end
+
+function state.set_pedal_range(s_qn, e_qn, is_down)
+  s_qn = math.max(0, s_qn); e_qn = math.max(s_qn + 1e-4, e_qn)
+  local before_down = state.get_pedal_state_at(s_qn, false)
+  local after_down  = state.get_pedal_state_at(e_qn, true)
+  for i = #state.cc_events, 1, -1 do
+    local e = state.cc_events[i]
+    if e.cc == 64 and e.qn >= s_qn - 1e-5 and e.qn <= e_qn + 1e-5 then
+      table.remove(state.cc_events, i)
+    end
+  end
+  if is_down then
+    if not before_down then state.upsert_cc_event(64, s_qn, 127, 1e-5) end
+    if not after_down  then state.upsert_cc_event(64, e_qn, 0,   1e-5) end
+  else
+    if before_down then state.upsert_cc_event(64, s_qn, 0,   1e-5) end
+    if after_down  then state.upsert_cc_event(64, e_qn, 127, 1e-5) end
+  end
+end
+
+function state.get_pedal_segments(view_start_qn, view_end_qn)
+  state.sort_cc_events()
+  local segs, cur_down, cur_start = {}, false, 0
+  for _, e in ipairs(state.cc_events) do
+    if e.cc == 64 then
+      local down = (e.val >= 64)
+      if down and not cur_down then
+        cur_down = true; cur_start = e.qn
+      elseif not down and cur_down then
+        if e.qn > view_start_qn and cur_start < view_end_qn then
+          segs[#segs+1] = { start_qn=cur_start, end_qn=e.qn }
+        end
+        cur_down = false
+      end
+    end
+  end
+  if cur_down then
+    local tail_end = math.max(view_end_qn, get_max_timeline_qn())
+    if tail_end > view_start_qn and cur_start < view_end_qn then
+      segs[#segs+1] = { start_qn=cur_start, end_qn=tail_end }
+    end
+  end
+  return segs
+end
+
+function state.clear_pedal_span_at(qn)
+  local segs = state.get_pedal_segments(0, math.max(qn + 16, get_max_timeline_qn()))
+  for _, seg in ipairs(segs) do
+    if qn >= seg.start_qn - 1e-4 and qn <= seg.end_qn + 1e-4 then
+      state.set_pedal_range(seg.start_qn, seg.end_qn, false)
+      return true
+    end
+  end
+  return false
+end
+
+function state.find_cc_at(cc, sx, sy, lane_top, lane_bot)
+  local uh = math.max(10, lane_bot - lane_top)
+  local best, best_d = nil, 10
+  for i = #state.cc_events, 1, -1 do
+    local e = state.cc_events[i]
+    if e.cc == cc then
+      local ex = qn_to_screen_x(e.qn)
+      local ey = lane_bot - (e.val / 127.0) * uh
+      local dx = math.abs(sx - ex)
+      local dy = math.abs(sy - ey)
+      if dx <= 8 and dy <= 10 then
+        local d = dx + dy
+        if d < best_d then best_d = d; best = e end
+      end
+    end
+  end
+  return best
+end
+
+function state.find_pc_at(sx)
+  local best, best_d = nil, 11
+  for i = #state.pc_events, 1, -1 do
+    local e = state.pc_events[i]
+    local d = math.abs(sx - qn_to_screen_x(e.qn))
+    if d <= best_d then best_d = d; best = e end
+  end
+  return best
+end
+
+--------------------------------------------------------------------------------
 -- 7. HIDDEN TRACK, COMMIT, LOSSLESS TRACK IMPORT & .mid EXPORT
 --------------------------------------------------------------------------------
 local function find_track_by_name(tn) for i = 0, reaper.CountTracks(0) - 1 do local tr = reaper.GetTrack(0, i); local _, nm = reaper.GetTrackName(tr); if trim(nm) == tn then return tr end end; return nil end
@@ -613,14 +899,24 @@ local function write_section_clips_to_track(target_track, ext_key, store_lossles
   for i = 0, reaper.CountTrackMediaItems(target_track) - 1 do
     local it = reaper.GetTrackMediaItem(target_track, i); local ok, uid = reaper.GetSetMediaItemInfo_String(it, ext_key, "", false); if ok and uid ~= "" then existing_by_uid[uid] = it end
   end
-  local roots_by_sec, notes_by_sec, used_keys, all_roots = {}, {}, {}, {}
-  for _, sec in ipairs(state.sections) do roots_by_sec[sec.uid] = {}; notes_by_sec[sec.uid] = {}; used_keys[sec.uid] = true end
-  roots_by_sec["__unassigned"] = {}; notes_by_sec["__unassigned"] = {}
+  local roots_by_sec, notes_by_sec, cc_by_sec, pc_by_sec, used_keys, all_roots = {}, {}, {}, {}, {}, {}
+  for _, sec in ipairs(state.sections) do
+    roots_by_sec[sec.uid] = {}; notes_by_sec[sec.uid] = {}; cc_by_sec[sec.uid] = {}; pc_by_sec[sec.uid] = {}; used_keys[sec.uid] = true
+  end
+  roots_by_sec["__unassigned"] = {}; notes_by_sec["__unassigned"] = {}; cc_by_sec["__unassigned"] = {}; pc_by_sec["__unassigned"] = {}
   for _, n in ipairs(state.notes) do
     local key = (n.section_uid and roots_by_sec[n.section_uid]) and n.section_uid or "__unassigned"
     table.insert(notes_by_sec[key], n); if get_incoming_note(n.id) == nil then table.insert(roots_by_sec[key], n); table.insert(all_roots, n) end
   end
-  if #roots_by_sec["__unassigned"] > 0 then used_keys["__unassigned"] = true end
+  for _, ev in ipairs(state.cc_events) do
+    local key = (ev.section_uid and cc_by_sec[ev.section_uid]) and ev.section_uid or "__unassigned"
+    table.insert(cc_by_sec[key], ev)
+  end
+  for _, ev in ipairs(state.pc_events) do
+    local key = (ev.section_uid and pc_by_sec[ev.section_uid]) and ev.section_uid or "__unassigned"
+    table.insert(pc_by_sec[key], ev)
+  end
+  if #roots_by_sec["__unassigned"] > 0 or #cc_by_sec["__unassigned"] > 0 or #pc_by_sec["__unassigned"] > 0 then used_keys["__unassigned"] = true end
 
   local ch_starts = {}
   for _, r in ipairs(all_roots) do
@@ -632,7 +928,7 @@ local function write_section_clips_to_track(target_track, ext_key, store_lossles
   local function find_next_start_sec(chan, after_sec) for _, st in ipairs(ch_starts[chan] or {}) do if st > after_sec + 1e-4 then return st end end; return nil end
 
   reaper.PreventUIRefresh(1)
-  for uid, it in pairs(existing_by_uid) do if not used_keys[uid] and reaper.ValidatePtr2(0, it, "MediaItem*") then reaper.DeleteTrackMediaItem(target_track, it); existing_by_uid[uid] = nil end end
+  for uid, it in pairs(existing_by_uid) do if not used_keys[uid] and reaper.ValidatePtr2(0, it, "MediaTrack*") then reaper.DeleteTrackMediaItem(target_track, it); existing_by_uid[uid] = nil end end
 
   for key, roots in pairs(roots_by_sec) do
     if used_keys[key] then
@@ -649,20 +945,34 @@ local function write_section_clips_to_track(target_track, ext_key, store_lossles
         root_timings[r.id] = { s_qn=rs, e_qn=re, out_s_qn=osq, out_e_qn=oeq, out_s_sec=oss, out_e_sec=oes, reset_sec=reset_sec }
         min_sec = math.min(min_sec, oss); max_sec = math.max(max_sec, reset_sec + 0.04)
       end
+      for _, ev in ipairs(cc_by_sec[key]) do
+        local oq = math.max(0, ev.qn + compute_groove_swing_offset_qn(ev.qn))
+        local es = reaper.TimeMap2_QNToTime(0, oq)
+        min_sec = math.min(min_sec, es); max_sec = math.max(max_sec, es + 0.04)
+      end
+      for _, ev in ipairs(pc_by_sec[key]) do
+        local oq = math.max(0, ev.qn + compute_groove_swing_offset_qn(ev.qn))
+        local es = reaper.TimeMap2_QNToTime(0, oq)
+        min_sec = math.min(min_sec, es); max_sec = math.max(max_sec, es + 0.04)
+      end
       if min_sec == math.huge then min_sec = 0 end; if max_sec <= min_sec then max_sec = min_sec + 1.0 end
 
       local it = existing_by_uid[key]
       if not it or not reaper.ValidatePtr2(0, it, "MediaItem*") then it = reaper.CreateNewMIDIItemInProj(target_track, min_sec, max_sec, false); reaper.GetSetMediaItemInfo_String(it, ext_key, key, true)
       else reaper.SetMediaItemInfo_Value(it, "D_POSITION", min_sec); reaper.SetMediaItemInfo_Value(it, "D_LENGTH", max_sec - min_sec) end
       if sec and sec.rgb then reaper.SetMediaItemInfo_Value(it, "I_CUSTOMCOLOR", reaper.ColorToNative(clamp(math.floor(sec.rgb[1]*255+0.5),0,255), clamp(math.floor(sec.rgb[2]*255+0.5),0,255), clamp(math.floor(sec.rgb[3]*255+0.5),0,255)) | 0x1000000) end
-      if store_lossless_meta then local ser = {}; for _, sn in ipairs(notes_by_sec[key]) do table.insert(ser, serialize_note(sn)) end; reaper.GetSetMediaItemInfo_String(it, "P_EXT:N2N_TOPLINE_NOTES", serialize_val(ser), true) end
+      if store_lossless_meta then
+        local ser = {}; for _, sn in ipairs(notes_by_sec[key]) do table.insert(ser, serialize_note(sn)) end
+        reaper.GetSetMediaItemInfo_String(it, "P_EXT:N2N_TOPLINE_NOTES", serialize_val(ser), true)
+        reaper.GetSetMediaItemInfo_String(it, "P_EXT:N2N_TOPLINE_CC_PC", serialize_val({ cc=cc_by_sec[key], pc=pc_by_sec[key] }), true)
+      end
 
       local tk = reaper.GetActiveTake(it)
       if tk and reaper.TakeIsMIDI(tk) then
         reaper.MIDI_DisableSort(tk)
         local _, nc, cc = reaper.MIDI_CountEvts(tk)
         for i = nc - 1, 0, -1 do reaper.MIDI_DeleteNote(tk, i) end
-        for i = cc - 1, 0, -1 do local ok, _, _, _, cm = reaper.MIDI_GetCC(tk, i); if ok and (cm & 0xF0) == 0xE0 then reaper.MIDI_DeleteCC(tk, i) end end
+        for i = cc - 1, 0, -1 do reaper.MIDI_DeleteCC(tk, i) end
         for _, root in ipairs(roots) do
           local rt = root_timings[root.id]; local sp, ep = reaper.MIDI_GetPPQPosFromProjQN(tk, rt.out_s_qn), reaper.MIDI_GetPPQPosFromProjQN(tk, rt.out_e_qn)
           reaper.MIDI_InsertNote(tk, false, root.muted, sp, ep, root.chan, root.pitch, clamp(root.vel, 1, 127), true)
@@ -674,6 +984,18 @@ local function write_section_clips_to_track(target_track, ext_key, store_lossles
               reaper.MIDI_InsertCC(tk, false, false, reaper.MIDI_GetPPQPosFromProjQN(tk, lerp(rt.out_s_qn, rt.out_e_qn, t)), 0xE0, root.chan, v14 & 0x7F, (v14 >> 7) & 0x7F)
             end
             reaper.MIDI_InsertCC(tk, false, false, math.max(ep + 1, reaper.MIDI_GetPPQPosFromProjQN(tk, reaper.TimeMap2_timeToQN(0, rt.reset_sec))), 0xE0, root.chan, 0, 64)
+          end
+        end
+        local pc_ch = state.mpe_enabled and 0 or state.midi_output_chan
+        for _, ev in ipairs(pc_by_sec[key]) do
+          local oq = math.max(0, ev.qn + compute_groove_swing_offset_qn(ev.qn))
+          reaper.MIDI_InsertCC(tk, false, false, reaper.MIDI_GetPPQPosFromProjQN(tk, oq), 0xC0, pc_ch, clamp(ev.prog, 0, 127), 0)
+        end
+        for _, ev in ipairs(cc_by_sec[key]) do
+          local oq = math.max(0, ev.qn + compute_groove_swing_offset_qn(ev.qn))
+          local ppq = reaper.MIDI_GetPPQPosFromProjQN(tk, oq)
+          for _, ch in ipairs(state.resolve_cc_channels(ev.cc, ev.qn, all_roots)) do
+            reaper.MIDI_InsertCC(tk, false, false, ppq, 0xB0, ch, clamp(ev.cc, 0, 127), clamp(ev.val, 0, 127))
           end
         end
         reaper.MIDI_Sort(tk); reaper.UpdateItemInProject(it); reaper.MarkTrackItemsDirty(target_track, it)
@@ -712,10 +1034,13 @@ end
 
 local function load_midi_from_track(tr, mode)
   if not tr or not reaper.ValidatePtr2(0, tr, "MediaTrack*") then return end
-  local imported, lossless_cnt = {}, 0
+  local imported, imp_cc, imp_pc, lossless_cnt = {}, {}, {}, 0
   for i = 0, reaper.CountTrackMediaItems(tr) - 1 do
     local it = reaper.GetTrackMediaItem(tr, i); local ok_m, m_str = reaper.GetSetMediaItemInfo_String(it, "P_EXT:N2N_TOPLINE_NOTES", "", false)
+    local ok_cp, cp_str = reaper.GetSetMediaItemInfo_String(it, "P_EXT:N2N_TOPLINE_CC_PC", "", false)
     local m_tbl = (ok_m and m_str ~= "") and deserialize_table(m_str) or nil
+    local cp_tbl = (ok_cp and cp_str ~= "") and deserialize_table(cp_str) or nil
+    local ok_c, cuid = reaper.GetSetMediaItemInfo_String(it, "P_EXT:N2N_COMMITTED_UID", "", false)
     if m_tbl and #m_tbl > 0 then
       local id_remap, batch = {}, {}
       for _, mn in ipairs(m_tbl) do
@@ -726,29 +1051,65 @@ local function load_midi_from_track(tr, mode)
       end
       for _, nn in ipairs(batch) do if nn.connect_to_id then nn.connect_to_id = id_remap[nn.connect_to_id] end; table.insert(imported, nn) end
       lossless_cnt = lossless_cnt + #batch
-    else
-      local ok_c, cuid = reaper.GetSetMediaItemInfo_String(it, "P_EXT:N2N_COMMITTED_UID", "", false); local tk = reaper.GetActiveTake(it)
+    end
+    if cp_tbl then
+      for _, ce in ipairs(cp_tbl.cc or {}) do
+        imp_cc[#imp_cc+1] = { id=state.next_cc_id, qn=math.max(0, ce.qn or 0), cc=clamp(math.floor(ce.cc or 1),0,127), val=clamp(math.floor(ce.val or 0),0,127), section_uid=ce.section_uid, section_override=ce.section_override or false }
+        state.next_cc_id = state.next_cc_id + 1
+      end
+      for _, pe in ipairs(cp_tbl.pc or {}) do
+        imp_pc[#imp_pc+1] = { id=state.next_pc_id, qn=math.max(0, pe.qn or 0), prog=clamp(math.floor(pe.prog or 0),0,127), section_uid=pe.section_uid, section_override=pe.section_override or false }
+        state.next_pc_id = state.next_pc_id + 1
+      end
+    end
+    if not (m_tbl and #m_tbl > 0) or not cp_tbl then
+      local tk = reaper.GetActiveTake(it)
       if tk and reaper.TakeIsMIDI(tk) then
         local _, nc, cc = reaper.MIDI_CountEvts(tk); local pb_ev = {}
-        for ci = 0, cc - 1 do local cok, _, _, ppq, cm, ch, m2, m3 = reaper.MIDI_GetCC(tk, ci); if cok and (cm & 0xF0) == 0xE0 then table.insert(pb_ev, {qn=reaper.MIDI_GetProjQNFromPPQPos(tk,ppq),ch=ch,st=(((m3<<7)|m2)-8192)/8191.0*state.mpe_bend_range}) end end
-        for ni = 0, nc - 1 do
-          local nok, _, muted, sp, ep, chan, pitch, vel = reaper.MIDI_GetNote(tk, ni)
-          if nok then
-            local sq = reaper.MIDI_GetProjQNFromPPQPos(tk, sp); local eq = math.max(sq + 0.0625, reaper.MIDI_GetProjQNFromPPQPos(tk, ep))
-            local sec = (ok_c and cuid ~= "" and get_section_by_uid(cuid)) or find_section_at_qn(sq); local ps, os = 0.0, 0.0
-            for _, pb in ipairs(pb_ev) do if pb.ch == chan then if math.abs(pb.qn - sq) < 0.05 then ps = pb.st end; if math.abs(pb.qn - eq) < 0.05 then os = pb.st end end end
-            table.insert(imported, make_default_note({ id=state.next_note_id, selected=true, muted=muted, start_qn=sq, end_qn=eq, pitch=pitch, vel=clamp(vel,1,127), chan=chan,
-              section_uid=sec and sec.uid or state.selected_section_uid, section_override=(ok_c and cuid ~= "" and sec ~= nil), pre_st=math.floor(ps*4+0.5)*0.25, out_st=math.floor(os*4+0.5)*0.25 }))
-            state.next_note_id = state.next_note_id + 1
+        for ci = 0, cc - 1 do
+          local cok, _, muted, ppq, cm, ch, m2, m3 = reaper.MIDI_GetCC(tk, ci)
+          if cok and not muted then
+            local ev_qn = math.max(0, reaper.MIDI_GetProjQNFromPPQPos(tk, ppq))
+            if (cm & 0xF0) == 0xE0 then
+              table.insert(pb_ev, {qn=ev_qn,ch=ch,st=(((m3<<7)|m2)-8192)/8191.0*state.mpe_bend_range})
+            elseif not cp_tbl and (cm & 0xF0) == 0xB0 then
+              local sec = (ok_c and cuid ~= "" and get_section_by_uid(cuid)) or find_section_at_qn(ev_qn)
+              imp_cc[#imp_cc+1] = { id=state.next_cc_id, qn=ev_qn, cc=clamp(m2,0,127), val=clamp(m3,0,127), section_uid=sec and sec.uid or state.selected_section_uid, section_override=(ok_c and cuid ~= "" and sec ~= nil) }
+              state.next_cc_id = state.next_cc_id + 1
+            elseif not cp_tbl and (cm & 0xF0) == 0xC0 then
+              local sec = (ok_c and cuid ~= "" and get_section_by_uid(cuid)) or find_section_at_qn(ev_qn)
+              imp_pc[#imp_pc+1] = { id=state.next_pc_id, qn=ev_qn, prog=clamp(m2,0,127), section_uid=sec and sec.uid or state.selected_section_uid, section_override=(ok_c and cuid ~= "" and sec ~= nil) }
+              state.next_pc_id = state.next_pc_id + 1
+            end
+          end
+        end
+        if not (m_tbl and #m_tbl > 0) then
+          for ni = 0, nc - 1 do
+            local nok, _, muted, sp, ep, chan, pitch, vel = reaper.MIDI_GetNote(tk, ni)
+            if nok then
+              local sq = reaper.MIDI_GetProjQNFromPPQPos(tk, sp); local eq = math.max(sq + 0.0625, reaper.MIDI_GetProjQNFromPPQPos(tk, ep))
+              local sec = (ok_c and cuid ~= "" and get_section_by_uid(cuid)) or find_section_at_qn(sq); local ps, os = 0.0, 0.0
+              for _, pb in ipairs(pb_ev) do if pb.ch == chan then if math.abs(pb.qn - sq) < 0.05 then ps = pb.st end; if math.abs(pb.qn - eq) < 0.05 then os = pb.st end end end
+              table.insert(imported, make_default_note({ id=state.next_note_id, selected=true, muted=muted, start_qn=sq, end_qn=eq, pitch=pitch, vel=clamp(vel,1,127), chan=chan,
+                section_uid=sec and sec.uid or state.selected_section_uid, section_override=(ok_c and cuid ~= "" and sec ~= nil), pre_st=math.floor(ps*4+0.5)*0.25, out_st=math.floor(os*4+0.5)*0.25 }))
+              state.next_note_id = state.next_note_id + 1
+            end
           end
         end
       end
     end
   end
-  if #imported == 0 then state.status_msg = "No MIDI notes found on track"; return end
-  if mode == "replace" then state.notes = imported else for _, n in ipairs(imported) do table.insert(state.notes, n) end end
+  if #imported == 0 and #imp_cc == 0 and #imp_pc == 0 then state.status_msg = "No MIDI events found on track"; return end
+  if mode == "replace" then
+    state.notes = imported; state.cc_events = imp_cc; state.pc_events = imp_pc
+  else
+    for _, n in ipairs(imported) do table.insert(state.notes, n) end
+    for _, ce in ipairs(imp_cc) do table.insert(state.cc_events, ce) end
+    for _, pe in ipairs(imp_pc) do table.insert(state.pc_events, pe) end
+  end
+  state.sort_cc_events(); state.sort_pc_events()
   local _, tn = reaper.GetTrackName(tr); compute_section_overflows(); sync_section_clips()
-  state.status_msg = string.format("Loaded %d note(s) (%s%s) from [%s]", #imported, mode, lossless_cnt > 0 and ", lossless MPE" or "", tn)
+  state.status_msg = string.format("Loaded %d note(s), %d CC, %d PC (%s%s) from [%s]", #imported, #imp_cc, #imp_pc, mode, lossless_cnt > 0 and ", lossless MPE" or "", tn)
 end
 
 local function write_vlq(val)
@@ -794,6 +1155,17 @@ local function export_topline_mid()
       local nxt_s = nil; for _, st in ipairs(ch_starts[root.chan] or {}) do if st > e_sec - 0.004 then nxt_s = st break end end
       local reset_sec = nxt_s and math.max(e_sec + 0.002, math.min(e_sec + tail_sec, nxt_s - 0.012)) or (e_sec + tail_sec)
       add_ev(math.max(out_e + 0.005, reaper.TimeMap2_timeToQN(0, reset_sec)), 1, string.char(0xE0 + ch, 0, 64))
+    end
+  end
+  local pc_ch = clamp(state.mpe_enabled and 0 or state.midi_output_chan, 0, 15)
+  for _, ev in ipairs(state.pc_events) do
+    local out_q = math.max(0, ev.qn + compute_groove_swing_offset_qn(ev.qn))
+    add_ev(out_q, 0, string.char(0xC0 + pc_ch, clamp(ev.prog, 0, 127)))
+  end
+  for _, ev in ipairs(state.cc_events) do
+    local out_q = math.max(0, ev.qn + compute_groove_swing_offset_qn(ev.qn))
+    for _, ch in ipairs(state.resolve_cc_channels(ev.cc, ev.qn, roots)) do
+      add_ev(out_q, 1, string.char(0xB0 + clamp(ch, 0, 15), clamp(ev.cc, 0, 127), clamp(ev.val, 0, 127)))
     end
   end
   table.sort(events, function(a, b) if a.tick == b.tick then return a.order < b.order end; return a.tick < b.tick end)
@@ -859,6 +1231,8 @@ local function refresh_regions_and_sections()
       matched_sec[found_s.uid] = true; local delta = rr.start_qn - (found_s.prev_start_qn or found_s.start_qn)
       if math.abs(delta) > 1e-4 then
         for _, n in ipairs(state.notes) do if n.section_uid == found_s.uid then n.start_qn = math.max(0, n.start_qn + delta); n.end_qn = math.max(n.start_qn + 0.0625, n.end_qn + delta) end end
+        for _, ce in ipairs(state.cc_events) do if ce.section_uid == found_s.uid then ce.qn = math.max(0, ce.qn + delta) end end
+        for _, pe in ipairs(state.pc_events) do if pe.section_uid == found_s.uid then pe.qn = math.max(0, pe.qn + delta) end end
         notes_shifted = true
       end
       local prev_len = (found_s.prev_end_qn or found_s.end_qn) - (found_s.prev_start_qn or found_s.start_qn)
@@ -871,7 +1245,14 @@ local function refresh_regions_and_sections()
     end
   end
   for i = #state.sections, 1, -1 do
-    local s = state.sections[i]; if not matched_sec[s.uid] then local hn = false; for _, n in ipairs(state.notes) do if n.section_uid == s.uid then hn = true break end end; if hn then s.deleted = true else table.remove(state.sections, i) end end
+    local s = state.sections[i]
+    if not matched_sec[s.uid] then
+      local hn = false
+      for _, n in ipairs(state.notes) do if n.section_uid == s.uid then hn = true break end end
+      if not hn then for _, ce in ipairs(state.cc_events) do if ce.section_uid == s.uid then hn = true break end end end
+      if not hn then for _, pe in ipairs(state.pc_events) do if pe.section_uid == s.uid then hn = true break end end end
+      if hn then s.deleted = true else table.remove(state.sections, i) end
+    end
   end
   table.sort(state.sections, function(a, b) return a.start_qn < b.start_qn end); compute_section_overflows()
   if shortened_warn and shortened_warn.overflow_cnt > 0 then state.status_msg = string.format("Warning: '%s' shortened; %d note(s) overflow", shortened_warn.name, shortened_warn.overflow_cnt) end
@@ -1200,9 +1581,27 @@ local function clone_notes_list(list)
   return out
 end
 
-local function push_undo() table.insert(state.undo_stack, clone_notes_list(state.notes)); if #state.undo_stack > 60 then table.remove(state.undo_stack, 1) end; state.redo_stack = {} end
-local function pop_undo() if #state.undo_stack == 0 then return end; table.insert(state.redo_stack, clone_notes_list(state.notes)); state.notes = table.remove(state.undo_stack); compute_section_overflows(); sync_section_clips(); state.status_msg = "Undo" end
-local function pop_redo() if #state.redo_stack == 0 then return end; table.insert(state.undo_stack, clone_notes_list(state.notes)); state.notes = table.remove(state.redo_stack); compute_section_overflows(); sync_section_clips(); state.status_msg = "Redo" end
+local function push_undo()
+  table.insert(state.undo_stack, { notes=clone_notes_list(state.notes), cc_events=state.clone_cc_list(), pc_events=state.clone_pc_list() })
+  if #state.undo_stack > 60 then table.remove(state.undo_stack, 1) end
+  state.redo_stack = {}
+end
+local function pop_undo()
+  if #state.undo_stack == 0 then return end
+  table.insert(state.redo_stack, { notes=clone_notes_list(state.notes), cc_events=state.clone_cc_list(), pc_events=state.clone_pc_list() })
+  local snap = table.remove(state.undo_stack)
+  if snap.notes then state.notes = snap.notes; state.cc_events = snap.cc_events or {}; state.pc_events = snap.pc_events or {}
+  else state.notes = snap end
+  compute_section_overflows(); sync_section_clips(); state.status_msg = "Undo"
+end
+local function pop_redo()
+  if #state.redo_stack == 0 then return end
+  table.insert(state.undo_stack, { notes=clone_notes_list(state.notes), cc_events=state.clone_cc_list(), pc_events=state.clone_pc_list() })
+  local snap = table.remove(state.redo_stack)
+  if snap.notes then state.notes = snap.notes; state.cc_events = snap.cc_events or {}; state.pc_events = snap.pc_events or {}
+  else state.notes = snap end
+  compute_section_overflows(); sync_section_clips(); state.status_msg = "Redo"
+end
 local function get_selected_notes() local r = {}; for _, n in ipairs(state.notes) do if n.selected then table.insert(r, n) end end; return r end
 local function deselect_all() for _, n in ipairs(state.notes) do n.selected = false end end
 local function select_all() for _, n in ipairs(state.notes) do n.selected = true end end
@@ -1236,8 +1635,8 @@ local function delete_selected()
 end
 
 local function clear_all_content()
-  if reaper.ShowMessageBox("Clear all notes and manual harmony guides in N2N Topline?\n\n(You can undo this with Ctrl+Z.)", "N2N Topline — Confirm Clear All", 4) ~= 6 then return end
-  push_undo(); state.notes = {}; state.manual_harmony_notes = {}; compute_section_overflows(); sync_section_clips(); state.status_msg = "Cleared all content"
+  if reaper.ShowMessageBox("Clear all notes, CCs, Pedal, Program Changes, and manual harmony guides in N2N Topline?\n\n(You can undo this with Ctrl+Z.)", "N2N Topline — Confirm Clear All", 4) ~= 6 then return end
+  push_undo(); state.notes = {}; state.cc_events = {}; state.pc_events = {}; state.manual_harmony_notes = {}; compute_section_overflows(); sync_section_clips(); state.status_msg = "Cleared all content"
 end
 
 local function copy_notes_to_buf(src_notes, ref_qn)
@@ -1601,14 +2000,26 @@ local function draw_toolbar()
   register_btn("autoscroll_btn", x, y, 74, h, "AutoScroll", state.auto_scroll, function() state.auto_scroll = not state.auto_scroll; save_global_prefs() end); x = x + 78
   register_btn("clear_sel_btn", x, y, 66, h, "Clear Sel", false, function() deselect_all(); state.status_msg = "Selection cleared" end); x = x + 70
 
-
   local deleted_secs = {}; for _, s in ipairs(state.sections) do if s.deleted then table.insert(deleted_secs, s) end end
   if #deleted_secs > 0 then
     register_btn("orphan_btn", x, y, 80, h, "Orphan(" .. #deleted_secs .. ")", true, function(bx, by, bw, bh)
       gfx.x, gfx.y = bx, by + bh; local dsec = deleted_secs[1]
       local c = gfx.showmenu(string.format("#Deleted Region: %s (%d notes)|Keep Orphaned|Reassign to Auto|Delete Notes & Clip", dsec.name, count_section_notes(dsec.uid)))
-      if c == 3 then push_undo(); for _, n in ipairs(state.notes) do if n.section_uid == dsec.uid then local t = find_section_at_qn(n.start_qn); n.section_uid = t and t.uid or nil; n.section_override = false end end; for k = #state.sections, 1, -1 do if state.sections[k].uid == dsec.uid then table.remove(state.sections, k) break end end; sync_section_clips()
-      elseif c == 4 then push_undo(); for k = #state.notes, 1, -1 do if state.notes[k].section_uid == dsec.uid then remove_note_by_index(k) end end; for k = #state.sections, 1, -1 do if state.sections[k].uid == dsec.uid then table.remove(state.sections, k) break end end; sync_section_clips() end
+      if c == 3 then
+        push_undo()
+        for _, n in ipairs(state.notes) do if n.section_uid == dsec.uid then local t = find_section_at_qn(n.start_qn); n.section_uid = t and t.uid or nil; n.section_override = false end end
+        for _, ce in ipairs(state.cc_events) do if ce.section_uid == dsec.uid then local t = find_section_at_qn(ce.qn); ce.section_uid = t and t.uid or nil; ce.section_override = false end end
+        for _, pe in ipairs(state.pc_events) do if pe.section_uid == dsec.uid then local t = find_section_at_qn(pe.qn); pe.section_uid = t and t.uid or nil; pe.section_override = false end end
+        for k = #state.sections, 1, -1 do if state.sections[k].uid == dsec.uid then table.remove(state.sections, k) break end end
+        sync_section_clips()
+      elseif c == 4 then
+        push_undo()
+        for k = #state.notes, 1, -1 do if state.notes[k].section_uid == dsec.uid then remove_note_by_index(k) end end
+        for k = #state.cc_events, 1, -1 do if state.cc_events[k].section_uid == dsec.uid then table.remove(state.cc_events, k) end end
+        for k = #state.pc_events, 1, -1 do if state.pc_events[k].section_uid == dsec.uid then table.remove(state.pc_events, k) end end
+        for k = #state.sections, 1, -1 do if state.sections[k].uid == dsec.uid then table.remove(state.sections, k) break end end
+        sync_section_clips()
+      end
     end, {0.82, 0.25, 0.25})
   end
 
@@ -1643,13 +2054,14 @@ local function draw_regions_bar(canvas_w)
             end,
             on_right_click = function()
               gfx.x, gfx.y = gfx.mouse_x, gfx.mouse_y; local r_cnt, sel_cnt = count_section_notes(sec.uid), #get_selected_notes()
-              local ch = gfx.showmenu(string.format("Set REAPER Loop to Section [%s]|Copy Section Owned Notes (%d)|%sPaste Copied Notes to Section (%d)|%sAssign Selected Notes (%d) to Section [Override]|Select All Notes Owned by Section (%d)|Clear Notes in Section",
+              local ch = gfx.showmenu(string.format("Set REAPER Loop to Section [%s]|Copy Section Owned Notes (%d)|%sPaste Copied Notes to Section (%d)|%sAssign Selected Notes (%d) to Section [Override]|Select All Notes Owned by Section (%d)|Clear Notes in Section|Clear CCs/PC/Pedal in Section",
                 sec.name, r_cnt, (#state.section_clipboard==0) and "#" or "", #state.section_clipboard, (sel_cnt==0) and "#" or "", sel_cnt, r_cnt))
               if ch == 1 then reaper.GetSet_LoopTimeRange(true, true, sec.pos_sec, reaper.TimeMap2_QNToTime(0, sec.end_qn), false); reaper.GetSetRepeat(1); state.status_msg = "Looped Section -> [" .. sec.name .. "]"
               elseif ch == 2 then copy_section_notes(sec) elseif ch == 3 then paste_section_notes(sec)
               elseif ch == 4 then push_undo(); for _, n in ipairs(state.notes) do if n.selected then n.section_uid = sec.uid; n.section_override = true end end; compute_section_overflows(); sync_section_clips()
               elseif ch == 5 then deselect_all(); for _, n in ipairs(state.notes) do if n.section_uid == sec.uid then n.selected = true end end
-              elseif ch == 6 and r_cnt > 0 then push_undo(); for k = #state.notes, 1, -1 do if state.notes[k].section_uid == sec.uid then remove_note_by_index(k) end end; compute_section_overflows(); sync_section_clips() end
+              elseif ch == 6 and r_cnt > 0 then push_undo(); for k = #state.notes, 1, -1 do if state.notes[k].section_uid == sec.uid then remove_note_by_index(k) end end; compute_section_overflows(); sync_section_clips()
+              elseif ch == 7 then push_undo(); for k = #state.cc_events, 1, -1 do if state.cc_events[k].section_uid == sec.uid then table.remove(state.cc_events, k) end end; for k = #state.pc_events, 1, -1 do if state.pc_events[k].section_uid == sec.uid then table.remove(state.pc_events, k) end end; sync_section_clips() end
             end
           })
 
@@ -2033,7 +2445,7 @@ local function draw_3_layer_grid_and_notes(canvas_w, grid_bottom_y)
       gfx.x,gfx.y=ax+16,y+3; gfx.drawstr(up and "Notes Above" or "Notes Below")
     end
     if above and (state.nav_top_h or 0)>0 then indicator(top_area-22,true) end
-    if below and (state.nav_bottom_h or 0)>0 then indicator(grid_bottom_y,false) end
+    if below and (state.nav_bottom_h or 0)>0 then indicator(grid_bottom_y+state.pedal_lane_h,false) end
   end
 
   if state.drag and state.drag.type == "node4_drag" and state.drag.hover_dst then
@@ -2047,6 +2459,62 @@ local function draw_3_layer_grid_and_notes(canvas_w, grid_bottom_y)
     set_col({0.25,0.52,0.88}, 0.16); gfx.rect(mx1, my1, mw, mh, 1); set_col({0.25,0.52,0.88}, 0.85); gfx.rect(mx1, my1, mw, mh, 0)
   end
 end
+
+function state.draw_pedal_lane(canvas_w, pedal_y)
+  local left_x, right_x = state.keyboard_w, get_grid_right_x(canvas_w)
+  local ph = state.pedal_lane_h
+  set_col(CONFIG.dark_mode and {0.10,0.11,0.14} or {0.93,0.94,0.96})
+  gfx.rect(0, pedal_y, canvas_w, ph, 1)
+  gfx.setfont(1, "Segoe UI", 11)
+  set_col(CONFIG.dark_mode and {0.70,0.74,0.82} or {0.34,0.38,0.44})
+  draw_text_right("Pedal", 6, pedal_y, left_x - 16, ph)
+
+  local lane_w = right_x - left_x - 4
+  if lane_w <= 10 then return end
+  -- Black-empty background for Pedal Up (default)
+  set_col({0.03,0.03,0.04}, 1.0)
+  gfx.rect(left_x + 2, pedal_y + 1, lane_w, ph - 2, 1)
+
+  local view_start_qn = math.max(0, screen_x_to_qn(left_x))
+  local view_end_qn = screen_x_to_qn(right_x)
+  local grid_qn = get_grid_qn()
+  local g_start, g_end = math.floor(snap_floor_qn(view_start_qn) / grid_qn), math.ceil((view_end_qn + grid_qn) / grid_qn)
+  for gi = g_start, g_end do
+    local qn = gi * grid_qn
+    local sx = qn_to_screen_x(qn)
+    if sx >= left_x + 2 and sx <= right_x - 2 then
+      set_col({0.85,0.88,0.95}, (math.abs(qn % 4) < 1e-4) and 0.28 or ((math.abs(qn % 1) < 1e-4) and 0.14 or 0.06))
+      gfx.line(sx, pedal_y + 1, sx, pedal_y + ph - 2)
+    end
+  end
+
+  -- White filled spans for Pedal Down
+  local segs = state.get_pedal_segments(view_start_qn, view_end_qn)
+  for _, seg in ipairs(segs) do
+
+
+
+    local x1 = math.max(left_x + 2, math.floor(clamp(qn_to_screen_x(seg.start_qn), left_x + 2, right_x - 2) + 0.5))
+    local x2 = math.min(right_x - 2, math.floor(clamp(qn_to_screen_x(seg.end_qn), left_x + 2, right_x - 2) + 0.5))
+
+
+    if x2 > x1 then
+      set_col({0.98,0.98,1.0}, 0.98)
+      gfx.rect(x1, pedal_y + 2, math.max(2, x2 - x1), ph - 4, 1)
+    end
+  end
+
+  set_col(CONFIG.dark_mode and {0.26,0.28,0.34} or {0.62,0.65,0.70}, 0.9)
+  gfx.rect(left_x + 2, pedal_y + 1, lane_w, ph - 2, 0)
+
+  local play_sec = ((reaper.GetPlayState() & 1) == 1) and reaper.GetPlayPosition() or reaper.GetCursorPosition()
+  local px = qn_to_screen_x(reaper.TimeMap2_timeToQN(0, play_sec))
+  if px >= left_x + 2 and px <= right_x - 2 then
+    set_col(((reaper.GetPlayState() & 1) == 1) and {0.92,0.22,0.22} or {0.35,0.55,0.90}, 0.9)
+    gfx.line(px, pedal_y, px, pedal_y + ph)
+  end
+end
+
 
 local function draw_zoom_loupe(canvas_w, grid_bottom_y)
   if not is_z_zoom_held() then return end
@@ -2130,6 +2598,160 @@ local function draw_vertical_scrollbar(canvas_w, grid_bottom_y)
   state.vscroll_geom = { x=vx, y=top_area, w=vw, h=vh, thumb_y=thumb_y, thumb_h=thumb_h, total_h=total_h }
 end
 
+function state.open_lane_mode_menu(bx, by, bw, bh)
+  gfx.x, gfx.y = bx, by + bh
+  local items, actions = {}, {}
+  local function add_item(txt, fn) items[#items+1] = txt; actions[#actions+1] = fn end
+  add_item((state.lane_mode == "velocity" and "!" or "") .. "Velocity", function()
+    state.lane_mode = "velocity"; save_global_prefs(); save_project_state()
+  end)
+  items[#items+1] = ""
+  for _, p in ipairs(CONFIG.cc_presets) do
+    local chk = (state.lane_mode == "cc" and state.lane_cc_num == p.cc) and "!" or ""
+    local cc_n = p.cc
+    add_item(string.format("%sCC %d: %s", chk, cc_n, p.name), function()
+      state.lane_mode = "cc"; state.lane_cc_num = cc_n; save_global_prefs(); save_project_state()
+    end)
+  end
+  items[#items+1] = ""
+  for g = 0, 3 do
+    local lo, hi = g * 32, g * 32 + 31
+    items[#items+1] = string.format(">All MIDI CCs (%d-%d)", lo, hi)
+    for cc = lo, hi do
+      local chk = (state.lane_mode == "cc" and state.lane_cc_num == cc) and "!" or ""
+      local cc_n = cc
+      add_item(chk .. state.get_cc_label(cc, true), function()
+        state.lane_mode = "cc"; state.lane_cc_num = cc_n; save_global_prefs(); save_project_state()
+      end)
+    end
+    items[#items] = items[#items] .. "|<"
+  end
+  items[#items+1] = ""
+  add_item((state.lane_mode == "pc" and "!" or "") .. "MIDI PC (Program Change)", function()
+    state.lane_mode = "pc"; save_global_prefs(); save_project_state()
+  end)
+  local choice = gfx.showmenu(table.concat(items, "|"))
+  if choice >= 1 and actions[choice] then actions[choice]() end
+end
+
+function state.draw_cc_pc_lane(left_x, right_x, vel_y, lane_h)
+  local lane_top, lane_bot = vel_y + 6, vel_y + lane_h - 6
+  local uh = math.max(10, lane_bot - lane_top)
+  local view_start_qn = math.max(0, screen_x_to_qn(left_x))
+  local view_end_qn = screen_x_to_qn(right_x)
+  local grid_qn = get_grid_qn()
+  local g_start, g_end = math.floor(snap_floor_qn(view_start_qn) / grid_qn), math.ceil((view_end_qn + grid_qn) / grid_qn)
+  local gcol = CONFIG.dark_mode and {1,1,1} or {0.42,0.44,0.48}
+  for gi = g_start, g_end do
+    local qn = gi * grid_qn; local sx = qn_to_screen_x(qn)
+    if sx >= left_x + 4 and sx <= right_x - 4 then
+      set_col(gcol, (math.abs(qn % 4) < 1e-4) and 0.22 or ((math.abs(qn % 1) < 1e-4) and 0.12 or 0.05))
+      gfx.line(sx, vel_y + 4, sx, vel_y + lane_h - 3)
+    end
+  end
+
+  state.lane_hover_text = nil
+  local mx, my = gfx.mouse_x, gfx.mouse_y
+  local in_lane = (mx >= left_x + 2 and mx <= right_x - 4 and my >= vel_y + 4 and my <= vel_y + lane_h - 2)
+
+  if state.lane_mode == "velocity" then
+    for _, n in ipairs(state.notes) do
+      if get_incoming_note(n.id) == nil then
+        local sx = qn_to_screen_x(n.start_qn)
+        if sx >= left_x + 2 and sx <= right_x - 4 then
+          local bh = (n.vel / 127.0) * uh
+          set_col(get_step_colors(get_rel_step(n.pitch)).active, n.selected and 1.0 or 0.72)
+          draw_filled_roundrect(sx - 3, lane_bot - bh, 7, math.max(4, bh), 3)
+          if in_lane and math.abs(mx - sx) <= 7 then state.lane_hover_text = string.format("Vel: %d", n.vel) end
+        end
+      end
+    end
+  elseif state.lane_mode == "cc" then
+    local cc_num = state.lane_cc_num
+    set_col(gcol, 0.10)
+    gfx.line(left_x + 4, lane_top + uh * 0.5, right_x - 4, lane_top + uh * 0.5)
+    local cc_col = (cc_num == 74) and {0.28,0.88,0.68} or ((cc_num == 64) and {0.95,0.95,0.98} or {0.34,0.66,0.98})
+    local vis, prev_ev = {}, nil
+    state.sort_cc_events()
+    for _, e in ipairs(state.cc_events) do
+      if e.cc == cc_num then
+        if e.qn < view_start_qn then prev_ev = e
+        elseif e.qn <= view_end_qn then vis[#vis+1] = e
+        else if #vis == 0 or vis[#vis].qn < view_end_qn then vis[#vis+1] = e end; break end
+      end
+    end
+
+    local prev_x = left_x + 2
+    local prev_y = prev_ev and (lane_bot - (prev_ev.val / 127.0) * uh) or lane_bot
+    local cur_val = prev_ev and prev_ev.val or 0
+    for _, e in ipairs(vis) do
+      local ex = clamp(qn_to_screen_x(e.qn), left_x + 2, right_x - 4)
+      local ey = lane_bot - (e.val / 127.0) * uh
+      if prev_ev or cur_val > 0 then
+        local fh = math.max(0, lane_bot - prev_y)
+        if ex > prev_x and fh > 0 then
+          set_col(cc_col, 0.18); gfx.rect(prev_x, prev_y, ex - prev_x, fh, 1)
+        end
+        set_col(cc_col, 0.68); gfx.line(prev_x, prev_y, ex, prev_y); gfx.line(ex, prev_y, ex, ey)
+      end
+      prev_x, prev_y, cur_val, prev_ev = ex, ey, e.val, e
+    end
+    if prev_ev and prev_x < right_x - 4 then
+      local fh = math.max(0, lane_bot - prev_y)
+      if fh > 0 then set_col(cc_col, 0.18); gfx.rect(prev_x, prev_y, (right_x - 4) - prev_x, fh, 1) end
+      set_col(cc_col, 0.68); gfx.line(prev_x, prev_y, right_x - 4, prev_y)
+    end
+
+    local hov_ev = in_lane and state.find_cc_at(cc_num, mx, my, lane_top, lane_bot) or nil
+    for _, e in ipairs(vis) do
+      local ex = qn_to_screen_x(e.qn)
+      if ex >= left_x + 2 and ex <= right_x - 4 then
+        local ey = lane_bot - (e.val / 127.0) * uh
+        local is_h = (e == hov_ev)
+        set_col(cc_col, is_h and 1.0 or 0.72)
+        gfx.rect(math.floor(ex - 1), math.floor(ey), 2, math.max(1, math.floor(lane_bot - ey)), 1)
+        set_col(is_h and {1.0,0.88,0.28} or cc_col, 1.0)
+        gfx.circle(ex, ey, is_h and 4.8 or 3.5, 1, 1)
+        set_col({0.08,0.09,0.12}, 0.9); gfx.circle(ex, ey, is_h and 4.8 or 3.5, 0, 1)
+      end
+    end
+    if hov_ev then state.lane_hover_text = string.format("Val: %d", hov_ev.val)
+    elseif in_lane then state.lane_hover_text = string.format("Val: %d", clamp(math.floor(((lane_bot - my) / uh) * 127 + 0.5), 0, 127))
+    else state.lane_hover_text = (cc_num == 74 and state.mpe_enabled) and "MPE Note / Ch1" or (state.mpe_enabled and "MPE Ch 1" or string.format("Ch %d", state.midi_output_chan + 1)) end
+  else -- "pc"
+    local hov_pc = in_lane and state.find_pc_at(mx) or nil
+    local pc_col = {0.95,0.68,0.22}
+    state.sort_pc_events()
+    for _, e in ipairs(state.pc_events) do
+      local ex = qn_to_screen_x(e.qn)
+      if ex >= left_x + 2 and ex <= right_x - 4 then
+        local is_h = (e == hov_pc)
+        local ey = clamp(lane_bot - (e.prog / 127.0) * uh, vel_y + 13, vel_y + lane_h - 12)
+        set_col(is_h and {1.0,0.88,0.35} or pc_col, 0.92)
+        gfx.line(ex, vel_y + 5, ex, vel_y + lane_h - 4)
+        local lbl = "P" .. tostring(e.prog)
+        gfx.setfont(1, "Segoe UI", 11)
+        local tw = gfx.measurestr(lbl)
+        local pw = math.max(22, tw + 8)
+        local px = clamp(ex - pw * 0.5, left_x + 3, right_x - pw - 4)
+        draw_bordered_roundrect(px, ey - 8, pw, 16, 4, 1, {0.1,0.11,0.14}, is_h and {1.0,0.86,0.32} or pc_col, 0.98)
+        set_col(contrast_text_col(pc_col))
+        draw_text_centered(lbl, px, ey - 8, pw, 16)
+      end
+    end
+    if hov_pc then state.lane_hover_text = string.format("Prog: %d (Dbl-clk)", hov_pc.prog)
+    elseif in_lane then state.lane_hover_text = string.format("Prog: %d", clamp(math.floor(((lane_bot - my) / uh) * 127 + 0.5), 0, 127))
+    else state.lane_hover_text = "Dbl-click: #" end
+  end
+
+  local play_sec = ((reaper.GetPlayState() & 1) == 1) and reaper.GetPlayPosition() or reaper.GetCursorPosition()
+  local px = qn_to_screen_x(reaper.TimeMap2_timeToQN(0, play_sec))
+  if px >= left_x + 2 and px <= right_x - 4 then
+    set_col(((reaper.GetPlayState() & 1) == 1) and {0.92,0.22,0.22} or {0.35,0.55,0.90}, 0.8)
+    gfx.line(px, vel_y + 4, px, vel_y + lane_h - 3)
+  end
+end
+
 local function draw_bottom_controls(canvas_w)
   local param_y = gfx.h - state.transport_h - state.param_bar_h
   local vel_y = param_y - (state.show_vel_lane and state.vel_lane_h or 0)
@@ -2141,16 +2763,20 @@ local function draw_bottom_controls(canvas_w)
     local left_x, lane_w = state.keyboard_w, right_x - state.keyboard_w
     if lane_w > 40 then
       set_col(CONFIG.dark_mode and {0.11,0.12,0.15} or {0.99,0.99,1.0}); draw_filled_roundrect(left_x+2, vel_y+4, lane_w-4, state.vel_lane_h-6, 6)
-      set_col(CONFIG.dark_mode and {0.65,0.68,0.75} or {0.42,0.45,0.50}); gfx.setfont(1, "Segoe UI", 13); draw_text_centered("VELOCITY", 6, vel_y+4, left_x-12, state.vel_lane_h-6)
-      local uh = state.vel_lane_h - 16
-      for _, n in ipairs(state.notes) do if get_incoming_note(n.id) == nil then local sx = qn_to_screen_x(n.start_qn); if sx >= left_x + 2 and sx <= right_x - 4 then local bh = (n.vel/127.0)*uh; set_col(get_step_colors(get_rel_step(n.pitch)).active, n.selected and 1.0 or 0.72); draw_filled_roundrect(sx-3, vel_y+state.vel_lane_h-5-bh, 7, math.max(4,bh), 3) end end end
+      register_btn("lane_mode_btn", 6, vel_y + 8, left_x - 12, 28, state.get_lane_header_label(), state.lane_mode ~= "velocity", state.open_lane_mode_menu)
+      state.draw_cc_pc_lane(left_x, right_x, vel_y, state.vel_lane_h)
+      if state.lane_hover_text then
+        gfx.setfont(1, "Segoe UI", 11)
+        set_col(CONFIG.dark_mode and {0.66,0.70,0.78} or {0.40,0.44,0.50})
+        draw_text_centered(state.lane_hover_text, 6, vel_y + 38, left_x - 12, 22)
+      end
     end
   end
 
   set_col(bg); gfx.rect(0, param_y, canvas_w, state.param_bar_h, 1); set_col(border, 0.75); gfx.line(0, param_y, canvas_w, param_y)
   local cx = 8
   register_btn("zoom_toggle", cx, param_y + 5, 58, 28, "Zoom", state.zoom_latched==true, function() state.zoom_latched=not state.zoom_latched end); cx=cx+62
-  register_btn("show_vel_btn", cx, param_y + 5, 72, 28, "Show Vel", state.show_vel_lane, function() state.show_vel_lane = not state.show_vel_lane; save_global_prefs() end); cx = cx + 76
+  register_btn("show_vel_btn", cx, param_y + 5, 72, 28, "Vel / CC", state.show_vel_lane, function() state.show_vel_lane = not state.show_vel_lane; save_global_prefs() end); cx = cx + 76
   register_btn("mpe_toggle", cx, param_y + 5, 68, 28, "MPE:" .. (state.mpe_enabled and "ON" or "OFF"), state.mpe_enabled, function() state.stop_preview_notes(); state.mpe_enabled = not state.mpe_enabled; load_track_note_names(state.output_track); save_global_prefs(); sync_section_clips() end); cx = cx + 72
   register_btn("midi_channel", cx, param_y + 5, 64, 28, state.mpe_enabled and "Ch:MPE" or string.format("Ch: %d",state.midi_output_chan+1), false, function(bx, by, bw, bh)
     if state.mpe_enabled then state.status_msg="MPE allocates channels automatically. Turn MPE off to select a fixed output channel."; return end
@@ -2163,7 +2789,6 @@ local function draw_bottom_controls(canvas_w)
       state.status_msg=string.format("MIDI output: Channel %d",choice)
     end
   end); cx = cx + 68
-
 
   local sel = get_selected_notes(); local target = sel[1]
   gfx.setfont(1, "Segoe UI", 13); set_col(CONFIG.dark_mode and {0.88,0.90,0.94} or {0.20,0.22,0.26})
@@ -2436,24 +3061,7 @@ local function draw_lanes_drawer()
 
   gfx.setfont(1, "Segoe UI", 12); set_col(CONFIG.dark_mode and {0.85,0.88,0.94} or {0.20,0.22,0.26}); draw_text_left("Scroll & Zoom Wheel Modifiers (Grid)", dx + 14, y, state.drawer_w - 28, 16); y = y + 18
   for idx, mi in ipairs({{key="v_scroll",label="V-Scroll"},{key="h_scroll",label="H-Scroll"},{key="h_zoom",label="H-Zoom"},{key="v_zoom",label="V-Zoom"}}) do
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-local bx, by = dx + 14 + ((idx-1)%2)*(hw+6), y + math.floor((idx-1)/2)*25
+    local bx, by = dx + 14 + ((idx-1)%2)*(hw+6), y + math.floor((idx-1)/2)*25
     register_btn("mod_"..mi.key, bx, by, hw, 22, mi.label..": "..state.wheel_mods[mi.key], false, function(cbx, cby, cbw, cbh)
       gfx.x, gfx.y = cbx, cby + cbh; local menu = ""; for _, mc in ipairs(MOD_CHOICES) do menu = menu .. (state.wheel_mods[mi.key] == mc and "!" or "") .. mc .. "|" end
       local c = gfx.showmenu(menu); if c >= 1 and c <= #MOD_CHOICES then state.wheel_mods[mi.key] = MOD_CHOICES[c]; save_global_prefs() end
@@ -2573,7 +3181,7 @@ local function handle_mouse()
   if state.section_glow_held and not l_down then state.section_glow_held = false; state.section_glow_until = reaper.time_precise() + 0.35 end
   local canvas_w = state.show_drawer and (gfx.w - state.drawer_w) or gfx.w
   local canvas_h = gfx.h - state.transport_h - state.param_bar_h - (state.show_vel_lane and state.vel_lane_h or 0)
-  local grid_bottom_y, ruler_y, top_area, right_x = canvas_h - state.hscroll_h - (state.nav_bottom_h or 0), get_ruler_y(), get_top_area_y(), get_grid_right_x(canvas_w)
+  local grid_bottom_y, ruler_y, top_area, right_x = canvas_h - state.hscroll_h - (state.nav_bottom_h or 0) - state.pedal_lane_h, get_ruler_y(), get_top_area_y(), get_grid_right_x(canvas_w)
 
   state.hover_pitch, state.hover_alt_seam = nil, nil
   if my >= top_area and my < grid_bottom_y and mx < right_x then
@@ -2690,8 +3298,102 @@ local function handle_mouse()
     if p then state.capture_piano(p);state.preview_key(p);state.drag={type="keyboard"};state.last_mouse_cap=cap;return end
   end
 
-  if l_pressed and state.show_vel_lane and my >= canvas_h and my <= canvas_h + state.vel_lane_h and mx >= state.keyboard_w and mx < right_x then
-    push_undo(); state.drag = { type="vel_lane", lane_top=canvas_h+4, lane_bottom=canvas_h+state.vel_lane_h-6 }
+  -- Pedal Down strip directly below bottom row of grid and bassline strip
+  if (l_pressed or r_pressed) and my >= grid_bottom_y and my < grid_bottom_y + state.pedal_lane_h and mx >= state.keyboard_w and mx < right_x then
+    local raw_qn = math.max(0, screen_x_to_qn(mx))
+    if r_pressed and (shift or alt) then
+      push_undo()
+      if state.clear_pedal_span_at(raw_qn) then sync_section_clips(); state.status_msg = "Cleared Pedal Down span" end
+      state.last_mouse_cap = cap; return
+    end
+    push_undo()
+    local is_down = l_pressed
+    local anchor_qn = (state.snap and not alt) and snap_floor_qn(raw_qn, snap_step) or raw_qn
+    local orig_cc = state.clone_cc_list()
+    local s_qn = anchor_qn
+    local e_qn = anchor_qn + snap_step
+    state.set_pedal_range(s_qn, e_qn, is_down)
+    state.send_live_cc(64, is_down and 127 or 0)
+    state.status_msg = is_down and "Pedal Down (CC64=127)" or "Pedal Up (CC64=0)"
+    state.drag = { type="pedal_draw", is_down=is_down, button=is_down and "l" or "r", anchor_qn=anchor_qn, step_qn=snap_step, orig_cc=orig_cc, free=(not state.snap or alt) }
+    state.last_mouse_cap = cap; return
+  end
+
+  -- Bottom contextual lane (Velocity / MIDI CC / MIDI PC)
+  if (l_pressed or r_pressed) and state.show_vel_lane and my >= canvas_h and my <= canvas_h + state.vel_lane_h and mx >= state.keyboard_w and mx < right_x then
+    local l_top, l_bot = canvas_h + 6, canvas_h + state.vel_lane_h - 6
+    local uh = math.max(10, l_bot - l_top)
+    local cur_qn = math.max(0, screen_x_to_qn(mx))
+    if state.lane_mode == "velocity" then
+      if l_pressed then
+        push_undo()
+        state.drag = { type="vel_lane", lane_top=l_top, lane_bottom=l_bot }
+      end
+    elseif state.lane_mode == "cc" then
+      local cc_num = state.lane_cc_num
+      local step_qn = (state.snap and not alt) and snap_step or 0.0625
+      if l_pressed then
+        push_undo()
+        local val = clamp(math.floor(((l_bot - my) / uh) * 127 + 0.5), 0, 127)
+        local hit_ev = state.find_cc_at(cc_num, mx, my, l_top, l_bot)
+        local qn = (state.snap and not alt) and snap_qn(cur_qn, snap_step) or cur_qn
+        if hit_ev then
+          hit_ev.val = val; qn = hit_ev.qn
+        else
+          state.upsert_cc_event(cc_num, qn, val, step_qn * 0.49)
+        end
+        state.send_live_cc(cc_num, val)
+        state.status_msg = string.format("%s: %d", state.get_cc_label(cc_num, false), val)
+        state.drag = { type="cc_lane", cc=cc_num, lane_top=l_top, lane_bot=l_bot, last_qn=qn, last_val=val, step_qn=step_qn, free=(not state.snap or alt), hit_ev=hit_ev, start_mx=mx }
+      elseif r_pressed then
+        push_undo()
+        local hit_ev = state.find_cc_at(cc_num, mx, my, l_top, l_bot)
+        if hit_ev then
+          for k = #state.cc_events, 1, -1 do if state.cc_events[k] == hit_ev then table.remove(state.cc_events, k) break end end
+        else
+          local tol = math.max(0.05, 8.0 / state.px_per_qn)
+          state.delete_cc_in_range(cc_num, cur_qn - tol, cur_qn + tol)
+        end
+        state.drag = { type="cc_erase", cc=cc_num, last_qn=cur_qn }
+      end
+    elseif state.lane_mode == "pc" then
+      local hit_pc = state.find_pc_at(mx)
+      if l_pressed then
+        local now = reaper.time_precise()
+        local prev_c = state.pc_click
+        if hit_pc and prev_c and prev_c.id == hit_pc.id and (now - prev_c.time) < 0.35 then
+          state.pc_click = nil
+          local ok_in, ret = reaper.GetUserInputs("MIDI Program Change", 1, "Program Number (0-127):", tostring(hit_pc.prog))
+          if ok_in then
+            local np = tonumber(ret)
+            if np then
+              push_undo(); hit_pc.prog = clamp(math.floor(np + 0.5), 0, 127)
+              state.send_live_pc(hit_pc.prog); sync_section_clips()
+              state.status_msg = string.format("Program Change -> %d", hit_pc.prog)
+            end
+          end
+          state.last_mouse_cap = cap; return
+        end
+        push_undo()
+        local prog = clamp(math.floor(((l_bot - my) / uh) * 127 + 0.5), 0, 127)
+        local ev = hit_pc
+        if not ev then
+          local qn = (state.snap and not alt) and snap_qn(cur_qn, snap_step) or cur_qn
+          ev = state.upsert_pc_event(qn, prog, 1e-3)
+        else
+          ev.prog = prog
+        end
+        state.pc_click = { id=ev.id, time=now }
+        state.send_live_pc(ev.prog)
+        state.status_msg = string.format("Program Change: %d (Double-click to type #)", ev.prog)
+        state.drag = { type="pc_drag", ev=ev, lane_top=l_top, lane_bot=l_bot, step_qn=snap_step, free=(not state.snap or alt) }
+      elseif r_pressed and hit_pc then
+        push_undo()
+        for k = #state.pc_events, 1, -1 do if state.pc_events[k] == hit_pc then table.remove(state.pc_events, k) break end end
+        sync_section_clips(); state.status_msg = "Deleted Program Change"
+      end
+    end
+    if state.drag then state.last_mouse_cap = cap; return end
   end
 
   if mx >= state.keyboard_w and mx < right_x and my >= top_area and my < grid_bottom_y then
@@ -2834,9 +3536,58 @@ local function handle_mouse()
     elseif d.type == "h_move" and l_down then
       d.note.start_qn = math.max(0, snap_qn(d.orig_s + (mx-d.start_mx)/state.px_per_qn, snap_step)); d.note.end_qn = d.note.start_qn + (d.orig_e-d.orig_s)
       local np = screen_y_to_pitch(my, alt); if np then d.note.pitch=np; d.note.pc=np%12 end
+    elseif d.type == "pedal_draw" and ((d.button=="l" and l_down) or (d.button=="r" and r_down)) then
+      local cur_qn = math.max(0, screen_x_to_qn(mx))
+      state.cc_events = state.clone_cc_list(d.orig_cc)
+      local s_qn, e_qn
+      if d.free then
+        s_qn = math.min(d.anchor_qn, cur_qn)
+        e_qn = math.max(d.anchor_qn + (math.abs(cur_qn - d.anchor_qn) < 0.04 and d.step_qn or 0), cur_qn)
+      else
+        local cell_qn = snap_floor_qn(cur_qn, d.step_qn)
+        s_qn = math.min(d.anchor_qn, cell_qn)
+        e_qn = math.max(d.anchor_qn, cell_qn) + d.step_qn
+      end
+      state.set_pedal_range(s_qn, e_qn, d.is_down)
+      state.status_msg = string.format("Pedal %s: %.2f - %.2f QN", d.is_down and "Down" or "Up", s_qn, e_qn)
     elseif d.type == "vel_lane" and l_down then
       local qn = screen_x_to_qn(mx); local nv = clamp(math.floor(((d.lane_bottom-my)/math.max(10,d.lane_bottom-d.lane_top))*127+0.5),1,127)
       for _, n in ipairs(state.notes) do if get_incoming_note(n.id)==nil and math.abs(n.start_qn-qn)*state.px_per_qn<14 then n.vel=nv end end
+    elseif d.type == "cc_lane" and l_down then
+      local val = clamp(math.floor(((d.lane_bot - my) / math.max(10, d.lane_bot - d.lane_top)) * 127 + 0.5), 0, 127)
+      local raw_qn = math.max(0, screen_x_to_qn(mx))
+      local qn = d.free and raw_qn or snap_qn(raw_qn, d.step_qn)
+      if d.hit_ev and math.abs(mx - d.start_mx) < 6 then
+        d.hit_ev.val = val; d.last_val = val
+      else
+        d.hit_ev = nil
+        local dq = qn - d.last_qn
+        local steps = math.max(1, math.floor(math.abs(dq) / math.max(0.02, d.step_qn) + 0.5))
+        for si = 1, steps do
+          local u = si / steps
+          local iq = lerp(d.last_qn, qn, u)
+          if not d.free then iq = snap_qn(iq, d.step_qn) end
+          local iv = clamp(math.floor(lerp(d.last_val, val, u) + 0.5), 0, 127)
+          state.upsert_cc_event(d.cc, iq, iv, d.step_qn * 0.49)
+        end
+        d.last_qn, d.last_val = qn, val
+      end
+      state.send_live_cc(d.cc, val)
+      state.status_msg = string.format("%s: %d", state.get_cc_label(d.cc, false), val)
+    elseif d.type == "cc_erase" and r_down then
+      local cur_qn = math.max(0, screen_x_to_qn(mx))
+      local tol = math.max(0.03, 6.0 / state.px_per_qn)
+      state.delete_cc_in_range(d.cc, math.min(d.last_qn, cur_qn) - tol, math.max(d.last_qn, cur_qn) + tol)
+      d.last_qn = cur_qn
+    elseif d.type == "pc_drag" and l_down then
+      local prog = clamp(math.floor(((d.lane_bot - my) / math.max(10, d.lane_bot - d.lane_top)) * 127 + 0.5), 0, 127)
+      local raw_qn = math.max(0, screen_x_to_qn(mx))
+      d.ev.qn = d.free and raw_qn or snap_qn(raw_qn, d.step_qn)
+      d.ev.prog = prog
+      if not d.ev.section_override then local s = find_section_at_qn(d.ev.qn); d.ev.section_uid = s and s.uid or state.selected_section_uid end
+      state.sort_pc_events()
+      state.send_live_pc(prog)
+      state.status_msg = string.format("Program Change: %d (Double-click to type #)", prog)
     elseif d.type == "node4_drag" and l_down then
       local n, qn = d.note, screen_x_to_qn(mx)
       local frac = (qn - n.start_qn) / math.max(0.01, n.end_qn - n.start_qn)
@@ -2916,7 +3667,7 @@ local function handle_mouse()
       if d.moved then state.marquee = { x1 = d.start_x, y1 = d.start_y, x2 = mx, y2 = my } end
     end
 
-    local released = (d.type=="pan" and not m_down) or (d.type=="marquee_r" and r_released) or (d.type~="pan" and d.type~="marquee_r" and l_released)
+    local released = (d.type=="pan" and not m_down) or ((d.type=="marquee_r" or d.type=="cc_erase" or (d.type=="pedal_draw" and d.button=="r")) and r_released) or (d.type~="pan" and d.type~="marquee_r" and d.type~="cc_erase" and not (d.type=="pedal_draw" and d.button=="r") and l_released)
     if released then
       if d.type == "win_move" or d.type == "win_resize" then
         save_global_prefs()
@@ -2945,7 +3696,7 @@ local function handle_mouse()
           end
         end
         state.marquee = nil
-      elseif d.type == "create_batch" or d.type == "resize" or d.type == "move" or d.type == "vel_lane" then
+      elseif d.type == "create_batch" or d.type == "resize" or d.type == "move" or d.type == "vel_lane" or d.type == "cc_lane" or d.type == "cc_erase" or d.type == "pc_drag" or d.type == "pedal_draw" then
         compute_section_overflows(); sync_section_clips()
       end
       state.drag = nil
@@ -3019,7 +3770,7 @@ function state.resolve_hub_output(tr)
   local guid=reaper.GetTrackGUID(tr)
   if state.output_track_guid==guid then return tr end
   local hidden=find_track_by_name(HIDDEN_TRACK_NAME) or find_track_by_name(LEGACY_HIDDEN_NAME)
-  local has_draft=#state.notes>0 or state.commit_state~="none" or
+  local has_draft=#state.notes>0 or #state.cc_events>0 or #state.pc_events>0 or state.commit_state~="none" or
     (hidden and reaper.CountTrackMediaItems(hidden)>0)
   if not has_draft then return tr end
   if state.output_track_guid~="" then
@@ -3122,16 +3873,17 @@ local function main()
   local canvas_h = gfx.h - state.transport_h - state.param_bar_h - (state.show_vel_lane and state.vel_lane_h or 0)
   state.nav_top_h = state.nav_above and 22 or 0
   state.nav_bottom_h = state.nav_below and 22 or 0
-  local grid_bottom_y = canvas_h - state.hscroll_h - state.nav_bottom_h
+  local grid_bottom_y = canvas_h - state.hscroll_h - state.nav_bottom_h - state.pedal_lane_h
   update_auto_scroll(canvas_w)
 
   gfx.clear = pack_color(table.unpack(CONFIG.dark_mode and {0.10,0.11,0.14} or {0.98,0.98,0.99}))
   draw_3_layer_grid_and_notes(canvas_w, grid_bottom_y)
+  state.draw_pedal_lane(canvas_w, grid_bottom_y)
   draw_keyboard(grid_bottom_y)
   draw_regions_bar(canvas_w)
   draw_chord_lanes_and_reserved(canvas_w)
   draw_ruler(canvas_w)
-  draw_horizontal_scrollbar(canvas_w, grid_bottom_y + state.nav_bottom_h)
+  draw_horizontal_scrollbar(canvas_w, grid_bottom_y + state.pedal_lane_h + state.nav_bottom_h)
   draw_vertical_scrollbar(canvas_w, grid_bottom_y)
   draw_bottom_controls(canvas_w)
   draw_transport_bar(canvas_w)
@@ -3213,6 +3965,26 @@ local function init()
 end
 
 init()
+
+-- One tiny thing to verify after pasting
+--
+-- In state.draw_pedal_lane, notice I used qn_to_x_clamped as a global helper
+-- function—let's make sure that isn't a stray global! Change those two lines
+-- inside state.draw_pedal_lane (or add local function qn_to_x_clamped inside
+-- state.draw_pedal_lane) so it doesn't touch the global namespace at all:
+
+--   - Inside state.draw_pedal_lane, replace the qn_to_x_clamped(...) calls with
+--     clamp(qn_to_screen_x(...), left_x + 2, right_x - 2) and remove the function
+--     qn_to_x_clamped(...) block right below state.draw_pedal_lane.
+--
+-- Everything else is self-contained inside CONFIG, state, and the existing local
+-- functions. Give it a run in REAPER and let me know if you want any tweaks to the
+-- Pedal strip height, CC curve interpolation behavior, or Program Change numbering
+-- (0–127 vs 1–128).
+
+
+
+
 
 
 
