@@ -3593,7 +3593,9 @@ local function handle_mouse()
       if hit_hnd then
         push_undo(); deselect_all(); hit_hnd.note.selected = true
         state.drag = { type="node4_drag", kind=hit_hnd.kind, note=hit_hnd.note, dst=hit_hnd.dst, start_x=hit_hnd.x, start_y=hit_hnd.y, start_my=my,
-          orig_pre_t=hit_hnd.note.pre_tension or 0, orig_out_t=hit_hnd.note.out_tension or 0, hover_dst=nil }
+          orig_pre_t=hit_hnd.note.pre_tension or 0, orig_out_t=hit_hnd.note.out_tension or 0, hover_dst=nil,
+          orig_t1=hit_hnd.note.t1 or 0.05, orig_t2=hit_hnd.note.t2 or 0.35,
+          orig_t3=hit_hnd.note.t3 or 0.65, orig_t4=hit_hnd.note.t4 or 0.95 }
         state.last_mouse_cap = cap; return
       end
       if state.tool == "harmony" then
@@ -3839,8 +3841,21 @@ local function handle_mouse()
           if not validate_chain_bend_range(get_chain_root(n)) then n.pre_st = old_st end
           state.status_msg = string.format("Pre-Bend: %s (%+.1f st)%s", get_key_left_right_labels(n.pitch + n.pre_st), n.pre_st, alt and " [Alt:Chromatic]" or "")
         end
-      elseif d.kind == "n2" then n.t2 = clamp(frac, has_inc and 0.0 or ((n.t1 or 0.05) + 0.04), (n.t3 or 0.65) - 0.04)
-      elseif d.kind == "n3" then n.t3 = clamp(frac, (n.t2 or 0.0) + 0.04, d.dst and 0.99 or ((n.t4 or 0.95) - 0.04))
+      elseif d.kind == "n2" then
+        -- Black pushes white, then red, as it travels to the right.
+        -- Recalculate from the mouse-down positions to allow reversible compression.
+        local gap = 0.04
+        local max_white = d.dst and 0.99 or 0.95
+        n.t2 = clamp(frac, has_inc and 0.0 or (d.orig_t1+gap), math.min(0.94,max_white-gap))
+        n.t3 = math.max(d.orig_t3, n.t2+gap)
+        if not d.dst then n.t4 = math.max(d.orig_t4,n.t3+gap) end
+      elseif d.kind == "n3" then
+        -- White pushes black, then green, as it travels to the left.
+        local gap = 0.04
+        local max_white = d.dst and 0.99 or math.min(0.95,d.orig_t4-gap)
+        n.t3 = clamp(frac, has_inc and gap or 2*gap, max_white)
+        n.t2 = math.min(d.orig_t2,n.t3-gap)
+        if not has_inc then n.t1 = math.min(d.orig_t1,n.t2-gap) end
       elseif d.kind == "n4" then
         local cand = find_note_at(mx, my)
         if cand and cand.id ~= n.id then d.hover_dst = cand
