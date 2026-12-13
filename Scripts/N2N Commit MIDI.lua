@@ -1,5 +1,5 @@
 -- @description N2N Commit MIDI (direct output recording test)
--- @version 0.5.0
+-- @version 0.5.1
 -- @author Rock Kennedy
 -- @about Select N2N generator tracks in a checklist and record MIDI output
 --   directly on all chosen tracks in one pass with all FX enabled.
@@ -534,7 +534,17 @@ local offset=0
 local last_down=false
 local w=680
 local h=math.min(650,math.max(340,230+#rows*32))
-gfx.init("N2N Commit MIDI",w,h)
+-- Center on the display from which the user launched the action, using
+-- the native REAPER work-area API (including taskbar/menu-bar offsets).
+local mx,my=r.GetMousePosition()
+local l,t,rr,bb=r.my_getViewport(0,0,0,0,mx,my,mx+1,my+1,true)
+if type(l)=="number" and type(t)=="number" and type(rr)=="number" and type(bb)=="number" and rr>l and bb>t then
+  local x=math.max(l,math.floor(l+(rr-l-w)/2))
+  local y=math.max(t,math.floor(t+(bb-t-h)/2))
+  gfx.init("N2N Commit MIDI",w,h,0,x,y)
+else
+  gfx.init("N2N Commit MIDI",w,h)
+end
 local function text_at(x,y,label,rr,gg,bb)
   gfx.set(rr or .90,gg or .92,bb or .95,1); gfx.x=x; gfx.y=y; gfx.drawstr(label)
 end
