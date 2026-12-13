@@ -2132,7 +2132,7 @@ local function draw_regions_bar(canvas_w)
           })
 
           local fill_col = hov and mix_rgb(sec.rgb, {1,1,1}, 0.16) or sec.rgb
-          draw_bordered_roundrect(cx + 1, btn_y, cw - 2, btn_h, 7, is_sel and 2.5 or 1.0, is_sel and (CONFIG.dark_mode and {1,0.90,0.35} or {0.10,0.12,0.16}) or mix_rgb(sec.rgb,{0,0,0},0.25), fill_col, is_sel and 1.0 or 0.86)
+          draw_bordered_roundrect(cx + 1, btn_y, cw - 2, btn_h, 7, is_sel and 2.5 or 1.0, is_sel and {0.3,0.9,0.7} or mix_rgb(sec.rgb,{0,0,0},0.25), fill_col, is_sel and 1.0 or 0.86)
           if cw > 26 then
             local tc = contrast_text_col(fill_col); set_col(tc); gfx.setfont(1, "Segoe UI", is_sel and 14 or 13)
             local cnt = count_section_notes(sec.uid); local warn = (sec.overflow_cnt and sec.overflow_cnt > 0) and " [!]" or ""
