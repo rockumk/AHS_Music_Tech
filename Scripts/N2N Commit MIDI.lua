@@ -1,5 +1,5 @@
 -- @description N2N Commit MIDI (direct output recording test)
--- @version 0.10.1
+-- @version 0.10.2
 -- @author Rock Kennedy
 -- @about Select N2N generator tracks in a checklist and record MIDI output
 --   directly on all chosen tracks in one pass with all FX enabled.
@@ -688,6 +688,23 @@ cancel_capture=function()
   cleanup(false)
 end
 
+-- Use the generator track's native color for the item AND every take,
+-- including the empty live take, rather than REAPER's recording-pass colors.
+local function match_source_color(job)
+  local color=math.floor(r.GetMediaTrackInfo_Value(job.source,"I_CUSTOMCOLOR"))
+  if (color & 0x1000000)==0 then
+    local native=r.GetTrackColor(job.source)
+    color=native~=0 and (native | 0x1000000) or 0
+  end
+  for _,it in ipairs(job.items or {}) do
+    need(r.SetMediaItemInfo_Value(it,"I_CUSTOMCOLOR",color),"Could not set committed item color")
+    for n=0,r.CountTakes(it)-1 do
+      local tk=r.GetTake(it,n)
+      need(r.SetMediaItemTakeInfo_Value(tk,"I_CUSTOMCOLOR",color),"Could not set committed take color")
+    end
+    r.UpdateItemInProject(it)
+  end
+end
 local function prepare_recording(job)
   local source,generator_name=job.source,job.generator_name
   local items={}
@@ -844,6 +861,9 @@ local function complete()
       end
     end
   end
+  -- Apply color after placement, including takes created or appended to
+  -- an existing managed carrier. Do not recolor original cue items.
+  for _,job in ipairs(successes) do match_source_color(job) end
   -- Delete explicitly approved, fully contained performance items only
   -- after successful capture and placement; never delete recognized cues.
   for _,job in ipairs(successes) do
