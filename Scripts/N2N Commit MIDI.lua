@@ -1,5 +1,5 @@
 -- @description N2N Commit MIDI (direct output recording test)
--- @version 0.6.0
+-- @version 0.6.1
 -- @author Rock Kennedy
 -- @about Select N2N generator tracks in a checklist and record MIDI output
 --   directly on all chosen tracks in one pass with all FX enabled.
@@ -129,8 +129,15 @@ local old_items={}
 for i=0,r.CountSelectedMediaItems(project)-1 do old_items[#old_items+1]=r.GetSelectedMediaItem(project,i) end
 local old_tracks={}
 for i=0,r.CountSelectedTracks(project)-1 do old_tracks[#old_tracks+1]=r.GetSelectedTrack(project,i) end
-local record_modes={}
+local track_states={}
+local track_keys={"B_AUTO_RECARM","I_RECARM","I_RECMODE","I_RECMODE_FLAGS","I_RECMONITEMS","I_RECMON","I_RECINPUT","B_MUTE","I_SOLO","I_AUTOMODE"}
 local settings_restored=false
+local restore_issues={}
+local function attempt(label,fn)
+  local ok,err=pcall(fn)
+  if not ok then restore_issues[#restore_issues+1]=label..": "..tostring(err) end
+  return ok
+end
 local capture_configured=false
 local overlap_old,overlap_new
 local record_configured=false
@@ -141,6 +148,9 @@ local old_master_volume=r.GetMediaTrackInfo_Value(master,"D_VOL")
 local fast_rate_changed=false
 local master_volume_changed=false
 local old_cursor=r.GetCursorPositionEx(project)
+local old_view_a,old_view_b=r.GetSet_ArrangeView2(project,false,0,0,0,0)
+local old_time_a,old_time_b=r.GetSet_LoopTimeRange2(project,false,false,0,0,false)
+local old_loop_a,old_loop_b=r.GetSet_LoopTimeRange2(project,false,true,0,0,false)
 local old_repeat=r.GetSetRepeatEx(project,-1)
 local old_record_action
 for _,id in ipairs({40252,40076,40253}) do
@@ -229,6 +239,24 @@ local function find_overlap_actions()
     end
   end
 end
+local function restore_track_state(v)
+  if not valid_track(v.track) then
+    restore_issues[#restore_issues+1]="Missing original track: "..v.name
+    return
+  end
+  -- Auto-arm is restored after selection, and explicit arm state last.
+  for _,key in ipairs(track_keys) do
+    if key~="B_AUTO_RECARM" and key~="I_RECARM" then
+      local value=v.values[key]
+      if r.GetMediaTrackInfo_Value(v.track,key)~=value then
+        attempt(v.name.." "..key,function()
+          need(r.SetMediaTrackInfo_Value(v.track,key,value),"Could not restore")
+          need(r.GetMediaTrackInfo_Value(v.track,key)==value,"Readback differs")
+        end)
+      end
+    end
+  end
+end
 local function restore_selection()
   if not project_exists() then return end
   r.SelectAllMediaItems(project,false)
@@ -282,76 +310,118 @@ local function clear_owner()
   end
 end
 local function stop_capture()
-  if started and project_exists() and (r.GetPlayStateEx(project)&5)~=0 then
+  if started and project_exists() and (r.GetPlayStateEx(project)&7)~=0 then
     r.Main_OnCommandEx(40667,0,project) -- Stop, save recorded media
   end
   started=false
 end
 local function restore_capture_settings()
-  if not project_exists() then return end
-  if settings_restored then return end
-  -- Playrate is a current-project control. Restore it on the correct
-  -- project even if the user switched tabs and triggered cancellation.
+  if not project_exists() or settings_restored then return end
   if fast_rate_changed then
-    local current=r.EnumProjects(-1,"")
-    if current~=project then r.SelectProjectInstance(project) end
-    r.CSurf_OnPlayRateChange(old_rate)
-    if current~=project and current then r.SelectProjectInstance(current) end
-    fast_rate_changed=false
+    attempt("Master playrate",function()
+      local current=r.EnumProjects(-1,"")
+      if current~=project then r.SelectProjectInstance(project) end
+      local ok,err=pcall(function()
+        r.CSurf_OnPlayRateChange(old_rate)
+        need(math.abs(r.Master_GetPlayRate(project)-old_rate)<0.001,"Readback differs")
+      end)
+      if current~=project and current then r.SelectProjectInstance(current) end
+      if not ok then error(err,0) end
+      fast_rate_changed=false
+    end)
   end
   if master_volume_changed then
-    if valid_track(master) then r.SetMediaTrackInfo_Value(master,"D_VOL",old_master_volume) end
-    master_volume_changed=false
+    attempt("Master volume",function()
+      need(r.SetMediaTrackInfo_Value(master,"D_VOL",old_master_volume),"Could not restore")
+      need(math.abs(r.GetMediaTrackInfo_Value(master,"D_VOL")-old_master_volume)<1e-8,"Readback differs")
+      master_volume_changed=false
+    end)
+  end
+  for _,v in ipairs(track_states) do restore_track_state(v) end
+  if overlap_old and overlap_new and overlap_old~=overlap_new and capture_configured then
+    attempt("Recording overlap mode",function()
+      r.Main_OnCommandEx(overlap_old,0,project)
+      need(r.GetToggleCommandStateEx(0,overlap_old)==1,"Readback differs")
+    end)
+  end
+  if repeat_configured then attempt("Repeat",function() r.GetSetRepeatEx(project,old_repeat); need(r.GetSetRepeatEx(project,-1)==old_repeat,"Readback differs") end) end
+  if record_configured and old_record_action and old_record_action~=40252 then
+    attempt("Recording mode",function()
+      r.Main_OnCommandEx(old_record_action,0,project)
+      need(r.GetToggleCommandStateEx(0,old_record_action)==1,"Readback differs")
+    end)
   end
   settings_restored=true
-  for _,job in ipairs(jobs) do
-    if valid_track(job.source) then
-      for _,key in ipairs({"B_AUTO_RECARM","I_RECMODE_FLAGS","I_RECMONITEMS","I_RECMODE","I_RECARM"}) do
-        if job.source_settings[key]~=nil then r.SetMediaTrackInfo_Value(job.source,key,job.source_settings[key]) end
+end
+local function restore_view_and_arming()
+  if not project_exists() or not undo_open then return end
+  -- Prevent auto-arm from changing another track when restoring selection.
+  for _,v in ipairs(track_states) do
+    if valid_track(v.track) then
+      attempt(v.name.." temporarily disable auto-arm",function()
+        if r.GetMediaTrackInfo_Value(v.track,"B_AUTO_RECARM")~=0 then r.SetMediaTrackInfo_Value(v.track,"B_AUTO_RECARM",0) end
+      end)
+    end
+  end
+  attempt("Original selection",restore_selection)
+  for _,v in ipairs(track_states) do
+    if valid_track(v.track) then
+      for _,key in ipairs({"B_AUTO_RECARM","I_RECARM"}) do
+        attempt(v.name.." "..key,function()
+          local value=v.values[key]
+          if r.GetMediaTrackInfo_Value(v.track,key)~=value then
+            need(r.SetMediaTrackInfo_Value(v.track,key,value),"Could not restore")
+            need(r.GetMediaTrackInfo_Value(v.track,key)==value,"Readback differs")
+          end
+        end)
       end
     end
   end
-  for _,v in ipairs(record_modes) do
-    if valid_track(v.track) and r.GetMediaTrackInfo_Value(v.track,"I_RECMODE")==2 then
-      r.SetMediaTrackInfo_Value(v.track,"I_RECMODE",v.mode)
-    end
-  end
-  record_modes={}
-  if overlap_old and overlap_new and overlap_old~=overlap_new and capture_configured then r.Main_OnCommandEx(overlap_old,0,project) end
-  if repeat_configured then r.GetSetRepeatEx(project,old_repeat) end
-  if record_configured and old_record_action and old_record_action~=40252 then r.Main_OnCommandEx(old_record_action,0,project) end
-  if record_configured then r.SetEditCurPos2(project,old_cursor,false,false) end
+  attempt("Time selection / loop range",function()
+    r.GetSet_LoopTimeRange2(project,true,false,old_time_a,old_time_b,false)
+    r.GetSet_LoopTimeRange2(project,true,true,old_loop_a,old_loop_b,false)
+  end)
+  attempt("Edit cursor / arrange view",function()
+    r.SetEditCurPos2(project,old_cursor,false,false)
+    r.GetSet_ArrangeView2(project,true,0,0,old_view_a,old_view_b)
+  end)
 end
 local function cleanup(success)
   if finished then return end
   finished=true
   if project_exists() then
-    stop_capture()
-    restore_capture_settings()
+    attempt("Stop transport",stop_capture)
+    attempt("Restore capture settings",restore_capture_settings)
     if not success then
       for _,job in ipairs(jobs) do
         local source=job.source
-        local new_items=new_source_items(job)
-        local recovered=recover_originals(job)
-        if recovered and valid_track(source) then
-          for _,it in ipairs(new_items) do
-            if valid_item(it) and not job.source_guids[item_guid(it)] then r.DeleteTrackMediaItem(source,it) end
+        attempt("Recover "..job.name,function()
+          local new_items=new_source_items(job)
+          local recovered=recover_originals(job)
+          if recovered and valid_track(source) then
+            for _,it in ipairs(new_items) do
+              if valid_item(it) and not job.source_guids[item_guid(it)] then r.DeleteTrackMediaItem(source,it) end
+            end
           end
-        elseif job.snapshot_ready then
-          r.ShowConsoleMsg("N2N Commit MIDI: recovery could not be verified for "..job.name..". Use Undo and inspect the source track.\n")
-        end
-        if valid_track(job.dest) and recovered then r.DeleteTrack(job.dest); job.dest=nil end
-        if valid_track(source) then r.SetMediaTrackInfo_Value(source,"B_MUTE",job.original_mute) end
+          if valid_track(job.dest) and recovered then r.DeleteTrack(job.dest); job.dest=nil end
+          if valid_track(source) then r.SetMediaTrackInfo_Value(source,"B_MUTE",job.original_mute) end
+          need(recovered,"Original item recovery could not be verified; inspect source track")
+        end)
       end
-      restore_selection()
     end
+    attempt("Restore view and arming",restore_view_and_arming)
     if undo_open then
-      r.Undo_EndBlock2(project,success and "N2N Commit MIDI — editable instrument copy" or "N2N Commit MIDI (cancelled or failed)",-1)
+      attempt("Close undo block",function()
+        r.Undo_EndBlock2(project,success and "N2N Commit MIDI" or "N2N Commit MIDI (cancelled or failed)",-1)
+      end)
       undo_open=false
     end
     r.TrackList_AdjustWindows(false); r.UpdateArrange()
   end
   clear_owner()
+  if #restore_issues>0 then
+    message("Restoration warning — inspect the project before continuing.\n\n"..table.concat(restore_issues,"\n").."\n\nUse REAPER Undo if needed.")
+  end
 end
 r.atexit(function() cleanup(false) end)
 local function abort(reason)
@@ -412,6 +482,7 @@ end
 local function complete()
   stop_capture()
   restore_capture_settings()
+  need(#restore_issues==0,"Temporary settings could not be fully restored. Cancelling commit.")
   -- Validate every source before changing any recorded material.
   for _,job in ipairs(jobs) do
     need(valid_track(job.source),"Source track disappeared: "..job.name)
@@ -451,12 +522,7 @@ local function complete()
       r.SetMediaTrackInfo_Value(job.dest,"B_MUTE",0)
     end
   end
-  r.SelectAllMediaItems(project,false)
-  for i=0,r.CountTracks(project)-1 do r.SetTrackSelected(r.GetTrack(project,i),false) end
-  for _,job in ipairs(successes) do
-    r.SetTrackSelected(job.dest,true)
-    for _,it in ipairs(job.items) do if valid_item(it) then r.SetMediaItemSelected(it,true) end end
-  end
+  -- Preserve the original selection rather than automatically selecting copies.
   cleanup(true)
 end
 local function poll()
@@ -481,6 +547,22 @@ local function poll()
 end
 local ok,err=xpcall(function()
   need(old_record_action~=nil,"Could not identify REAPER's current recording mode.")
+  -- Do not run playback in a mode that can write or preview automation.
+  local global_auto=r.GetGlobalAutomationOverride()
+  need(global_auto==-1 or global_auto==0 or global_auto==1 or global_auto==5,"Switch global automation to Read/Trim before committing MIDI.")
+  if global_auto==-1 then
+    need(r.GetMediaTrackInfo_Value(master,"I_AUTOMODE")<=1,"Switch master automation to Read/Trim before committing MIDI.")
+    for i=0,r.CountTracks(project)-1 do
+      local tr=r.GetTrack(project,i)
+      need(r.GetMediaTrackInfo_Value(tr,"I_AUTOMODE")<=1,"Switch automation to Read/Trim on "..trackname(tr).." before committing MIDI.")
+    end
+  end
+  for i=0,r.CountTracks(project)-1 do
+    local tr=r.GetTrack(project,i)
+    local v={track=tr,name=trackname(tr),values={}}
+    for _,key in ipairs(track_keys) do v.values[key]=r.GetMediaTrackInfo_Value(tr,key) end
+    track_states[#track_states+1]=v
+  end
   r.Undo_BeginBlock2(project); undo_open=true
   -- Snapshot source media before REAPER records into the existing track.
   -- Never rely on selected items after recording to identify the new material.
@@ -511,15 +593,8 @@ local ok,err=xpcall(function()
     if not chosen[tr] then
       local mode=r.GetMediaTrackInfo_Value(tr,"I_RECMODE")
       if mode~=2 then
-        record_modes[#record_modes+1]={track=tr,mode=mode}
-        r.SetMediaTrackInfo_Value(tr,"I_RECMODE",2)
+        need(r.SetMediaTrackInfo_Value(tr,"I_RECMODE",2) and r.GetMediaTrackInfo_Value(tr,"I_RECMODE")==2,"Could not protect non-selected track "..trackname(tr))
       end
-    end
-  end
-  -- Snapshot all source settings before changing any of them (grouped tracks).
-  for _,job in ipairs(jobs) do
-    for _,key in ipairs({"B_AUTO_RECARM","I_RECMODE_FLAGS","I_RECMONITEMS","I_RECMODE","I_RECARM"}) do
-      job.source_settings[key]=r.GetMediaTrackInfo_Value(job.source,key)
     end
   end
   for _,job in ipairs(jobs) do
@@ -552,6 +627,12 @@ local ok,err=xpcall(function()
     fast_rate_changed=true
     r.CSurf_OnPlayRateChange(old_rate*2)
     need(math.abs(r.Master_GetPlayRate(project)-old_rate*2)<0.001,"REAPER did not accept the 2x playback rate.")
+  end
+  -- Verify every track after arming in case grouping affected another track.
+  for _,v in ipairs(track_states) do
+    local expected=chosen[v.track] and 4 or 2
+    need(r.GetMediaTrackInfo_Value(v.track,"I_RECMODE")==expected,"Recording setup changed unexpectedly on "..v.name)
+    if chosen[v.track] then need(r.GetMediaTrackInfo_Value(v.track,"I_RECARM")==1,"Record arm changed unexpectedly on "..v.name) end
   end
   r.TrackList_AdjustWindows(false); r.UpdateArrange()
   started=true; setup_done=r.time_precise()
