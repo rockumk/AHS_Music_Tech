@@ -3204,14 +3204,63 @@ local function draw_transport_bar(canvas_w)
   gfx.setfont(1,"Segoe UI",12);set_col(CONFIG.dark_mode and {.64,.68,.75} or {.42,.45,.52});draw_text_right(state.status_msg,tx+6,ty,math.max(0,canvas_w-tx-22),th)
 end
 
+function state.capture_settings()
+  -- Capture current values, not just the last saved preferences. Keep project
+  -- content, track identifiers, window position and transient scroll offsets out.
+  local groups = {
+    {"Appearance and geometry",
+      "in_scale_h","harmony_border_style","harm_h_frac","harm_pad_l","harm_pad_r","harm_round",
+      "note_h_frac","note_pad_l","note_pad_r","note_round_frac","loupe_size_pct","px_per_qn","v_scale",
+      "win_w","win_h","use_frameless","show_vel_lane"},
+    {"Editing and navigation",
+      "view_mode","grid_idx","triplet","snap","auto_scroll","tool","default_vel","phrase_paste_mode",
+      "lane_mode","lane_cc_num"},
+    {"Playback and MIDI",
+      "performance_nudge_ms","groove_enabled","groove_unit","swing_from_gmem","swing_pct","swing_div",
+      "harmony_source","mpe_enabled","mpe_bend_range","mpe_release_tail_ms"}
+  }
+  local lines = {"N2N Topline v6.1 - Current settings for proposed defaults", ""}
+  for _,group in ipairs(groups) do
+    lines[#lines+1]="["..group[1].."]"
+    if group[1]=="Appearance and geometry" then
+      lines[#lines+1]="dark_mode = "..tostring(CONFIG.dark_mode)
+    end
+    for i=2,#group do
+      local key=group[i]
+      if state[key]~=nil then lines[#lines+1]=key.." = "..tostring(state[key]) end
+    end
+    if group[1]=="Editing and navigation" then
+      lines[#lines+1]="grid_label = "..CONFIG.grid_options[state.grid_idx].label
+      for _,key in ipairs({"v_scroll","h_scroll","h_zoom","v_zoom"}) do
+        lines[#lines+1]="wheel_"..key.." = "..tostring(state.wheel_mods[key])
+      end
+    end
+    lines[#lines+1]=""
+  end
+  local report=table.concat(lines,"\n")
+  if reaper.CF_SetClipboard then
+    local ok=pcall(reaper.CF_SetClipboard,report)
+    if ok then
+      state.status_msg="Settings copied to clipboard."
+      state.settings_captured_until=reaper.time_precise()+3
+      return
+    end
+  end
+  reaper.ShowConsoleMsg("\n"..report.."\n")
+  state.status_msg="Settings printed to REAPER console."
+  reaper.ShowMessageBox("Clipboard access requires SWS. Your settings are in the REAPER ReaScript console; select and copy the report.","Capture Settings",0)
+end
+
 local function draw_lanes_drawer()
   state.legend_hover_pitch=nil
   if not state.show_drawer then return end
   local dx, dy, dh = gfx.w - state.drawer_w, state.titlebar_h + state.toolbar_h, gfx.h - (state.titlebar_h + state.toolbar_h)
   set_col(CONFIG.dark_mode and {0.15,0.16,0.20} or {0.97,0.97,0.99}); gfx.rect(dx, dy, state.drawer_w, dh, 1)
   set_col(CONFIG.dark_mode and {0.25,0.27,0.32} or {0.84,0.86,0.90}); gfx.line(dx, dy, dx, gfx.h)
-  gfx.setfont(1, "Segoe UI", 15); set_col(CONFIG.dark_mode and {0.92,0.94,0.97} or {0.16,0.18,0.22}); draw_text_left("Preferences", dx + 14, dy + 6, state.drawer_w - 28, 22)
+  gfx.setfont(1, "Segoe UI", 15); set_col(CONFIG.dark_mode and {0.92,0.94,0.97} or {0.16,0.18,0.22}); draw_text_left("Preferences", dx + 14, dy + 6, state.drawer_w - 230, 22)
 
+  local captured = (state.settings_captured_until or 0)>reaper.time_precise()
+  register_btn("capture_settings",dx+state.drawer_w-214,dy+5,200,24,captured and "Settings Copied!" or "Capture Settings to Clipboard",captured,state.capture_settings,{0.18,0.56,0.34})
   local y, hw = dy + 32, (state.drawer_w - 34) * 0.5
   draw_slider("loupe_size_pct", dx+14, y, state.drawer_w-28, 22, state.loupe_size_pct, 55, 145, "Zoom Loupe Size", "%s: %d%%", function(v) state.loupe_size_pct=math.floor(v/5+0.5)*5 end); y=y+25
   draw_slider("in_scale_h", dx + 14, y, state.drawer_w - 28, 22, state.in_scale_h, 16, 64, "Lane Height (Locked)", "%s: %d px", function(v) state.in_scale_h = math.floor(v + 0.5); rebuild_row_layout() end); y = y + 25
