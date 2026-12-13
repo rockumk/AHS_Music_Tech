@@ -1,8 +1,9 @@
 -- @description N2N Commit MIDI (direct output recording test)
--- @version 0.3.0
+-- @version 0.4.0
 -- @author Rock Kennedy
--- @about Record MIDI output directly on the original track with all FX enabled,
---   then move the new recording to a clean instrument-track copy.
+-- @about Select N2N generator tracks in a checklist and record MIDI output
+--   directly on all chosen tracks in one pass with all FX enabled.
+--   Move each recording to its own clean instrument-track copy.
 --   Existing items and generator patterns are retained.
 --   TEST ONLY; do not distribute to classrooms before validation.
 
@@ -22,40 +23,60 @@ local function n2n_fx(n)
   return n:find("n2n ",1,true)~=nil
 end
 if r.GetPlayState()~=0 then message("Stop playback before committing MIDI."); return end
-if r.CountSelectedTracks(project)~=1 then message("Select exactly one MIDI generator track."); return end
-local source=r.GetSelectedTrack(project,0)
-if r.GetMediaTrackInfo_Value(source,"I_FOLDERDEPTH")>0 then message("Select a generator track rather than a folder parent."); return end
-if r.GetMediaTrackInfo_Value(source,"B_MUTE")~=0 then message("Unmute the source generator before capturing it."); return end
-if r.GetMediaTrackInfo_Value(source,"I_FXEN")==0 then message("Enable the source track FX before capturing."); return end
-local fx_count=r.TrackFX_GetCount(source)
-if fx_count==0 then message("The selected track has no FX."); return end
-local boundary,recognized=nil,0
-for i=0,fx_count-1 do
-  if n2n_generator(fxname(source,i)) and r.TrackFX_GetEnabled(source,i) and not r.TrackFX_GetOffline(source,i) then
-    boundary=i; recognized=recognized+1
+local function inspect_track(tr)
+  local count,active,boundary=0,0,nil
+  local kind
+  local fx_count=r.TrackFX_GetCount(tr)
+  for i=0,fx_count-1 do
+    local name=fxname(tr,i)
+    if n2n_generator(name) then
+      count=count+1
+      if r.TrackFX_GetEnabled(tr,i) and not r.TrackFX_GetOffline(tr,i) then
+        active=active+1; boundary=i; kind=name
+      end
+      kind=kind or name
+    end
   end
+  if count==0 then return nil end
+  local reason
+  if r.GetMediaTrackInfo_Value(tr,"I_FOLDERDEPTH")>0 then reason="Folder parent"
+  elseif r.GetMediaTrackInfo_Value(tr,"B_MUTE")~=0 then reason="Muted"
+  elseif r.GetMediaTrackInfo_Value(tr,"I_FXEN")==0 then reason="FX disabled"
+  elseif r.GetMediaTrackInfo_Value(tr,"I_FREEMODE")==2 then reason="Fixed lanes"
+  elseif active==0 then reason="Generator bypassed/offline"
+  elseif active>1 then reason="Multiple active generators" end
+  local label=kind:lower():gsub("[_%-]"," ")
+  local typ=label:find("drum arranger",1,true) and "Drum Arranger" or label:find("n2n step",1,true) and "Step" or "Arp"
+  return {source=tr,fx_count=fx_count,boundary=boundary,generator_name=kind,type=typ,
+    guid=r.GetTrackGUID(tr),name=trackname(tr),number=math.floor(r.GetMediaTrackInfo_Value(tr,"IP_TRACKNUMBER")),
+    reason=reason,checked=not reason and r.IsTrackSelected(tr)}
 end
-if recognized>1 then message("This test version supports one active N2N generator per track."); return end
-if not boundary then
-  local names={}
-  for i=0,fx_count-1 do names[#names+1]=string.format("%d: %s",i+1,fxname(source,i)) end
-  local ok,answer=r.GetUserInputs(title,1,"Last MIDI-generating FX number:", "")
-  if not ok then return end
-  local v=tonumber(answer)
-  if not v or v%1~=0 or v<1 or v>fx_count then message("Invalid FX number.\n\n"..table.concat(names,"\n")); return end
-  boundary=v-1
-  if not r.TrackFX_GetEnabled(source,boundary) or r.TrackFX_GetOffline(source,boundary) then message("The selected FX is disabled or offline."); return end
+
+local rows={}
+for i=0,r.CountTracks(project)-1 do
+  local row=inspect_track(r.GetTrack(project,i))
+  if row then rows[#rows+1]=row end
 end
-local generator_name=fxname(source,boundary)
+local eligible=0
+for _,row in ipairs(rows) do if not row.reason then eligible=eligible+1 end end
 local a,b=r.GetSet_LoopTimeRange2(project,false,false,0,0,false)
 local selected_range=b>a+0.0001
 if not selected_range then a,b=0,r.GetProjectLength(project) end
 if b<=a+0.0001 then message("Set a time selection covering the desired song or section."); return end
 
-local range=string.format("%.2f–%.2f sec",a,b)
-local prompt="Capture "..generator_name.." on ["..trackname(source).."]?\nRange: "..range..
-  "\n\nThis version plays the selected range in real time and records MIDI output. The original generator and its input routing remain in place. All instruments and effects remain enabled. Stop playback early to cancel.\n\nDo not change tracks, recording settings or project tabs during capture."
-if r.MB(prompt,title,4)~=6 then return end
+local function run_capture(jobs)
+if #jobs==0 then return end
+if r.EnumProjects(-1,"")~=project or r.GetPlayState()~=0 then message("Project changed or transport running. Reopen Commit MIDI."); return end
+local chosen={}
+for _,job in ipairs(jobs) do
+  local tr=job.source
+  if not r.ValidatePtr2(project,tr,"MediaTrack*") or r.GetTrackGUID(tr)~=job.guid then message("Track list changed. Reopen Commit MIDI."); return end
+  local fresh=inspect_track(tr)
+  if not fresh or fresh.reason or fresh.boundary~=job.boundary or fresh.fx_count~=job.fx_count then message("A generator changed. Reopen Commit MIDI."); return end
+  chosen[tr]=job
+  job.original_mute=r.GetMediaTrackInfo_Value(tr,"B_MUTE")
+  job.source_settings={}; job.source_items={}; job.source_guids={}; job.capture_items={}
+end
 
 -- Fail before altering anything if an earlier copy of the service is running.
 local sec="N2N_COMMIT_MIDI"
@@ -70,24 +91,17 @@ for i=0,r.CountSelectedMediaItems(project)-1 do old_items[#old_items+1]=r.GetSel
 local old_tracks={}
 for i=0,r.CountSelectedTracks(project)-1 do old_tracks[#old_tracks+1]=r.GetSelectedTrack(project,i) end
 local record_modes={}
-local dest=nil
-local source_settings={}
-local source_items={}
-local source_guids={}
-local capture_items={}
 local settings_restored=false
 local capture_configured=false
 local overlap_old,overlap_new
 local record_configured=false
 local repeat_configured=false
-local snapshot_ready=false
 local old_cursor=r.GetCursorPositionEx(project)
 local old_repeat=r.GetSetRepeatEx(project,-1)
 local old_record_action
 for _,id in ipairs({40252,40076,40253}) do
   if r.GetToggleCommandStateEx(0,id)==1 then old_record_action=id; break end
 end
-local original_mute=r.GetMediaTrackInfo_Value(source,"B_MUTE")
 local finished,started,undo_open,setup_done=false,false,false,false
 local last_pos=a
 local function project_exists()
@@ -111,9 +125,10 @@ local function active_take_guid(it)
   local _,g=r.GetSetMediaItemTakeInfo_String(take,"GUID","",false)
   return g
 end
-local function new_source_items()
+local function new_source_items(job)
+  local source,source_guids=job.source,job.source_guids
   local items={}
-  if snapshot_ready and valid_track(source) then
+  if job.snapshot_ready and valid_track(source) then
     for i=0,r.CountTrackMediaItems(source)-1 do
       local it=r.GetTrackMediaItem(source,i)
       if not source_guids[item_guid(it)] then items[#items+1]=it end
@@ -121,7 +136,8 @@ local function new_source_items()
   end
   return items
 end
-local function originals_intact()
+local function originals_intact(job)
+  local source,source_guids=job.source,job.source_guids
   if not valid_track(source) then return false end
   local seen={}
   for i=0,r.CountTrackMediaItems(source)-1 do
@@ -138,9 +154,11 @@ local function originals_intact()
   for g in pairs(source_guids) do if not seen[g] then return false end end
   return true
 end
-local function recover_originals()
-  if not snapshot_ready or not valid_track(source) then return true end
-  if originals_intact() then return true end
+local function recover_originals(job)
+  local source,source_guids,source_items=job.source,job.source_guids,job.source_items
+  if not job.snapshot_ready then return true end
+  if not valid_track(source) then return false end
+  if originals_intact(job) then return true end
   -- Only used if REAPER unexpectedly alters the original item structure.
   local found={}
   for i=0,r.CountTrackMediaItems(source)-1 do
@@ -152,7 +170,7 @@ local function recover_originals()
     local it=found[v.guid] or r.AddMediaItemToTrack(source)
     if not it or not r.SetItemStateChunk(it,v.chunk,false) then ok=false end
   end
-  return ok and originals_intact()
+  return ok and originals_intact(job)
 end
 local function find_overlap_actions()
   local section=r.SectionFromUniqueID(0)
@@ -161,8 +179,8 @@ local function find_overlap_actions()
     local id,name=r.kbd_enumerateActions(section,i)
     if not id or id==0 then break end
     local n=(name or ""):lower()
-    if n:find("new recording",1,true) and (n:find("creates new media items",1,true) or n:find("splits existing items",1,true) or n:find("trims existing items",1,true)) then
-      if n:find("creates new media items",1,true) and not n:find("splits existing",1,true) then overlap_new=id end
+    if n:find("new recording",1,true) and (n:find("new media items",1,true) or n:find("splits existing items",1,true) or n:find("trims existing items",1,true) or n:find("new takes",1,true)) then
+      if n:find("new media items",1,true) and not n:find("splits existing",1,true) and not n:find("trims existing",1,true) then overlap_new=id end
       if r.GetToggleCommandStateEx(0,id)==1 then overlap_old=id end
     end
   end
@@ -174,13 +192,15 @@ local function restore_selection()
   for _,tr in ipairs(old_tracks) do if valid_track(tr) then r.SetTrackSelected(tr,true) end end
   for _,it in ipairs(old_items) do if valid_item(it) then r.SetMediaItemSelected(it,true) end end
 end
-local function clone_mix_and_fx()
+local function clone_mix_and_fx(job)
+  local source,boundary,fx_count=job.source,job.boundary,job.fx_count
   -- Insert immediately BEFORE the original, so even a folder-closing leaf
   -- retains its original folder-depth marker. Never duplicate managed GUIDs,
   -- instance IDs, source items, track groups, or N2N registration metadata.
   local index=math.floor(r.GetMediaTrackInfo_Value(source,"IP_TRACKNUMBER"))-1
   r.InsertTrackAtIndex(index,false)
-  dest=r.GetTrack(project,index)
+  local dest=r.GetTrack(project,index)
+  job.dest=dest
   need(valid_track(dest) and dest~=source,"Could not create destination track.")
   r.GetSetMediaTrackInfo_String(dest,"P_NAME",trackname(source).." — MIDI",true)
   for _,key in ipairs({"D_VOL","D_PAN","D_WIDTH","D_DUALPANL","D_DUALPANR","I_PANMODE","D_PANLAW","I_NCHAN","B_MAINSEND","C_MAINSEND_OFFS","C_MAINSEND_NCH","I_CUSTOMCOLOR","I_PHASE"}) do
@@ -227,9 +247,11 @@ local function restore_capture_settings()
   if not project_exists() then return end
   if settings_restored then return end
   settings_restored=true
-  if valid_track(source) then
-    for _,key in ipairs({"B_AUTO_RECARM","I_RECMODE_FLAGS","I_RECMONITEMS","I_RECMODE","I_RECARM"}) do
-      if source_settings[key]~=nil then r.SetMediaTrackInfo_Value(source,key,source_settings[key]) end
+  for _,job in ipairs(jobs) do
+    if valid_track(job.source) then
+      for _,key in ipairs({"B_AUTO_RECARM","I_RECMODE_FLAGS","I_RECMONITEMS","I_RECMODE","I_RECARM"}) do
+        if job.source_settings[key]~=nil then r.SetMediaTrackInfo_Value(job.source,key,job.source_settings[key]) end
+      end
     end
   end
   for _,v in ipairs(record_modes) do
@@ -250,18 +272,20 @@ local function cleanup(success)
     stop_capture()
     restore_capture_settings()
     if not success then
-      -- Restore original items before removing the newly recorded items.
-      local new_items=new_source_items()
-      local recovered=recover_originals()
-      if recovered and valid_track(source) then
-        for _,it in ipairs(new_items) do
-          if valid_item(it) and not source_guids[item_guid(it)] then r.DeleteTrackMediaItem(source,it) end
+      for _,job in ipairs(jobs) do
+        local source=job.source
+        local new_items=new_source_items(job)
+        local recovered=recover_originals(job)
+        if recovered and valid_track(source) then
+          for _,it in ipairs(new_items) do
+            if valid_item(it) and not job.source_guids[item_guid(it)] then r.DeleteTrackMediaItem(source,it) end
+          end
+        elseif job.snapshot_ready then
+          r.ShowConsoleMsg("N2N Commit MIDI: recovery could not be verified for "..job.name..". Use Undo and inspect the source track.\n")
         end
-      elseif snapshot_ready then
-        r.ShowConsoleMsg("N2N Commit MIDI: original item recovery could not be verified. Use Undo and inspect the source track.\n")
+        if valid_track(job.dest) and recovered then r.DeleteTrack(job.dest); job.dest=nil end
+        if valid_track(source) then r.SetMediaTrackInfo_Value(source,"B_MUTE",job.original_mute) end
       end
-      if valid_track(dest) and recovered then r.DeleteTrack(dest); dest=nil end
-      if valid_track(source) then r.SetMediaTrackInfo_Value(source,"B_MUTE",original_mute) end
       restore_selection()
     end
     if undo_open then
@@ -278,16 +302,11 @@ local function abort(reason)
   message(reason)
 end
 
-local function complete()
-  stop_capture()
-  restore_capture_settings()
-  need(valid_track(source),"Source track disappeared.")
-  need(originals_intact(),"REAPER changed an existing item. Cancelling to protect original content.")
-  capture_items=new_source_items()
-  need(#capture_items>0,"No new MIDI items recorded. Check generator playback and output record mode.")
+local function prepare_recording(job)
+  local source,generator_name=job.source,job.generator_name
   local items={}
   local notes,cc,cues=0,0,0
-  for _,it in ipairs(capture_items) do
+  for _,it in ipairs(new_source_items(job)) do
     local take=r.GetActiveTake(it)
     if take and r.TakeIsMIDI(take) then
       local _,nc,ce=r.MIDI_CountEvts(take)
@@ -329,23 +348,58 @@ local function complete()
     else error("Unexpected non-MIDI recording; cancelling.",0)
     end
   end
-  need(notes>cues,"No musical notes captured. Original preserved. Check whether the generator is sounding during normal playback.")
-  clone_mix_and_fx()
-  for _,it in ipairs(items) do
-    need(r.MoveMediaItemToTrack(it,dest),"Could not move recorded MIDI to the new track.")
-    r.UpdateItemInProject(it)
+  job.items=items
+  job.notes,job.cc,job.cues=notes,cc,cues
+end
+
+local function complete()
+  stop_capture()
+  restore_capture_settings()
+  -- Validate every source before changing any recorded material.
+  for _,job in ipairs(jobs) do
+    need(valid_track(job.source),"Source track disappeared: "..job.name)
+    need(originals_intact(job),"REAPER changed an existing item on "..job.name..". Cancelling to protect original content.")
   end
-  -- Keep both tracks safe until the user explicitly chooses which to hear.
-  local result=string.format("Captured %d notes and %d CC/expression events.\n\n",notes,cc)
-  if cues>0 then result=result..string.format("Warning: %d possible internal cue notes remain; inspect the MIDI.\n\n",cues) end
-  if selected_range then result=result.."Switching mutes the original for the ENTIRE song, including outside the captured range.\n\n" end
-  result=result.."Switch to the MIDI copy?\nYes = mute original, activate copy.\nNo = keep original audible, copy muted."
+  local successes={}
+  local report={}
+  for _,job in ipairs(jobs) do
+    prepare_recording(job)
+    if job.notes>job.cues then
+      successes[#successes+1]=job
+      report[#report+1]=string.format("%s: %d notes, %d CC/expression%s",job.name,job.notes,job.cc,job.cues>0 and string.format(" (%d possible cue notes; inspect)",job.cues) or "")
+    else
+      report[#report+1]=job.name..": no musical notes — original retained"
+    end
+  end
+  need(#successes>0,"No musical notes captured on any checked track. Original tracks preserved.")
+  for _,job in ipairs(jobs) do
+    if job.notes>job.cues then
+      clone_mix_and_fx(job)
+      for _,it in ipairs(job.items) do
+        need(r.MoveMediaItemToTrack(it,job.dest),"Could not move recorded MIDI for "..job.name)
+        r.UpdateItemInProject(it)
+      end
+    else
+      for _,it in ipairs(new_source_items(job)) do
+        if valid_item(it) then r.DeleteTrackMediaItem(job.source,it) end
+      end
+    end
+  end
+  local result=string.format("Created %d MIDI track(s).\n\n",#successes)..table.concat(report,"\n").."\n\n"
+  if selected_range then result=result.."Switching mutes the successful original tracks for the ENTIRE song, including outside the captured range.\n\n" end
+  result=result.."Switch to the MIDI copies?\nYes = mute successful originals, activate copies.\nNo = keep originals audible, copies muted."
   if r.MB(result,title,4)==6 then
-    r.SetMediaTrackInfo_Value(source,"B_MUTE",1)
-    r.SetMediaTrackInfo_Value(dest,"B_MUTE",0)
+    for _,job in ipairs(successes) do
+      r.SetMediaTrackInfo_Value(job.source,"B_MUTE",1)
+      r.SetMediaTrackInfo_Value(job.dest,"B_MUTE",0)
+    end
   end
-  r.SelectAllMediaItems(project,false); r.SetOnlyTrackSelected(dest)
-  for _,it in ipairs(items) do if valid_item(it) then r.SetMediaItemSelected(it,true) end end
+  r.SelectAllMediaItems(project,false)
+  for i=0,r.CountTracks(project)-1 do r.SetTrackSelected(r.GetTrack(project,i),false) end
+  for _,job in ipairs(successes) do
+    r.SetTrackSelected(job.dest,true)
+    for _,it in ipairs(job.items) do if valid_item(it) then r.SetMediaItemSelected(it,true) end end
+  end
   cleanup(true)
 end
 local function poll()
@@ -353,7 +407,7 @@ local function poll()
   r.SetExtState(sec,"heartbeat",tostring(r.time_precise()),false)
   local ok,err=xpcall(function()
     need(project_exists() and r.EnumProjects(-1,"")==project,"Project switched; capture cancelled.")
-    need(valid_track(source),"Source track was removed; capture cancelled.")
+    for _,job in ipairs(jobs) do need(valid_track(job.source),"Source track was removed; capture cancelled.") end
     local ps=r.GetPlayStateEx(project)
     local pos=r.GetPlayPositionEx(project)
     if (ps&4)~=0 then
@@ -373,18 +427,22 @@ local ok,err=xpcall(function()
   r.Undo_BeginBlock2(project); undo_open=true
   -- Snapshot source media before REAPER records into the existing track.
   -- Never rely on selected items after recording to identify the new material.
-  need(r.GetMediaTrackInfo_Value(source,"I_FREEMODE")~=2,"Fixed item lanes/comping are not supported in this test. Use a conventional generator track.")
-  for i=0,r.CountTrackMediaItems(source)-1 do
-    local it=r.GetTrackMediaItem(source,i)
-    local g=item_guid(it)
-    local ok,chunk=r.GetItemStateChunk(it,"",false)
-    need(ok and g and g~="","Could not snapshot original MIDI items safely.")
-    local v={guid=g,chunk=chunk,pos=r.GetMediaItemInfo_Value(it,"D_POSITION"),len=r.GetMediaItemInfo_Value(it,"D_LENGTH"),takes=r.CountTakes(it),take=active_take_guid(it)}
-    source_items[#source_items+1]=v; source_guids[g]=v
+  local has_items=false
+  for _,job in ipairs(jobs) do
+    local source=job.source
+    for i=0,r.CountTrackMediaItems(source)-1 do
+      local it=r.GetTrackMediaItem(source,i)
+      local g=item_guid(it)
+      local ok,chunk=r.GetItemStateChunk(it,"",false)
+      need(ok and g and g~="","Could not snapshot original items on "..job.name)
+      local v={guid=g,chunk=chunk,pos=r.GetMediaItemInfo_Value(it,"D_POSITION"),len=r.GetMediaItemInfo_Value(it,"D_LENGTH"),takes=r.CountTakes(it),take=active_take_guid(it)}
+      job.source_items[#job.source_items+1]=v; job.source_guids[g]=v
+      has_items=true
+    end
+    job.snapshot_ready=true
   end
-  snapshot_ready=true
   find_overlap_actions()
-  if #source_items>0 then
+  if has_items then
     need(overlap_old and overlap_new,"Cannot identify the non-destructive recording overlap mode. No recording started; original items retained.")
     capture_configured=true
     if overlap_old~=overlap_new then r.Main_OnCommandEx(overlap_new,0,project) end
@@ -393,7 +451,7 @@ local ok,err=xpcall(function()
   -- Protect all other tracks from recording, without disarming input monitors.
   for i=0,r.CountTracks(project)-1 do
     local tr=r.GetTrack(project,i)
-    if tr~=source then
+    if not chosen[tr] then
       local mode=r.GetMediaTrackInfo_Value(tr,"I_RECMODE")
       if mode~=2 then
         record_modes[#record_modes+1]={track=tr,mode=mode}
@@ -401,17 +459,21 @@ local ok,err=xpcall(function()
       end
     end
   end
-  for _,key in ipairs({"B_AUTO_RECARM","I_RECMODE_FLAGS","I_RECMONITEMS","I_RECMODE","I_RECARM"}) do
-    source_settings[key]=r.GetMediaTrackInfo_Value(source,key)
+  -- Snapshot all source settings before changing any of them (grouped tracks).
+  for _,job in ipairs(jobs) do
+    for _,key in ipairs({"B_AUTO_RECARM","I_RECMODE_FLAGS","I_RECMONITEMS","I_RECMODE","I_RECARM"}) do
+      job.source_settings[key]=r.GetMediaTrackInfo_Value(job.source,key)
+    end
   end
-  -- Reproduce the proven manual workflow. Leave the instrument and all
-  -- downstream FX enabled; no temporary receive, no duplicate JSFX.
-  r.SetMediaTrackInfo_Value(source,"B_AUTO_RECARM",0)
-  r.SetMediaTrackInfo_Value(source,"I_RECMODE",4)
-  r.SetMediaTrackInfo_Value(source,"I_RECMODE_FLAGS",0)
-  r.SetMediaTrackInfo_Value(source,"I_RECMONITEMS",1)
-  r.SetMediaTrackInfo_Value(source,"I_RECARM",1)
-  need(r.GetMediaTrackInfo_Value(source,"I_RECMODE")==4 and r.GetMediaTrackInfo_Value(source,"I_RECARM")==1,"Could not set MIDI output recording and arm.")
+  for _,job in ipairs(jobs) do
+    local source=job.source
+    r.SetMediaTrackInfo_Value(source,"B_AUTO_RECARM",0)
+    r.SetMediaTrackInfo_Value(source,"I_RECMODE",4)
+    r.SetMediaTrackInfo_Value(source,"I_RECMODE_FLAGS",0)
+    r.SetMediaTrackInfo_Value(source,"I_RECMONITEMS",1)
+    r.SetMediaTrackInfo_Value(source,"I_RECARM",1)
+    need(r.GetMediaTrackInfo_Value(source,"I_RECMODE")==4 and r.GetMediaTrackInfo_Value(source,"I_RECARM")==1,"Could not set MIDI output recording on "..job.name)
+  end
   repeat_configured=true; r.GetSetRepeatEx(project,0)
   record_configured=true; r.Main_OnCommandEx(40252,0,project)
   r.SetEditCurPos2(project,a,false,false)
@@ -421,3 +483,93 @@ local ok,err=xpcall(function()
   r.defer(poll)
 end,function(e) return tostring(e) end)
 if not ok then abort("Capture setup failed: "..err) end
+
+end -- run_capture
+
+-- Checklist uses native gfx, no additional extension dependency.
+if eligible==0 then
+  message(#rows==0 and "No N2N Arp, Drum Arranger or Step tracks found." or "No eligible N2N generator tracks. Enable/unmute the desired tracks and try again.")
+  return
+end
+local offset=0
+local last_down=false
+local w=680
+local h=math.min(580,math.max(276,166+#rows*32))
+gfx.init("N2N Commit MIDI",w,h)
+local function text_at(x,y,label,rr,gg,bb)
+  gfx.set(rr or .90,gg or .92,bb or .95,1); gfx.x=x; gfx.y=y; gfx.drawstr(label)
+end
+local function button(x,y,bw,bh,label,enabled,pressed)
+  local hot=gfx.mouse_x>=x and gfx.mouse_x<x+bw and gfx.mouse_y>=y and gfx.mouse_y<y+bh
+  gfx.set(enabled and (hot and .19 or .13) or .10,enabled and (hot and .42 or .30) or .12,enabled and (hot and .43 or .32) or .14,1)
+  gfx.rect(x,y,bw,bh,1)
+  gfx.set(.32,.48,.50,enabled and 1 or .4); gfx.rect(x,y,bw,bh,0)
+  local tw,th=gfx.measurestr(label)
+  text_at(x+(bw-tw)/2,y+(bh-th)/2,label,enabled and .95 or .50,enabled and .98 or .52,enabled and .98 or .53)
+  return enabled and hot and pressed
+end
+local function picker()
+  local key=gfx.getchar()
+  if key<0 or key==27 then gfx.quit(); return end
+  if r.EnumProjects(-1,"")~=project then gfx.quit(); return end
+  local down=(gfx.mouse_cap&1)~=0
+  local pressed=down and not last_down
+  last_down=down
+  local W,H=gfx.w,gfx.h
+  local count=0
+  for _,row in ipairs(rows) do if row.checked then count=count+1 end end
+  local visible=math.max(1,math.floor((H-155)/32))
+  if gfx.mouse_wheel~=0 then
+    offset=math.max(0,math.min(math.max(0,#rows-visible),offset-(gfx.mouse_wheel>0 and 3 or -3)))
+    gfx.mouse_wheel=0
+  end
+  offset=math.min(offset,math.max(0,#rows-visible))
+  gfx.set(.10,.12,.15,1); gfx.rect(0,0,W,H,1)
+  gfx.setfont(1,"Arial",19)
+  text_at(16,12,"Commit MIDI — Select generator tracks")
+  gfx.setfont(1,"Arial",14)
+  text_at(16,39,selected_range and string.format("Time selection: %.2f – %.2f sec",a,b) or string.format("Entire project: %.2f sec",b-a),.66,.73,.80)
+  if button(16,65,92,27,count==eligible and "None" or "All",true,pressed) then
+    local value=count~=eligible
+    for _,row in ipairs(rows) do row.checked=value and not row.reason end
+    count=value and eligible or 0
+  end
+  text_at(120,71,string.format("%d of %d eligible selected",count,eligible),.76,.86,.88)
+  if #rows>visible then
+    if button(W-106,65,40,27,"Up",offset>0,pressed) then offset=math.max(0,offset-visible) end
+    if button(W-60,65,44,27,"Down",offset+visible<#rows,pressed) then offset=math.min(#rows-visible,offset+visible) end
+  end
+  for slot=1,visible do
+    local row=rows[offset+slot]
+    if not row then break end
+    local y=101+(slot-1)*32
+    local hot=gfx.mouse_x>=16 and gfx.mouse_x<W-16 and gfx.mouse_y>=y and gfx.mouse_y<y+30
+    gfx.set(hot and .20 or .15,hot and .24 or .18,hot and .27 or .21,1); gfx.rect(16,y,W-32,30,1)
+    if hot and pressed and not row.reason then row.checked=not row.checked; count=count+(row.checked and 1 or -1) end
+    gfx.set(row.reason and .35 or .55,row.reason and .35 or .72,row.reason and .35 or .72,1); gfx.rect(24,y+6,18,18,0)
+    if row.checked then
+      gfx.set(.30,.90,.70,1); gfx.rect(26,y+8,14,14,1)
+      gfx.set(.08,.18,.16,1); gfx.line(28,y+15,31,y+18,1); gfx.line(31,y+18,38,y+11,1)
+    end
+    local label=string.format("%d. %s",row.number,row.name)
+    local available=math.max(30,W-300)
+    while #label>4 and gfx.measurestr(label)>available do label=label:sub(1,-2) end
+    if label~=string.format("%d. %s",row.number,row.name) then label=label.."..." end
+    text_at(52,y+7,label,row.reason and .55 or .91,row.reason and .58 or .94,row.reason and .61 or .96)
+    text_at(W-236,y+7,row.type..(row.reason and " — "..row.reason or ""),.66,.77,.81)
+  end
+  local by=H-43
+  text_at(16,by+7,"One real-time pass",.65,.72,.78)
+  local go=button(W-245,by,144,30,"Commit ("..count..")",count>0,pressed)
+  if button(W-91,by,75,30,"Cancel",true,pressed) then gfx.quit(); return end
+  gfx.update()
+  if go or (key==13 and count>0) then
+    local jobs={}
+    for _,row in ipairs(rows) do if row.checked and not row.reason then jobs[#jobs+1]=row end end
+    gfx.quit()
+    run_capture(jobs)
+    return
+  end
+  r.defer(picker)
+end
+picker()
