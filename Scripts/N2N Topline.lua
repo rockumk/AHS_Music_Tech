@@ -990,7 +990,8 @@ local function write_section_clips_to_track(target_track, ext_key, store_lossles
       local min_sec, max_sec, root_timings = sec and sec.pos_sec or math.huge, sec and reaper.TimeMap2_QNToTime(0, sec.end_qn) or 0, {}
       for _, r in ipairs(roots) do
         local rs, re = get_chain_span_qn(r); local off = compute_groove_swing_offset_qn(rs)
-        local osq, oeq = math.max(0, rs + off), math.max(0.05, re + off)
+        local osq = math.max(0, rs + off)
+        local oeq = math.max(osq + math.min(0.001, math.max(1e-6,re-rs)), re + off)
         local oss, oes = reaper.TimeMap2_QNToTime(0, osq), reaper.TimeMap2_QNToTime(0, oeq); local reset_sec = oes
         if note_or_chain_has_bend(r) then
           local nxt_s = find_next_start_sec(r.chan, oes - 0.005)
@@ -1029,6 +1030,8 @@ local function write_section_clips_to_track(target_track, ext_key, store_lossles
         for i = cc - 1, 0, -1 do reaper.MIDI_DeleteCC(tk, i) end
         for _, root in ipairs(roots) do
           local rt = root_timings[root.id]; local sp, ep = reaper.MIDI_GetPPQPosFromProjQN(tk, rt.out_s_qn), reaper.MIDI_GetPPQPosFromProjQN(tk, rt.out_e_qn)
+          -- Very short free-time notes must still occupy at least one MIDI tick.
+          ep=math.max(sp+1,ep)
           reaper.MIDI_InsertNote(tk, false, root.muted, sp, ep, root.chan, root.pitch, clamp(root.vel, 1, 127), true)
           if note_or_chain_has_bend(root) then
             local steps = clamp(math.floor(math.max(0.02, rt.out_e_sec - rt.out_s_sec) * 80), 24, 240)
@@ -1141,7 +1144,8 @@ local function load_midi_from_track(tr, mode)
           for ni = 0, nc - 1 do
             local nok, _, muted, sp, ep, chan, pitch, vel = reaper.MIDI_GetNote(tk, ni)
             if nok then
-              local sq = reaper.MIDI_GetProjQNFromPPQPos(tk, sp); local eq = math.max(sq + 0.0625, reaper.MIDI_GetProjQNFromPPQPos(tk, ep))
+              local sq = reaper.MIDI_GetProjQNFromPPQPos(tk, sp); local eq = reaper.MIDI_GetProjQNFromPPQPos(tk, ep)
+              if eq<=sq then eq=sq+0.001 end
               local sec = (ok_c and cuid ~= "" and get_section_by_uid(cuid)) or find_section_at_qn(sq); local ps, os = 0.0, 0.0
               for _, pb in ipairs(pb_ev) do if pb.ch == chan then if math.abs(pb.qn - sq) < 0.05 then ps = pb.st end; if math.abs(pb.qn - eq) < 0.05 then os = pb.st end end end
               table.insert(imported, make_default_note({ id=state.next_note_id, selected=true, muted=muted, start_qn=sq, end_qn=eq, pitch=pitch, vel=clamp(vel,1,127), chan=chan,
@@ -1284,7 +1288,7 @@ local function refresh_regions_and_sections()
     if found_s then
       matched_sec[found_s.uid] = true; local delta = rr.start_qn - (found_s.prev_start_qn or found_s.start_qn)
       if math.abs(delta) > 1e-4 then
-        for _, n in ipairs(state.notes) do if n.section_uid == found_s.uid then n.start_qn = math.max(0, n.start_qn + delta); n.end_qn = math.max(n.start_qn + 0.0625, n.end_qn + delta) end end
+        for _, n in ipairs(state.notes) do if n.section_uid == found_s.uid then local dur=n.end_qn-n.start_qn; n.start_qn = math.max(0, n.start_qn + delta); n.end_qn = n.start_qn+math.max(1e-6,dur) end end
         for _, ce in ipairs(state.cc_events) do if ce.section_uid == found_s.uid then ce.qn = math.max(0, ce.qn + delta) end end
         for _, pe in ipairs(state.pc_events) do if pe.section_uid == found_s.uid then pe.qn = math.max(0, pe.qn + delta) end end
         notes_shifted = true
@@ -3811,10 +3815,10 @@ local function handle_mouse()
           local orig = {}; for _, n in ipairs(state.notes) do if n.selected then orig[n.id] = { s=n.start_qn, e=n.end_qn, dur=n.end_qn - n.start_qn, p=n.pitch, section_uid=n.section_uid } end end
           if hit_edge == "left" then
             local lo, hi = -math.huge, math.huge
-            local min_dur = get_grid_qn()*0.25
+            -- The duration floor is calculated during the drag, so Ctrl
+            -- can override it even when pressed after mouse-down.
             for id, o in pairs(orig) do
               lo = math.max(lo, -o.s)
-              hi = math.min(hi, math.max(0, o.dur-min_dur))
               -- Preserve chronological order of MPE links to unselected notes.
               local n = get_note_by_id(id)
               local inc = get_incoming_note(id)
@@ -4123,7 +4127,10 @@ local function handle_mouse()
           local step = get_grid_qn()*0.25
           delta = math.floor(delta/step+0.5)*step
         end
-        delta = clamp(delta,d.min_delta,d.max_delta)
+        local min_dur = (ctrl or not state.snap) and 0.001 or get_grid_qn()*0.25
+        local hi = d.max_delta
+        for _, o in pairs(d.orig) do hi=math.min(hi,math.max(0,o.dur-min_dur)) end
+        delta = clamp(delta,d.min_delta,hi)
         if delta ~= d.timing_delta then
           d.timing_delta = delta
           for _, n in ipairs(state.notes) do
@@ -4150,12 +4157,17 @@ local function handle_mouse()
       -- Only horizontal movement changes timing: releasing Ctrl in place must not re-snap.
       if mx ~= d.timing_mx then
         d.timing_mx = mx
-        d.timing_delta = (ctrl or not state.snap) and dqn or math.floor(dqn / resize_step + 0.5) * resize_step
+        local free = ctrl or not state.snap
+        d.timing_delta = free and dqn or math.floor(dqn / resize_step + 0.5) * resize_step
+        local count = 0
+        for _ in pairs(d.orig) do count=count+1 end
+        d.resize_floor = free and 0.001 or ((count > 1) and (state.triplet and (1/12) or (1/8)) or resize_step)
       end
       local selected_count = 0
       for _ in pairs(d.orig) do selected_count = selected_count + 1 end
-      -- One note: quarter of current grid. Multiple: 1/32 or 1/32T.
-      local floor_qn = (selected_count > 1) and (state.triplet and (1/12) or (1/8)) or resize_step
+      -- Latch the floor to the last horizontal movement. Releasing Ctrl
+      -- without moving must not lengthen the note again.
+      local floor_qn = d.resize_floor or ((selected_count > 1) and (state.triplet and (1/12) or (1/8)) or resize_step)
       local anchor_floor = math.min(d.orig_dur, floor_qn)
       local new_anchor_dur = math.max(anchor_floor, d.orig_dur + d.timing_delta)
       local ratio = new_anchor_dur / math.max(1e-5, d.orig_dur)
