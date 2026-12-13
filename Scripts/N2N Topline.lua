@@ -2,6 +2,7 @@
 -- @version 6.1
 -- @author Rock Kennedy and Gemini 4 Hydrogen (which did an absolutely fabulous job of transforming the vision into solid Lua code)
 -- @changelog
+--   + Fix MIDI import calling the section overflow helper before its local declaration.
 --   + Faster note-link lookups, controller lanes, harmony guides and snapped drags.
 --   + Wider centered Nudge (-100 to +100 ms), with Earlier/Later labels; Diatonic for new projects.
 --   + Section click highlights without scrolling, double-click cues playback, and right-click zooms.
@@ -1094,6 +1095,11 @@ local function clear_committed_clips_from_output_track()
   reaper.Undo_EndBlock("N2N Topline: Clear Committed Clips", -1); state.status_msg = string.format("Cleared %d N2N committed clip(s)", rem)
 end
 
+-- Declare before import so Lua resolves the local helper rather than a nil global.
+local function compute_section_overflows()
+  for _, sec in ipairs(state.sections) do local ov = 0; for _, n in ipairs(state.notes) do if n.section_uid == sec.uid and n.end_qn > sec.end_qn + 1e-4 then ov = ov + 1 end end; sec.overflow_cnt = ov end
+end
+
 local function load_midi_from_track(tr, mode, items)
   if not items and (not tr or not reaper.ValidatePtr2(0,tr,"MediaTrack*")) then return end
   local imported, imp_cc, imp_pc, lossless_cnt = {}, {}, {}, 0
@@ -1268,10 +1274,6 @@ end
 --------------------------------------------------------------------------------
 -- 8. SECTIONS, CHORD CHARTS & OUTPUT TRACK
 --------------------------------------------------------------------------------
-local function compute_section_overflows()
-  for _, sec in ipairs(state.sections) do local ov = 0; for _, n in ipairs(state.notes) do if n.section_uid == sec.uid and n.end_qn > sec.end_qn + 1e-4 then ov = ov + 1 end end; sec.overflow_cnt = ov end
-end
-
 local function refresh_regions_and_sections()
   local reaper_regs, idx = {}, 0
   while true do
