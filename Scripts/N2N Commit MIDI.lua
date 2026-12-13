@@ -1,17 +1,19 @@
 -- @description N2N Commit MIDI (direct output recording test)
--- @version 0.7.1
+-- @version 0.8.0
 -- @author Rock Kennedy
 -- @about Select N2N generator tracks in a checklist and record MIDI output
 --   directly on all chosen tracks in one pass with all FX enabled.
 --   Choose the full song, time selection, or one project region.
 --   Leave new MIDI recordings muted on their original tracks.
---   Existing items and generator patterns are retained.
+--   Real-time audible or silent capture; replace only prior committed items within the range.
 --   TEST ONLY; do not distribute to classrooms before validation.
 
 local r=reaper
 local project=r.EnumProjects(-1,"")
-local title="N2N Commit MIDI — Real-time Test"
-local function message(s) r.MB(s,title,0) end
+local notice, pending, capturing, ui_done, cancel_capture
+local function message(s)
+  notice=notice and (notice.."\n\n"..s) or s
+end
 local function need(ok,s) if not ok then error(s,0) end end
 local function trackname(tr) local _,n=r.GetTrackName(tr); return n end
 local function fxname(tr,i) local _,n=r.TrackFX_GetFXName(tr,i,""); return n end
@@ -23,7 +25,7 @@ local function n2n_fx(n)
   n=n:lower():gsub("[_%-]"," ")
   return n:find("n2n ",1,true)~=nil
 end
-if r.GetPlayState()~=0 then message("Stop playback before committing MIDI."); return end
+if r.GetPlayState()~=0 then message("Stop playback before committing MIDI.") end
 local function inspect_track(tr)
   local count,active,boundary=0,0,nil
   local kind
@@ -103,7 +105,28 @@ local function resolve_range()
   return nil,nil,"Project has no duration",false
 end
 
-local function run_capture(jobs,a,b,range_label,selected_range,speed)
+local function existing_midi(jobs,a,b)
+  local count,replacements=0,{}
+  for _,job in ipairs(jobs) do
+    if not r.ValidatePtr2(project,job.source,"MediaTrack*") then return nil end
+    for i=0,r.CountTrackMediaItems(job.source)-1 do
+      local it=r.GetTrackMediaItem(job.source,i)
+      local tk=r.GetActiveTake(it)
+      local p=r.GetMediaItemInfo_Value(it,"D_POSITION")
+      local e=p+r.GetMediaItemInfo_Value(it,"D_LENGTH")
+      if tk and r.TakeIsMIDI(tk) and p<b-1e-8 and e>a+1e-8 then
+        count=count+1
+        local _,tag=r.GetSetMediaItemInfo_String(it,"P_EXT:N2N_COMMITTED_MIDI","",false)
+        if tag=="1" and p>=a-1e-8 and e<=b+1e-8 then
+          local _,guid=r.GetSetMediaItemInfo_String(it,"GUID","",false)
+          replacements[guid]=true
+        end
+      end
+    end
+  end
+  return count,replacements
+end
+local function run_capture(jobs,a,b,range_label,selected_range,silent,replacements)
 if #jobs==0 then return end
 if r.EnumProjects(-1,"")~=project or r.GetPlayState()~=0 then message("Project changed or transport running. Reopen Commit MIDI."); return end
 local chosen={}
@@ -143,10 +166,9 @@ local overlap_old,overlap_new
 local record_configured=false
 local repeat_configured=false
 local master=r.GetMasterTrack(project)
-local old_rate=r.Master_GetPlayRate(project)
 local old_master_volume=r.GetMediaTrackInfo_Value(master,"D_VOL")
-local fast_rate_changed=false
 local master_volume_changed=false
+local temporary_item_mutes={}
 local old_cursor=r.GetCursorPositionEx(project)
 local old_view_a,old_view_b=r.GetSet_ArrangeView2(project,false,0,0,0,0)
 local old_time_a,old_time_b=r.GetSet_LoopTimeRange2(project,false,false,0,0,false)
@@ -277,24 +299,18 @@ local function stop_capture()
 end
 local function restore_capture_settings()
   if not project_exists() or settings_restored then return end
-  if fast_rate_changed then
-    attempt("Master playrate",function()
-      local current=r.EnumProjects(-1,"")
-      if current~=project then r.SelectProjectInstance(project) end
-      local ok,err=pcall(function()
-        r.CSurf_OnPlayRateChange(old_rate)
-        need(math.abs(r.Master_GetPlayRate(project)-old_rate)<0.001,"Readback differs")
-      end)
-      if current~=project and current then r.SelectProjectInstance(current) end
-      if not ok then error(err,0) end
-      fast_rate_changed=false
-    end)
-  end
   if master_volume_changed then
     attempt("Master volume",function()
       need(r.SetMediaTrackInfo_Value(master,"D_VOL",old_master_volume),"Could not restore")
       need(math.abs(r.GetMediaTrackInfo_Value(master,"D_VOL")-old_master_volume)<1e-8,"Readback differs")
       master_volume_changed=false
+    end)
+  end
+  for _,v in ipairs(temporary_item_mutes) do
+    attempt("Restore previous committed item mute",function()
+      need(valid_item(v.item),"Original item disappeared")
+      need(r.SetMediaItemInfo_Value(v.item,"B_MUTE",v.mute),"Could not restore mute")
+      need(r.SetMediaItemInfo_Value(v.item,"C_MUTE_SOLO",v.solo),"Could not restore item solo")
     end)
   end
   for _,v in ipairs(track_states) do restore_track_state(v) end
@@ -378,6 +394,9 @@ local function cleanup(success)
     r.TrackList_AdjustWindows(false); r.UpdateArrange()
   end
   clear_owner()
+  capturing=false
+  cancel_capture=nil
+  if success and #restore_issues==0 then ui_done=true end
   if #restore_issues>0 then
     message("Restoration warning — inspect the project before continuing.\n\n"..table.concat(restore_issues,"\n").."\n\nUse REAPER Undo if needed.")
   end
@@ -386,6 +405,9 @@ r.atexit(function() cleanup(false) end)
 local function abort(reason)
   cleanup(false)
   message(reason)
+end
+cancel_capture=function()
+  cleanup(false)
 end
 
 local function prepare_recording(job)
@@ -452,14 +474,13 @@ local function complete()
     need(originals_intact(job),"REAPER changed an existing item on "..job.name..". Cancelling to protect original content.")
   end
   local successes={}
-  local report={}
+  local skipped={}
   for _,job in ipairs(jobs) do
     prepare_recording(job)
     if job.notes>job.cues then
       successes[#successes+1]=job
-      report[#report+1]=string.format("%s: %d notes, %d CC/expression%s",job.name,job.notes,job.cc,job.cues>0 and string.format(" (%d possible cue notes; inspect)",job.cues) or "")
     else
-      report[#report+1]=job.name..": no musical notes — original retained"
+      skipped[#skipped+1]=job.name
     end
   end
   need(#successes>0,"No musical notes captured on any checked track. Original tracks preserved.")
@@ -470,11 +491,26 @@ local function complete()
       end
     end
   end
-  local result=string.format("Committed MIDI on %d track(s).\n%s\n\n",#successes,range_label)..table.concat(report,"\n").."\n\n"
-  result=result.."New MIDI items are muted on their original tracks. No generators or tracks were disabled. To use the committed performance, bypass the N2N generator in the FX chain and unmute its new MIDI items."
-  -- Preserve the original selection rather than automatically selecting copies.
+  -- Only remove previously tagged, fully contained clips after the new
+  -- capture on that track has succeeded. Never delete cues or user MIDI.
+  for _,job in ipairs(successes) do
+    for n=r.CountTrackMediaItems(job.source)-1,0,-1 do
+      local it=r.GetTrackMediaItem(job.source,n)
+      local guid=item_guid(it)
+      if replacements and replacements[guid] and job.source_guids[guid] then
+        local _,tag=r.GetSetMediaItemInfo_String(it,"P_EXT:N2N_COMMITTED_MIDI","",false)
+        local p=r.GetMediaItemInfo_Value(it,"D_POSITION")
+        local e=p+r.GetMediaItemInfo_Value(it,"D_LENGTH")
+        need(tag=="1" and p>=a-1e-8 and e<=b+1e-8,"Replacement item changed during capture")
+        need(r.DeleteTrackMediaItem(job.source,it),"Could not replace previous MIDI item")
+      end
+    end
+  end
   cleanup(true)
-  message(result)
+  if #skipped>0 then
+    ui_done=false
+    message("No musical notes captured on: "..table.concat(skipped,", ")..". Existing clips on those tracks were retained.")
+  end
 end
 local function poll()
   if finished then return end
@@ -531,6 +567,22 @@ local ok,err=xpcall(function()
     end
     job.snapshot_ready=true
   end
+  -- Prevent previously committed MIDI (including manually unmuted clips)
+  -- from feeding the generator during a new capture. Restore exact mute/solo.
+  for _,job in ipairs(jobs) do
+    for i=0,r.CountTrackMediaItems(job.source)-1 do
+      local it=r.GetTrackMediaItem(job.source,i)
+      local _,tag=r.GetSetMediaItemInfo_String(it,"P_EXT:N2N_COMMITTED_MIDI","",false)
+      if tag=="1" then
+        local mute=r.GetMediaItemInfo_Value(it,"B_MUTE")
+        local solo=r.GetMediaItemInfo_Value(it,"C_MUTE_SOLO")
+        if mute~=1 or solo~=0 then
+          temporary_item_mutes[#temporary_item_mutes+1]={item=it,mute=mute,solo=solo}
+          need(r.SetMediaItemInfo_Value(it,"B_MUTE",1),"Could not mute prior committed MIDI")
+        end
+      end
+    end
+  end
   find_overlap_actions()
   if has_items then
     need(overlap_old and overlap_new,"Cannot identify the non-destructive recording overlap mode. No recording started; original items retained.")
@@ -560,25 +612,28 @@ local ok,err=xpcall(function()
   repeat_configured=true; r.GetSetRepeatEx(project,0)
   record_configured=true; r.Main_OnCommandEx(40252,0,project)
   r.SetEditCurPos2(project,a,false,false)
-  if speed>1 then
-    -- Keep all tracks processing and preserve the tempo map, section
-    -- positions, timebase, incoming harmony and MIDI recording range.
-    -- Silence the master fader rather than muting generator tracks.
-    need(old_rate>0 and old_rate<=4,"Fast capture requires an initial playrate greater than zero and at most 4x.")
+  if silent then
+    -- Silence only the final audio path. Do not mute generator tracks,
+    -- change the playrate or edit the tempo map.
     for i=0,r.CountTrackEnvelopes(master)-1 do
       local env=r.GetTrackEnvelope(master,i)
       local _,name=r.GetEnvelopeName(env,"")
-      if name:lower():find("playrate",1,true) or name:lower():find("play rate",1,true) or name:lower():find("volume",1,true) then
+      if name:lower():find("volume",1,true) then
         local ok,chunk=r.GetEnvelopeStateChunk(env,"",false)
-        need(ok and not chunk:match("\nACT%s+1[%s\n]"),"Fast capture is unavailable with active master volume or playrate automation. Use normal capture.")
+        need(ok and not chunk:match("\nACT%s+1[%s\n]"),"Silent capture is unavailable with active master volume automation. Choose audible capture.")
+      end
+    end
+    for n=-1,r.CountTracks(project)-1 do
+      local tr=n==-1 and master or r.GetTrack(project,n)
+      for i=0,r.GetTrackNumSends(tr,1)-1 do
+        if r.GetTrackSendInfo_Value(tr,1,i,"I_SRCCHAN")>=0 and r.GetTrackSendInfo_Value(tr,1,i,"B_MUTE")==0 then
+          need(tr==master and r.GetTrackSendInfo_Value(tr,1,i,"I_SENDMODE")==0,"Silent capture cannot silence a direct or pre-fader hardware audio send. Choose audible capture.")
+        end
       end
     end
     master_volume_changed=true
     need(r.SetMediaTrackInfo_Value(master,"D_VOL",0),"Could not silence the master output.")
-    fast_rate_changed=true
-    local target_rate=math.min(4,math.max(old_rate,speed))
-    r.CSurf_OnPlayRateChange(target_rate)
-    need(math.abs(r.Master_GetPlayRate(project)-target_rate)<0.001,"REAPER did not accept the requested playback rate.")
+    need(r.GetMediaTrackInfo_Value(master,"D_VOL")==0,"Could not verify silence at the master fader.")
   end
   -- Verify every track after arming in case grouping affected another track.
   for _,v in ipairs(track_states) do
@@ -587,6 +642,7 @@ local ok,err=xpcall(function()
     if chosen[v.track] then need(r.GetMediaTrackInfo_Value(v.track,"I_RECARM")==1,"Record arm changed unexpectedly on "..v.name) end
   end
   r.TrackList_AdjustWindows(false); r.UpdateArrange()
+  capturing=true
   started=true; setup_done=r.time_precise()
   r.Main_OnCommandEx(1013,0,project)
   r.defer(poll)
@@ -598,11 +654,10 @@ end -- run_capture
 -- Checklist uses native gfx, no additional extension dependency.
 if eligible==0 then
   message(#rows==0 and "No N2N Arp, Drum Arranger or Step tracks found." or "No eligible N2N generator tracks. Enable/unmute the desired tracks and try again.")
-  return
 end
 local offset=0
 local last_down=false
-local speed=1
+local silent=false
 local w=680
 local h=math.min(650,math.max(340,230+#rows*32))
 -- Center on the display from which the user launched the action, using
@@ -630,12 +685,22 @@ local function button(x,y,bw,bh,label,enabled,pressed)
 end
 local function picker()
   local key=gfx.getchar()
-  if key<0 or key==27 then gfx.quit(); return end
-  if r.EnumProjects(-1,"")~=project then gfx.quit(); return end
+  if ui_done or key<0 or r.EnumProjects(-1,"")~=project then
+    if capturing and cancel_capture then cancel_capture() end
+    gfx.quit(); return
+  end
+  if key==27 then
+    if pending then pending=nil
+    elseif capturing and cancel_capture then cancel_capture()
+    else gfx.quit(); return end
+  end
   local down=(gfx.mouse_cap&1)~=0
   local pressed=down and not last_down
   last_down=down
   local W,H=gfx.w,gfx.h
+  local overlay=notice or pending or capturing
+  local main_pressed=pressed and not overlay
+  local main_key=not overlay and key or 0
   local count=0
   for _,row in ipairs(rows) do if row.checked then count=count+1 end end
   local visible=math.max(0,math.floor((H-219)/32))
@@ -651,7 +716,7 @@ local function picker()
   text_at(16,41,"Capture range",.66,.73,.80)
   local function range_button(x,bw,label,mode,enabled)
     local active=range_mode==mode
-    local hit=button(x,62,bw,28,label,enabled,pressed)
+    local hit=button(x,62,bw,28,label,enabled,main_pressed)
     if active then
       gfx.set(.30,.90,.70,1); gfx.rect(x,62,bw,28,0); gfx.rect(x+1,63,bw-2,26,0)
     end
@@ -677,15 +742,15 @@ local function picker()
   local range_text=a and (range_label.."  |  "..format_pos(a).." - "..format_pos(b)..string.format("  (%.1f sec)",b-a)) or range_label
   while #range_text>4 and gfx.measurestr(range_text)>W-34 do range_text=range_text:sub(1,-2) end
   text_at(16,99,range_text,.66,.80,.84)
-  if button(16,129,92,27,count==eligible and "None" or "All",true,pressed) then
+  if button(16,129,92,27,count==eligible and "None" or "All",true,main_pressed) then
     local value=count~=eligible
     for _,row in ipairs(rows) do row.checked=value and not row.reason end
     count=value and eligible or 0
   end
   text_at(120,135,string.format("%d of %d eligible selected",count,eligible),.76,.86,.88)
   if #rows>visible and visible>0 then
-    if button(W-106,129,40,27,"Up",offset>0,pressed) then offset=math.max(0,offset-visible) end
-    if button(W-60,129,44,27,"Down",offset+visible<#rows,pressed) then offset=math.min(#rows-visible,offset+visible) end
+    if button(W-106,129,40,27,"Up",offset>0,main_pressed) then offset=math.max(0,offset-visible) end
+    if button(W-60,129,44,27,"Down",offset+visible<#rows,main_pressed) then offset=math.min(#rows-visible,offset+visible) end
   end
   for slot=1,visible do
     local row=rows[offset+slot]
@@ -693,7 +758,7 @@ local function picker()
     local y=165+(slot-1)*32
     local hot=gfx.mouse_x>=16 and gfx.mouse_x<W-16 and gfx.mouse_y>=y and gfx.mouse_y<y+30
     gfx.set(hot and .20 or .15,hot and .24 or .18,hot and .27 or .21,1); gfx.rect(16,y,W-32,30,1)
-    if hot and pressed and not row.reason then row.checked=not row.checked; count=count+(row.checked and 1 or -1) end
+    if hot and main_pressed and not row.reason then row.checked=not row.checked; count=count+(row.checked and 1 or -1) end
     gfx.set(row.reason and .35 or .55,row.reason and .35 or .72,row.reason and .35 or .72,1); gfx.rect(24,y+6,18,18,0)
     if row.checked then
       gfx.set(.30,.90,.70,1); gfx.rect(26,y+8,14,14,1)
@@ -707,21 +772,73 @@ local function picker()
     text_at(W-236,y+7,row.type..(row.reason and " — "..row.reason or ""),.66,.77,.81)
   end
   local by=H-43
-  if button(16,by,150,30,speed>1 and ("Test "..speed.."x") or "Normal speed",true,pressed) then
-    speed=(speed==1 and 2) or (speed==2 and 4) or 1
+  if button(16,by,166,30,silent and "Silent capture" or "Audible capture",true,main_pressed) then silent=not silent end
+  text_at(192,by+7,"Real-time",.65,.72,.78)
+  local go=button(W-245,by,144,30,"Commit ("..count..")",count>0 and a~=nil,main_pressed)
+  if button(W-91,by,75,30,"Cancel",true,main_pressed) then gfx.quit(); return end
+  local function begin(jobset,replace)
+    pending=nil
+    capturing=true
+    run_capture(jobset.jobs,jobset.a,jobset.b,jobset.label,jobset.partial,jobset.silent,replace)
+    if not cancel_capture then capturing=false end
   end
-  text_at(176,by+7,speed>1 and "Experimental" or "Real-time capture",.65,.72,.78)
-  local go=button(W-245,by,144,30,"Commit ("..count..")",count>0 and a~=nil,pressed)
-  if button(W-91,by,75,30,"Cancel",true,pressed) then gfx.quit(); return end
-  gfx.update()
-  if go or (key==13 and count>0 and a~=nil) then
+  if go or (main_key==13 and count>0 and a~=nil) then
     local jobs={}
     for _,row in ipairs(rows) do if row.checked and not row.reason then jobs[#jobs+1]=row end end
-    gfx.quit()
-    if speed>1 and r.MB("Experimental fast capture: uses up to "..speed.."x master playrate (maximum 4x) and lowers the master fader to zero. The tempo map remains unchanged. Direct hardware sends may still be audible.\n\nTesting at 2x has shown missing first notes and early timing. Use Normal speed for accurate capture testing. Continue with experimental speed?",title,4)~=6 then return end
-    run_capture(jobs,a,b,range_label,selected_range,speed)
-    return
+    local n,replace=existing_midi(jobs,a,b)
+    if n==nil then message("Track list changed. Close and reopen Commit MIDI.")
+    else
+      local jobset={jobs=jobs,a=a,b=b,label=range_label,partial=selected_range,silent=silent,count=n,replace=replace,replace_count=0}
+      for _ in pairs(replace) do jobset.replace_count=jobset.replace_count+1 end
+      if n>0 then pending=jobset else begin(jobset,nil) end
+    end
+    pressed=false -- do not pass the initiating click through to a modal
   end
+  -- Draw our own modal over the centered picker. No OS message boxes.
+  if notice or pending or capturing then
+    gfx.set(0,0,0,.68); gfx.rect(0,0,W,H,1)
+    local bw=math.min(540,W-24)
+    local bh=math.min(H-16,notice and 255 or 226)
+    local x,y=math.floor((W-bw)/2),math.floor((H-bh)/2)
+    gfx.set(.13,.17,.21,1); gfx.rect(x,y,bw,bh,1)
+    gfx.set(.32,.65,.64,1); gfx.rect(x,y,bw,bh,0)
+    gfx.setfont(1,"Arial",18)
+    text_at(x+16,y+13,notice and "Commit MIDI" or pending and "Existing MIDI clips" or "Capturing MIDI...")
+    gfx.setfont(1,"Arial",14)
+    local function wrapped(str,yy)
+      local maxw=bw-32
+      for paragraph in (str.."\n"):gmatch("([^\n]*)\n") do
+        local line=""
+        for word in paragraph:gmatch("%S+") do
+          local trial=line=="" and word or line.." "..word
+          if gfx.measurestr(trial)>maxw and line~="" then
+            if yy<y+bh-55 then text_at(x+16,yy,line,.84,.88,.91) end
+            yy=yy+19; line=word
+          else line=trial end
+        end
+        if yy<y+bh-55 then text_at(x+16,yy,line,.84,.88,.91) end
+        yy=yy+19
+      end
+    end
+    local btn_y=y+bh-42
+    if notice then
+      wrapped(notice,y+42)
+      if button(x+bw-106,btn_y,90,30,"Close",true,pressed) then gfx.quit(); return end
+    elseif pending then
+      local p=pending
+      wrapped(string.format("%d overlapping MIDI clip(s) on the selected tracks.\nReplace: remove %d previous committed clip(s) fully inside the range, only after successful capture. Other clips and cues are retained.\nAdd: keep all existing clips.",p.count,p.replace_count),y+43)
+      local b1=button(x+16,btn_y,112,30,"Replace",p.replace_count>0,pressed)
+      local b2=button(x+136,btn_y,112,30,"Add",true,pressed)
+      local b3=button(x+bw-106,btn_y,90,30,"Cancel",true,pressed)
+      if b1 then begin(p,p.replace)
+      elseif b2 then begin(p,nil)
+      elseif b3 then pending=nil end
+    else
+      wrapped("Real-time capture in progress. The new MIDI clips will be muted. Original settings will be restored when capture finishes.",y+43)
+      if button(x+bw-106,btn_y,90,30,"Cancel",true,pressed) and cancel_capture then cancel_capture() end
+    end
+  end
+  gfx.update()
   r.defer(picker)
 end
 picker()
