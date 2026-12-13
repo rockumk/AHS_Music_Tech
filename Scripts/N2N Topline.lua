@@ -839,10 +839,26 @@ function state.get_pedal_segments(view_start_qn, view_end_qn)
   if cur_down then
     local tail_end = math.max(view_end_qn, get_max_timeline_qn())
     if tail_end > view_start_qn and cur_start < view_end_qn then
-      segs[#segs+1] = { start_qn=cur_start, end_qn=tail_end }
+      segs[#segs+1] = { start_qn=cur_start, end_qn=tail_end, open_end=true }
     end
   end
   return segs
+end
+
+function state.find_pedal_edge(mx, left_x, right_x)
+  local best, best_edge, best_dist = nil, nil, 6
+  local segs = state.get_pedal_segments(screen_x_to_qn(left_x), screen_x_to_qn(right_x))
+  for _, seg in ipairs(segs) do
+    local sx, ex = qn_to_screen_x(seg.start_qn), qn_to_screen_x(seg.end_qn)
+    local sd, ed = math.abs(mx-sx), math.abs(mx-ex)
+    if sx >= left_x and sx <= right_x and sd <= best_dist then
+      best, best_edge, best_dist = seg, "start", sd
+    end
+    if not seg.open_end and ex >= left_x and ex <= right_x and ed < best_dist then
+      best, best_edge, best_dist = seg, "end", ed
+    end
+  end
+  return best, best_edge
 end
 
 function state.clear_pedal_span_at(qn)
@@ -3451,16 +3467,28 @@ local function handle_mouse()
       if state.clear_pedal_span_at(raw_qn) then sync_section_clips(); state.status_msg = "Cleared Pedal Down span" end
       state.last_mouse_cap = cap; return
     end
+    if l_pressed then
+      local seg, edge = state.find_pedal_edge(mx, state.keyboard_w, right_x)
+      if seg then
+        push_undo()
+        local edge_qn = edge=="start" and seg.start_qn or seg.end_qn
+        state.drag = {type="pedal_resize", edge=edge, start_qn=seg.start_qn, end_qn=seg.end_qn,
+          open_end=seg.open_end, edge_qn=edge_qn, grab_offset=edge_qn-raw_qn, last_qn=edge_qn,
+          start_mx=mx, step_qn=snap_step, orig_cc=state.clone_cc_list()}
+        state.status_msg = "Resize Pedal Down"
+        state.last_mouse_cap = cap; return
+      end
+    end
     push_undo()
     local is_down = l_pressed
-    local anchor_qn = (state.snap and not alt) and snap_floor_qn(raw_qn, snap_step) or raw_qn
+    local anchor_qn = (state.snap and not alt and not ctrl) and snap_floor_qn(raw_qn, snap_step) or raw_qn
     local orig_cc = state.clone_cc_list()
     local s_qn = anchor_qn
     local e_qn = anchor_qn + snap_step
     state.set_pedal_range(s_qn, e_qn, is_down)
     state.send_live_cc(64, is_down and 127 or 0)
     state.status_msg = is_down and "Pedal Down (CC64=127)" or "Pedal Up (CC64=0)"
-    state.drag = { type="pedal_draw", is_down=is_down, button=is_down and "l" or "r", anchor_qn=anchor_qn, step_qn=snap_step, orig_cc=orig_cc, free=(not state.snap or alt), last_s_qn=s_qn, last_e_qn=e_qn }
+    state.drag = { type="pedal_draw", is_down=is_down, button=is_down and "l" or "r", anchor_qn=anchor_qn, step_qn=snap_step, orig_cc=orig_cc, free=(not state.snap or alt or ctrl), last_s_qn=s_qn, last_e_qn=e_qn }
     state.last_mouse_cap = cap; return
   end
 
@@ -3682,6 +3710,28 @@ local function handle_mouse()
     elseif d.type == "h_move" and l_down then
       d.note.start_qn = math.max(0, snap_qn(d.orig_s + (mx-d.start_mx)/state.px_per_qn, snap_step)); d.note.end_qn = d.note.start_qn + (d.orig_e-d.orig_s)
       local np = screen_y_to_pitch(my, alt); if np then d.note.pitch=np; d.note.pc=np%12 end
+    elseif d.type == "pedal_resize" and l_down then
+      -- Rebuild from the mouse-down snapshot so both extension and trimming are reversible.
+      if mx ~= d.start_mx or d.last_qn ~= d.edge_qn then
+        local free = ctrl or alt or not state.snap
+        local q = math.max(0, screen_x_to_qn(mx) + d.grab_offset)
+        if mx == d.start_mx then q = d.edge_qn elseif not free then q = snap_qn(q, d.step_qn) end
+        local min_len = math.min(d.end_qn-d.start_qn, free and 0.001 or d.step_qn)
+        if d.edge=="start" and not d.open_end then q = clamp(q,0,d.end_qn-min_len)
+        elseif d.edge=="end" then q = math.max(d.start_qn+min_len,q) end
+        if math.abs(q-d.last_qn)>1e-5 then
+          d.last_qn=q
+          state.cc_events=state.clone_cc_list(d.orig_cc)
+          if math.abs(q-d.edge_qn)>1e-5 then
+            if d.edge=="start" then
+              state.set_pedal_range(math.min(q,d.edge_qn),math.max(q,d.edge_qn),q<d.edge_qn)
+            else
+              state.set_pedal_range(math.min(q,d.edge_qn),math.max(q,d.edge_qn),q>d.edge_qn)
+            end
+          end
+          state.status_msg=string.format("Pedal Down: %s %.3f QN",d.edge,q)
+        end
+      end
     elseif d.type == "pedal_draw" and ((d.button=="l" and l_down) or (d.button=="r" and r_down)) then
       local cur_qn = math.max(0, screen_x_to_qn(mx))
       local s_qn, e_qn
@@ -3865,7 +3915,7 @@ local function handle_mouse()
           end
         end
         state.marquee = nil
-      elseif d.type == "create_batch" or d.type == "resize" or d.type == "move" or d.type == "vel_lane" or d.type == "cc_lane" or d.type == "cc_erase" or d.type == "pc_drag" or d.type == "pedal_draw" then
+      elseif d.type == "create_batch" or d.type == "resize" or d.type == "move" or d.type == "vel_lane" or d.type == "cc_lane" or d.type == "cc_erase" or d.type == "pc_drag" or d.type == "pedal_draw" or d.type == "pedal_resize" then
         compute_section_overflows(); sync_section_clips()
       end
       state.drag = nil
