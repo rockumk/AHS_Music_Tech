@@ -174,7 +174,7 @@ local state = {
   notes={}, next_note_id=1, clipboard={}, undo_stack={}, redo_stack={},
   cc_events={}, next_cc_id=1, pc_events={}, next_pc_id=1,
   lane_mode="velocity", lane_cc_num=11, lane_hover_text=nil,
-  harmony_source="gmem", gmem_guides={}, gmem_song_end_qn=0, clip_guides={},
+  harmony_source="gmem", harmony_track_guid="", gmem_guides={}, gmem_song_end_qn=0, clip_guides={},
   manual_harmony_notes={}, harmony_exclusions={}, next_harm_id=1, gmem_sig="", last_gmem_poll=0,
 
   performance_nudge_ms=-25, groove_enabled=true, groove_data={}, groove_unit="auto", swing_from_gmem=true, swing_pct=0, swing_div=0.5,
@@ -322,7 +322,7 @@ local function save_project_state()
     view_mode=state.view_mode, tonic_pc=state.tonic_pc, mode_idx=state.mode_idx, sync_key_from_gmem=state.sync_key_from_gmem,
     performance_nudge_ms=state.performance_nudge_ms, in_scale_h=state.in_scale_h, groove_enabled=state.groove_enabled, groove_unit=state.groove_unit,
     swing_from_gmem=state.swing_from_gmem, swing_pct=state.swing_pct, swing_div=state.swing_div,
-    harmony_source=state.harmony_source, clip_guides=state.clip_guides,
+    harmony_source=state.harmony_source, clip_guides=state.clip_guides, harmony_track_guid=state.harmony_track_guid,
     scroll_x_qn=state.scroll_x_qn, scroll_y_px=state.scroll_y_px, px_per_qn=state.px_per_qn, v_scale=state.v_scale,
     sections=sec_data, notes=note_data, cc_events=state.cc_events, pc_events=state.pc_events, manual_harmony_notes=state.manual_harmony_notes, harmony_exclusions=state.harmony_exclusions,
   }))
@@ -349,7 +349,7 @@ local function load_project_state()
   if data.groove_enabled~=nil then state.groove_enabled=data.groove_enabled end; if data.groove_unit then state.groove_unit=data.groove_unit end
   if data.swing_from_gmem~=nil then state.swing_from_gmem=data.swing_from_gmem end
   if data.swing_pct~=nil then state.swing_pct=data.swing_pct end; if data.swing_div~=nil then state.swing_div=data.swing_div end
-  if data.harmony_source then state.harmony_source=data.harmony_source end; if data.clip_guides then state.clip_guides=data.clip_guides end
+  if data.harmony_source then state.harmony_source=data.harmony_source end; if data.clip_guides then state.clip_guides=data.clip_guides end; state.harmony_track_guid=data.harmony_track_guid or ""
   if data.scroll_x_qn then state.scroll_x_qn=data.scroll_x_qn; state.has_saved_view=true end
   if data.scroll_y_px then state.scroll_y_px=data.scroll_y_px; state.has_saved_view=true end
   if data.px_per_qn then state.px_per_qn=clamp(data.px_per_qn,20,480) end; if data.v_scale then state.v_scale=clamp(data.v_scale,0.45,3.0) end
@@ -1090,11 +1090,11 @@ local function clear_committed_clips_from_output_track()
   reaper.Undo_EndBlock("N2N Topline: Clear Committed Clips", -1); state.status_msg = string.format("Cleared %d N2N committed clip(s)", rem)
 end
 
-local function load_midi_from_track(tr, mode)
-  if not tr or not reaper.ValidatePtr2(0, tr, "MediaTrack*") then return end
+local function load_midi_from_track(tr, mode, items)
+  if not items and (not tr or not reaper.ValidatePtr2(0,tr,"MediaTrack*")) then return end
   local imported, imp_cc, imp_pc, lossless_cnt = {}, {}, {}, 0
-  for i = 0, reaper.CountTrackMediaItems(tr) - 1 do
-    local it = reaper.GetTrackMediaItem(tr, i); local ok_m, m_str = reaper.GetSetMediaItemInfo_String(it, "P_EXT:N2N_TOPLINE_NOTES", "", false)
+  for i=0,(items and #items or reaper.CountTrackMediaItems(tr))-1 do
+    local it=items and items[i+1] or reaper.GetTrackMediaItem(tr,i); local ok_m, m_str = reaper.GetSetMediaItemInfo_String(it, "P_EXT:N2N_TOPLINE_NOTES", "", false)
     local ok_cp, cp_str = reaper.GetSetMediaItemInfo_String(it, "P_EXT:N2N_TOPLINE_CC_PC", "", false)
     local m_tbl = (ok_m and m_str ~= "") and deserialize_table(m_str) or nil
     local cp_tbl = (ok_cp and cp_str ~= "") and deserialize_table(cp_str) or nil
@@ -1167,8 +1167,9 @@ local function load_midi_from_track(tr, mode)
     for _, pe in ipairs(imp_pc) do table.insert(state.pc_events, pe) end
   end
   state.invalidate_note_index(); state.sort_cc_events(); state.sort_pc_events()
-  local _, tn = reaper.GetTrackName(tr); compute_section_overflows(); sync_section_clips()
+  local tn="Selected MIDI clips"; if tr then local _,name=reaper.GetTrackName(tr); tn=name end; compute_section_overflows(); sync_section_clips()
   state.status_msg = string.format("Loaded %d note(s), %d CC, %d PC (%s%s) from [%s]", #imported, #imp_cc, #imp_pc, mode, lossless_cnt > 0 and ", lossless MPE" or "", tn)
+  return true
 end
 
 local function write_vlq(val)
@@ -1496,7 +1497,7 @@ end
 local function check_preview_arm_hint()
   if state.output_track and reaper.ValidatePtr2(0, state.output_track, "MediaTrack*") and not state.auto_arm_preview then
     if reaper.GetMediaTrackInfo_Value(state.output_track, "I_RECARM") == 0 or reaper.GetMediaTrackInfo_Value(state.output_track, "I_RECMON") == 0 then
-      state.status_msg = "Hint: Arm & Monitor output track (or enable Auto-Arm in Out:) for click sound"
+      state.status_msg = "Hint: Arm & Monitor output track (or enable Auto-Arm in Outputs) for click sound"
     end
   end
 end
@@ -1614,16 +1615,74 @@ local function read_gmem_harmony(force_report)
   if count > 0 then state.status_msg = string.format("N2N Pref: %d harmony guides (1=%s)", #guides, CONFIG.note_names[state.gmem_tonic_pc+1]) end; return true
 end
 
-local function pull_clip_as_harmony_guides()
-  local item = reaper.GetSelectedMediaItem(0, 0); local tk = item and reaper.GetActiveTake(item)
-  if not tk or not reaper.TakeIsMIDI(tk) then local ed = reaper.MIDIEditor_GetActive(); tk = ed and reaper.MIDIEditor_GetTake(ed) end
-  if not tk or not reaper.TakeIsMIDI(tk) then state.status_msg = "No MIDI clip selected" return false end
-  local guides, _, nc = {}, reaper.MIDI_CountEvts(tk)
-  for i = 0, nc - 1 do
-    local ok, _, muted, sp, ep, _, pitch, vel = reaper.MIDI_GetNote(tk, i)
-    if ok and not muted then local rs, re = reaper.MIDI_GetProjQNFromPPQPos(tk, sp), reaper.MIDI_GetProjQNFromPPQPos(tk, ep); if re > rs then local sq = round_guide_start_to_32nd(rs); table.insert(guides, {pitch=pitch,pc=pitch%12,vel=vel,start_qn=sq,end_qn=math.max(sq+0.125, re)}) end end
+function state.selected_midi_items()
+  local items={}
+  for i=0,reaper.CountSelectedMediaItems(owner_project)-1 do
+    local it=reaper.GetSelectedMediaItem(owner_project,i)
+    local tk=it and reaper.GetActiveTake(it)
+    if tk and reaper.TakeIsMIDI(tk) and reaper.GetMediaItemTrack(it)~=state.hidden_track then items[#items+1]=it end
   end
-  state.clip_guides, state.harmony_source = guides, "clip_pulled"; save_project_state(); state.status_msg = string.format("Pulled %d Mid-Layer harmony guides", #guides); return true
+  if #items==0 then
+    local ed=reaper.MIDIEditor_GetActive(); local tk=ed and reaper.MIDIEditor_GetTake(ed)
+    local it=tk and reaper.GetMediaItemTake_Item(tk)
+    if it and reaper.TakeIsMIDI(tk) and reaper.GetMediaItemTrack(it)~=state.hidden_track then items[1]=it end
+  end
+  return items
+end
+function state.pull_harmony_items(items,tr)
+  local guides={}
+  for _,it in ipairs(items) do
+    local tk=reaper.GetActiveTake(it)
+    if tk and reaper.TakeIsMIDI(tk) and reaper.GetMediaItemInfo_Value(it,"B_MUTE")==0 then
+      local start_sec=reaper.GetMediaItemInfo_Value(it,"D_POSITION")
+      local a=reaper.TimeMap2_timeToQN(owner_project,start_sec)
+      local b=reaper.TimeMap2_timeToQN(owner_project,start_sec+reaper.GetMediaItemInfo_Value(it,"D_LENGTH"))
+      local _,nc=reaper.MIDI_CountEvts(tk)
+      local loop=reaper.GetMediaItemInfo_Value(it,"B_LOOPSRC")~=0
+      local src=reaper.GetMediaItemTake_Source(tk)
+      local slen,isqn=reaper.GetMediaSourceLength(src)
+      -- MIDI source length is in quarter notes when isqn is true.
+      local period=loop and isqn and slen/math.max(0.001,reaper.GetMediaItemTakeInfo_Value(tk,"D_PLAYRATE")) or 0
+      for i=0,nc-1 do
+        local ok,_,muted,sp,ep,_,pitch,vel=reaper.MIDI_GetNote(tk,i)
+        if ok and not muted then
+          local rs,re=reaper.MIDI_GetProjQNFromPPQPos(tk,sp),reaper.MIDI_GetProjQNFromPPQPos(tk,ep)
+          local function add(x,y)
+            x,y=math.max(a,x),math.min(b,y)
+            if y>x then guides[#guides+1]={pitch=pitch,pc=pitch%12,vel=vel,start_qn=x,end_qn=y} end
+          end
+          if period>1e-6 then
+            local first=math.floor((a-re)/period)+1
+            local last=math.ceil((b-rs)/period)-1
+            for k=first,last do add(rs+k*period,re+k*period) end
+          else add(rs,re) end
+        end
+      end
+    end
+  end
+  if #guides==0 then state.status_msg="No unmuted MIDI harmony found; previous guides retained."; return false end
+  state.clip_guides=guides
+  state.harmony_source=tr and "track_pulled" or "clip_pulled"
+  state.harmony_track_guid=tr and reaper.GetTrackGUID(tr) or ""
+  save_project_state()
+  state.status_msg=string.format("Loaded %d harmony guides",#guides)
+  return true
+end
+local function pull_clip_as_harmony_guides()
+  return state.pull_harmony_items(state.selected_midi_items())
+end
+function state.pull_track_as_harmony_guides(tr)
+  if not tr or not reaper.ValidatePtr2(owner_project,tr,"MediaTrack*") or tr==state.hidden_track then return false end
+  local items={}
+  for i=0,reaper.CountTrackMediaItems(tr)-1 do items[#items+1]=reaper.GetTrackMediaItem(tr,i) end
+  return state.pull_harmony_items(items,tr)
+end
+function state.refresh_track_harmony()
+  for i=0,reaper.CountTracks(owner_project)-1 do
+    local tr=reaper.GetTrack(owner_project,i)
+    if reaper.GetTrackGUID(tr)==state.harmony_track_guid then return state.pull_track_as_harmony_guides(tr) end
+  end
+  state.status_msg="Harmony source track no longer exists; previous guides retained."
 end
 
 --------------------------------------------------------------------------------
@@ -2075,9 +2134,64 @@ function state.open_instrument()
     state.status_msg="Select an output track with an instrument first."
 end
 
+function state.menu_track_picker(title)
+  local tracks,labels={},{}
+  for i=0,reaper.CountTracks(owner_project)-1 do
+    local tr=reaper.GetTrack(owner_project,i); local _,tn=reaper.GetTrackName(tr)
+    if tn~=HIDDEN_TRACK_NAME then tracks[#tracks+1]=tr; labels[#labels+1]=string.format("%d: %s",i+1,(tn or ""):gsub("|","/")) end
+  end
+  if #tracks==0 then state.status_msg="No eligible tracks."; return nil end
+  local choice=gfx.showmenu(table.concat(labels,"|"))
+  return tracks[choice]
+end
+function state.import_input(tr,mode,items)
+  if mode=="replace" and (#state.notes>0 or #state.cc_events>0 or #state.pc_events>0) then
+    if reaper.ShowMessageBox("Replace editable Topline notes and controller data?\n\nThe source MIDI is not changed. Ctrl+Z can undo the import.","N2N Topline",4)~=6 then return end
+  end
+  if items and #items==0 then state.status_msg="Select MIDI clips first."; return end
+  push_undo(); load_midi_from_track(tr,mode,items)
+end
+function state.open_inputs_menu(bx,by,bw,bh)
+  if state.live_record then return end
+  gfx.x,gfx.y=bx,by+bh
+  local menu,actions={},{}
+  local function add(label,fn) menu[#menu+1]=label; actions[#actions+1]=fn end
+  local function choose_track(mode) local tr=state.menu_track_picker(); if tr then state.import_input(tr,mode) end end
+  add("Load MIDI from Track (Replace)...",function() choose_track("replace") end)
+  add("Load MIDI from Track (Merge)...",function() choose_track("merge") end)
+  add("Load Selected MIDI Clips (Replace)",function() state.import_input(nil,"replace",state.selected_midi_items()) end)
+  add("Load Selected MIDI Clips (Merge)",function() state.import_input(nil,"merge",state.selected_midi_items()) end)
+  menu[#menu+1]=""
+  local function source(id,label,fn) add((state.harmony_source==id and "!" or "")..label,fn or function() state.harmony_source=id; save_project_state() end) end
+  source("gmem","Harmony: Numbers2Notes (gmem)",function() state.harmony_source="gmem"; request_project_harmony(); read_gmem_harmony(true); save_project_state() end)
+  source("clip_pulled","Harmony: Load Selected MIDI Clips",pull_clip_as_harmony_guides)
+  source("track_pulled","Harmony: Load MIDI Track...",function() local tr=state.menu_track_picker(); if tr then state.pull_track_as_harmony_guides(tr) end end)
+  if state.harmony_track_guid~="" then add("Refresh Loaded Harmony Track",state.refresh_track_harmony) end
+  source("diatonic","Harmony: Parent Major Diatonic")
+  source("triad_1","Harmony: Tonic Triad (1-3-5)")
+  source("manual","Harmony: Manual Planning Only")
+  add("Clear Harmonic Planning",function() push_undo(); state.manual_harmony_notes={}; state.harmony_exclusions={}; save_project_state(); state.status_msg="Harmonic planning cleared" end)
+  menu[#menu+1]=""
+  add("MIDI Recording Settings...",function() state.open_record_settings(bx,by,bw,bh) end)
+  add("Clear All Content...",clear_all_content)
+  local choice=gfx.showmenu(table.concat(menu,"|"))
+  if actions[choice] then actions[choice]() end
+end
+function state.open_outputs_menu(bx,by,bw,bh)
+  if state.live_record then return end
+  gfx.x,gfx.y=bx,by+bh
+  local name="None"
+  if state.output_track and reaper.ValidatePtr2(owner_project,state.output_track,"MediaTrack*") then local _,tn=reaper.GetTrackName(state.output_track); name=(tn or ""):gsub("|","/") end
+  local c=gfx.showmenu("Select Output Track ("..name..")...|"..(state.auto_arm_preview and "!" or "").."Auto-Arm Output Track for Click Preview|Clear Output Send||Export Topline (.mid)...")
+  if c==1 then local tr=state.menu_track_picker(); if tr then select_output_track(tr) end
+  elseif c==2 then state.auto_arm_preview=not state.auto_arm_preview; apply_auto_arm_if_enabled(state.output_track); save_project_state()
+  elseif c==3 then select_output_track(nil)
+  elseif c==4 then export_topline_mid() end
+end
+
 function state.update_toolbar_layout()
   -- Leave room for the right-aligned Preferences button at every supported width.
-  local leading = 826 + (state.snap and 72 or 100)
+  local leading = 844 + (state.snap and 72 or 100)
   local trailing = 212
   for _, sec in ipairs(state.sections) do if sec.deleted then trailing=trailing+84; break end end
   local limit = gfx.w - 98
@@ -2091,25 +2205,13 @@ local function draw_toolbar()
   set_col(CONFIG.dark_mode and {0.22,0.24,0.28} or {0.86,0.88,0.91}); gfx.line(0, ty + state.toolbar_h - 1, gfx.w, ty + state.toolbar_h - 1)
   local x, y, h = 8, ty + 12, 26
 
-  register_btn("file_menu", x, y, 50, h, "File", false, function(bx, by, bw, bh)
-    gfx.x, gfx.y = bx, by + bh; local tracks, rep_sub, mrg_sub = {}, "", ""
-    for i = 0, reaper.CountTracks(0) - 1 do local tr = reaper.GetTrack(0, i); local _, tn = reaper.GetTrackName(tr); if tn ~= HIDDEN_TRACK_NAME then table.insert(tracks, tr); local l = string.format("%d: %s|", i+1, tn); rep_sub = rep_sub..l; mrg_sub = mrg_sub..l end end
-    local ch = gfx.showmenu(">Load MIDI from Track (Replace)|" .. rep_sub .. "<|>Load MIDI from Track (Merge)|" .. mrg_sub .. "<|Export Topline (.mid)...||Clear All Content...")
-    local n_tr = #tracks
-    if ch >= 1 and ch <= n_tr then push_undo(); load_midi_from_track(tracks[ch], "replace")
-    elseif ch >= n_tr + 1 and ch <= n_tr * 2 then push_undo(); load_midi_from_track(tracks[ch - n_tr], "merge")
-    elseif ch == n_tr * 2 + 1 then export_topline_mid() elseif ch == n_tr * 2 + 2 then clear_all_content() end
-  end); x = x + 54
+  register_btn("inputs_menu",x,y,68,h,"Inputs",false,function(bx,by,bw,bh)
+    state.open_inputs_menu(bx,by,bw,bh)
+  end); x=x+72
 
-  local out_lbl = "Out: None"
-  if state.output_track and reaper.ValidatePtr2(0, state.output_track, "MediaTrack*") then local _, tn = reaper.GetTrackName(state.output_track); out_lbl = "Out: " .. tn:sub(1, 11) end
-  register_btn("out_track", x, y, 114, h, out_lbl, state.output_track ~= nil, function(bx, by, bw, bh)
-    gfx.x, gfx.y = bx, by + bh; local menu = (state.output_track == nil and "!" or "") .. "None (Clear Send)|" .. (state.auto_arm_preview and "!" or "") .. "Auto-Arm Out Track for Click Preview|>Select Output Track|"; local tracks = {}
-    for i = 0, reaper.CountTracks(0) - 1 do local tr = reaper.GetTrack(0, i); local _, tn = reaper.GetTrackName(tr); if tn ~= HIDDEN_TRACK_NAME then table.insert(tracks, tr); menu = menu .. (state.output_track == tr and "!" or "") .. string.format("%d: %s|", i+1, tn) end end
-    local choice = gfx.showmenu(menu .. "<")
-    if choice == 1 then select_output_track(nil) elseif choice == 2 then state.auto_arm_preview = not state.auto_arm_preview; apply_auto_arm_if_enabled(state.output_track); save_project_state()
-    elseif choice >= 3 and choice <= #tracks + 2 then select_output_track(tracks[choice - 2]) end
-  end); x = x + 118
+  register_btn("out_track",x,y,114,h,"Outputs",state.output_track~=nil,function(bx,by,bw,bh)
+    state.open_outputs_menu(bx,by,bw,bh)
+  end); x=x+118
   register_btn("open_instrument", x, y, 116, h, "Open Instrument", false, state.open_instrument); x=x+120
 
   local cm_lbl, cm_col, cm_act = "Commit", nil, false
@@ -2465,7 +2567,7 @@ local function draw_grid_contents(opts)
 
   local h_vis = get_harmony_visual_h()
   local hpl, hpr = state.harm_pad_l or 2, state.harm_pad_r or 2
-  local guide_list = (state.harmony_source == "gmem") and state.gmem_guides or ((state.harmony_source == "clip_pulled") and state.clip_guides or nil)
+  local guide_list = (state.harmony_source == "gmem") and state.gmem_guides or ((state.harmony_source == "clip_pulled" or state.harmony_source == "track_pulled") and state.clip_guides or nil)
   local vis_guides, vis_manual, exclusions = {}, {}, {}
   for pc = 0, 11 do vis_guides[pc], vis_manual[pc], exclusions[pc] = {}, {}, {} end
   for _,g in ipairs(state.harmony_exclusions) do
@@ -3350,16 +3452,6 @@ local function draw_lanes_drawer()
   register_btn("harm_border_style", dx + 14, y, hw, 23, "Mid: " .. (state.harmony_border_style == "dotted" and "Dotted" or "Solid"), state.harmony_border_style == "solid", function() state.harmony_border_style = (state.harmony_border_style == "dotted") and "solid" or "dotted"; save_global_prefs() end)
   register_btn("phrase_mode_btn", dx + 20 + hw, y, hw, 23, "Paste: " .. (state.phrase_paste_mode == "replace" and "Replace" or "Merge"), state.phrase_paste_mode == "replace", function() state.phrase_paste_mode = (state.phrase_paste_mode == "replace") and "merge" or "replace"; save_global_prefs() end); y = y + 26
 
-  local h_lbl = "Harmony View: N2N Pref"
-  if state.harmony_source == "clip_pulled" then h_lbl = "Harmony View: Pulled Clip" elseif state.harmony_source == "diatonic" then h_lbl = "Harmony View: Diatonic"
-  elseif state.harmony_source == "triad_1" then h_lbl = "Harmony View: Triad 1-3-5" elseif state.harmony_source == "manual" then h_lbl = "Harmony View: Manual" end
-  register_btn("harm_src", dx + 14, y, state.drawer_w - 28, 24, h_lbl, false, function(bx, by, bw, bh)
-    gfx.x, gfx.y = bx, by + bh; local menu = ""; for _, hs in ipairs(CONFIG.harmony_sources) do menu = menu .. (state.harmony_source == hs.id and "!" or "") .. hs.label .. "|" end
-    local c = gfx.showmenu(menu .. "|Refresh N2N gmem Now|Pull Selected Clip as Harmony Guides|Clear Harmonic Planning")
-    if c >= 1 and c <= #CONFIG.harmony_sources then state.harmony_source = CONFIG.harmony_sources[c].id; if state.harmony_source == "gmem" then request_project_harmony();read_gmem_harmony(true) end; save_project_state()
-    elseif c == #CONFIG.harmony_sources + 1 then state.harmony_source = "gmem"; request_project_harmony();read_gmem_harmony(true); save_project_state()
-    elseif c == #CONFIG.harmony_sources + 2 then pull_clip_as_harmony_guides() elseif c == #CONFIG.harmony_sources + 3 then push_undo(); state.manual_harmony_notes={}; state.harmony_exclusions={}; save_project_state(); state.status_msg="Harmonic planning cleared" end
-  end); y = y + 28
 
   gfx.setfont(1, "Segoe UI", 12); set_col(CONFIG.dark_mode and {0.85,0.88,0.94} or {0.20,0.22,0.26}); draw_text_left("Clip Groove & 8th Swing (gmem)", dx + 14, y, state.drawer_w - 28, 16); y = y + 18
   register_btn("groove_en", dx + 14, y, hw, 23, "Groove: " .. (state.groove_enabled and "ON" or "OFF"), state.groove_enabled, function() state.groove_enabled = not state.groove_enabled; sync_section_clips() end)
@@ -4401,14 +4493,14 @@ function state.resolve_hub_output(tr)
       local existing=reaper.GetTrack(owner_project,i)
       if reaper.GetTrackGUID(existing)==state.output_track_guid then
         local _,name=reaper.GetTrackName(existing)
-        state.hub_notice="Opened existing draft on "..name.."; use Out: to change its output."
+        state.hub_notice="Opened existing draft on "..name.."; use Outputs to change its output."
         return existing
       end
     end
   end
   -- Preserve an unassigned/orphaned draft and let the user explicitly
   -- choose its output instead of silently moving existing musical work.
-  state.hub_notice="Existing draft opened; select its output using Out:."
+  state.hub_notice="Existing draft opened; select its output using Outputs."
   return nil
 end
 local function apply_hub_request(tr,region)
