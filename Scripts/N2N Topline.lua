@@ -2649,7 +2649,7 @@ local function draw_zoom_loupe(canvas_w, grid_bottom_y)
   local mx, my = gfx.mouse_x, gfx.mouse_y
   local left_x, right_x, top_area = state.keyboard_w, get_grid_right_x(canvas_w), get_top_area_y()
   local d = state.drag
-  local is_grid_drag = d and (d.type == "create_batch" or d.type == "resize" or d.type == "resize_left" or d.type == "move" or d.type == "node4_drag" or d.type == "h_create" or d.type == "h_resize" or d.type == "h_move")
+  local is_grid_drag = d and (d.type == "create_batch" or d.type == "resize" or d.type == "resize_left" or d.type == "resize_division" or d.type == "move" or d.type == "node4_drag" or d.type == "h_create" or d.type == "h_resize" or d.type == "h_move")
   if not is_grid_drag and (mx < left_x or mx >= right_x or my < top_area or my >= grid_bottom_y) then return end
   if (right_x - left_x) < 120 or (grid_bottom_y - top_area) < 80 then return end
 
@@ -2679,6 +2679,7 @@ local function draw_zoom_loupe(canvas_w, grid_bottom_y)
     pitch_fy=function(pf) return pitch_float_to_screen_y(pf) - ly end,
     px_per_qn=z_px_per_qn, draw_subdiv=true, draw_bass=false, collect_handles=false,
   })
+  state.draw_note_edit_hover(0,lw,0,lh,function(qn) return cx_buf+(qn-q_cursor)*z_px_per_qn end,function(p) return pitch_center_screen_y(p)-ly end)
   -- Keep the legend away from the pitch currently under the pointer.
   local label_y = (my - ly < lh * 0.5) and (lh - 23) or 5
   set_col(CONFIG.dark_mode and {0.08,0.09,0.12} or {0.92,0.93,0.96}, 0.82)
@@ -3401,6 +3402,29 @@ local function find_note_at(sx, sy)
   return nil, nil
 end
 
+-- The common hit test for hover feedback and note editing. A genuine shared
+-- boundary has priority over the two individual resize handles.
+function state.find_note_edit_at(sx,sy)
+  local n,edge=find_note_at(sx,sy)
+  if not n or edge=="body" then return n,edge end
+  local q=edge=="left" and n.start_qn or n.end_qn
+  local tol=math.min(6,math.max(1,(n.end_qn-n.start_qn)*state.px_per_qn/3))
+  if math.abs(sx-qn_to_screen_x(q))<=tol then
+    for i=#state.notes,1,-1 do
+      local other=state.notes[i]
+      if other~=n and other.pitch==n.pitch then
+        local oq=edge=="left" and other.end_qn or other.start_qn
+        local otol=math.min(6,math.max(1,(other.end_qn-other.start_qn)*state.px_per_qn/3))
+        if math.abs(oq-q)<=1e-5 and math.abs(sx-qn_to_screen_x(oq))<=otol then
+          if edge=="left" then return other,"division",n end
+          return n,"division",other
+        end
+      end
+    end
+  end
+  return n,edge
+end
+
 local function find_manual_harmony_at(sx, sy)
   local hh = get_harmony_visual_h() * 0.5 + 2
   for i = #state.manual_harmony_notes, 1, -1 do local mh = state.manual_harmony_notes[i]; local cy = pitch_center_screen_y(mh.pitch); if sy >= cy - hh and sy <= cy + hh then local x1, x2 = qn_to_screen_x(mh.start_qn), qn_to_screen_x(mh.end_qn); if sx >= x1 - 3 and sx <= x2 + 3 then return mh, i, (sx >= x2 - 7) and "right" or "body" end end end
@@ -3411,6 +3435,80 @@ local function find_curve_handle_at(sx, sy)
   if state.tool ~= "mpe" then return nil end
   for i = #state.curve_handles, 1, -1 do local h = state.curve_handles[i]; if math.abs(sx - h.x) <= 8 and math.abs(sy - h.y) <= 8 then return h end end
   return nil
+end
+
+function state.update_note_edit_hover(canvas_w,grid_bottom_y)
+  state.note_edit_hover=nil
+  if state.tool=="harmony" or state.active_slider then return end
+  local d=state.drag
+  if d then
+    local zone=({resize="right",resize_left="left",move="body",resize_division="division"})[d.type]
+    if zone then state.note_edit_hover={note=d.anchor,edge=zone,other=d.other} end
+    return
+  end
+  local mx,my=gfx.mouse_x,gfx.mouse_y
+  if mx<state.keyboard_w or mx>=get_grid_right_x(canvas_w) or my<get_top_area_y() or my>=grid_bottom_y then return end
+  if find_curve_handle_at(mx,my) then return end
+  local n,edge,other=state.find_note_edit_at(mx,my)
+  if n then state.note_edit_hover={note=n,edge=edge,other=other} end
+end
+
+function state.draw_note_edit_hover(left_x,right_x,top_y,bot_y,qn_to_x,pitch_cy)
+  local hov=state.note_edit_hover
+  if not hov or not hov.note then return end
+  local n,edge=hov.note,hov.edge
+  local cy=pitch_cy(n.pitch)
+  local hh=get_note_visual_h()*0.5
+  local y1,y2=math.max(top_y,cy-hh),math.min(bot_y-1,cy+hh)
+  if y2-y1<3 then return end
+  local col={1.0,0.87,0.30}
+  local function bounds(note)
+    local x1=qn_to_x(note.start_qn)+(state.note_pad_l or 0)
+    local x2=math.max(x1+4,qn_to_x(note.end_qn)-(state.note_pad_r or 0))
+    return x1,x2
+  end
+  local function lit_edge(x)
+    if x<left_x or x>right_x-1 then return end
+    local a,b=math.max(left_x,x-2),math.min(right_x,x+3)
+    set_col({0.08,0.09,0.11}); gfx.rect(a,y1,b-a,y2-y1,1)
+    a,b=math.max(left_x,x-1),math.min(right_x,x+2)
+    set_col(col); gfx.rect(a,y1,b-a,y2-y1,1)
+  end
+  local x1,x2=bounds(n)
+  if x2<left_x or x1>=right_x then return end
+  if edge=="body" then
+    local a,b=math.max(left_x,x1),math.min(right_x-1,x2)
+    if b-a<2 then return end
+    local r=math.min(math.floor((y2-y1)*(state.note_round_frac or 0)+0.5),(b-a)/2,(y2-y1)/2)
+    set_col({0.08,0.09,0.11})
+    if r>1 then gfx.roundrect(a,y1,b-a,y2-y1,r,1) else gfx.rect(a,y1,b-a,y2-y1,0) end
+    set_col(col)
+    if b-a>2 and y2-y1>2 then
+      if r>1 then gfx.roundrect(a+1,y1+1,b-a-2,y2-y1-2,math.max(1,r-1),1)
+      else gfx.rect(a+1,y1+1,b-a-2,y2-y1-2,0) end
+    end
+    return
+  end
+  local ax,ay
+  if edge=="division" and hov.other then
+    local ox1=bounds(hov.other)
+    lit_edge(x2-1); lit_edge(ox1)
+    ax=qn_to_x(n.end_qn)
+    ay=y1-9
+    if ay<top_y+8 then ay=y2+9 end
+  elseif edge=="left" then
+    lit_edge(x1); ax=x1-13; ay=(y1+y2)/2
+  else
+    lit_edge(x2-1); ax=x2+12; ay=(y1+y2)/2
+  end
+  if right_x-left_x<24 or bot_y-top_y<16 then return end
+  if ax<left_x+10 or ax>right_x-10 then ay=y1-9 end
+  ax=clamp(ax,left_x+10,right_x-10); ay=clamp(ay,top_y+7,bot_y-8)
+  set_col({0.08,0.09,0.11},0.96); draw_filled_roundrect(ax-10,ay-7,20,14,3)
+  set_col(col)
+  gfx.line(ax-7,ay,ax+7,ay,1)
+  gfx.line(ax-7,ay,ax-3,ay-4,1); gfx.line(ax-7,ay,ax-3,ay+4,1)
+  gfx.line(ax+7,ay,ax+3,ay-4,1); gfx.line(ax+7,ay,ax+3,ay+4,1)
 end
 
 local function handle_mouse()
@@ -3701,8 +3799,14 @@ local function handle_mouse()
           end
         end
       else
-        local hit_note, hit_edge = find_note_at(mx, my)
-        if hit_note then
+        local hit_note, hit_edge, joint_note = state.find_note_edit_at(mx, my)
+        if hit_note and hit_edge=="division" and joint_note then
+          push_undo(); if not shift then deselect_all() end
+          hit_note.selected=true; joint_note.selected=true
+          state.drag={type="resize_division",anchor=hit_note,other=joint_note,start_mx=mx,timing_mx=mx,
+            boundary=hit_note.end_qn,left_start=hit_note.start_qn,right_end=joint_note.end_qn,
+            right_start=joint_note.start_qn,right_section_uid=joint_note.section_uid,last_qn=hit_note.end_qn}
+        elseif hit_note then
           push_undo(); if not shift and not hit_note.selected then deselect_all() end; hit_note.selected = true
           local orig = {}; for _, n in ipairs(state.notes) do if n.selected then orig[n.id] = { s=n.start_qn, e=n.end_qn, dur=n.end_qn - n.start_qn, p=n.pitch, section_uid=n.section_uid } end end
           if hit_edge == "left" then
@@ -3982,6 +4086,33 @@ local function handle_mouse()
       local cells = math.floor((screen_x_to_qn(mx) - d.anchor_qn) / g + 1e-6) + 1
       local nd = math.max(g, cells * g)
       for _, bn in ipairs(d.batch) do bn.end_qn = bn.start_qn + nd end
+    elseif d.type == "resize_division" and l_down then
+      -- Move the division, not either note as a whole.
+      if mx~=d.timing_mx then
+        d.timing_mx=mx
+        local delta=(mx-d.start_mx)/state.px_per_qn
+        local free=ctrl or not state.snap
+        local step=get_grid_qn()*0.25
+        if not free then delta=math.floor(delta/step+0.5)*step end
+        local floor=free and 0.001 or step
+        local lo=d.left_start+math.min(floor,d.boundary-d.left_start)
+        local hi=d.right_end-math.min(floor,d.right_end-d.right_start)
+        local inc=get_incoming_note(d.other.id)
+        local out=get_note_by_id(d.other.connect_to_id)
+        if inc then lo=math.max(lo,math.min(d.boundary,inc.start_qn)) end
+        if out then hi=math.min(hi,math.max(d.boundary,out.start_qn)) end
+        local q=clamp(d.boundary+delta,math.min(lo,d.boundary),math.max(hi,d.boundary))
+        if math.abs(q-d.last_qn)>1e-7 then
+          d.last_qn=q
+          d.anchor.end_qn=q
+          d.other.start_qn=(q==d.boundary) and d.right_start or q
+          if not d.other.section_override then
+            local sec=find_section_at_qn(d.other.start_qn)
+            d.other.section_uid=(q==d.boundary and d.right_section_uid) or (sec and sec.uid) or d.right_section_uid
+          end
+          state.status_msg=string.format("Move note division: %+.3f QN",q-d.boundary)
+        end
+      end
     elseif d.type == "resize_left" and l_down then
       -- Move only the start, keeping the original end and pitch fixed.
       -- The same timing delta applies to every selected note.
@@ -4103,7 +4234,7 @@ local function handle_mouse()
           end
         end
         state.marquee = nil
-      elseif d.type == "create_batch" or d.type == "resize" or d.type == "resize_left" or d.type == "move" or d.type == "vel_lane" or d.type == "cc_lane" or d.type == "cc_erase" or d.type == "pc_drag" or d.type == "pedal_draw" or d.type == "pedal_resize" then
+      elseif d.type == "create_batch" or d.type == "resize" or d.type == "resize_left" or d.type == "resize_division" or d.type == "move" or d.type == "vel_lane" or d.type == "cc_lane" or d.type == "cc_erase" or d.type == "pc_drag" or d.type == "pedal_draw" or d.type == "pedal_resize" then
         compute_section_overflows(); sync_section_clips()
       end
       state.drag = nil
@@ -4317,6 +4448,8 @@ local function main()
 
   gfx.clear = pack_color(table.unpack(CONFIG.dark_mode and {0.10,0.11,0.14} or {0.98,0.98,0.99}))
   draw_3_layer_grid_and_notes(canvas_w, grid_bottom_y)
+  state.update_note_edit_hover(canvas_w,grid_bottom_y)
+  state.draw_note_edit_hover(state.keyboard_w,get_grid_right_x(canvas_w),get_top_area_y(),grid_bottom_y,qn_to_screen_x,pitch_center_screen_y)
   state.draw_pedal_lane(canvas_w, grid_bottom_y)
   draw_keyboard(grid_bottom_y)
   draw_regions_bar(canvas_w)
