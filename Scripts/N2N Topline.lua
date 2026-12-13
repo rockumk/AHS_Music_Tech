@@ -2738,14 +2738,18 @@ function state.draw_cc_pc_lane(left_x, right_x, vel_y, lane_h)
   local in_lane = (mx >= left_x + 2 and mx <= right_x - 4 and my >= vel_y + 4 and my <= vel_y + lane_h - 2)
 
   if state.lane_mode == "velocity" then
-    for _, n in ipairs(state.notes) do
-      if get_incoming_note(n.id) == nil then
-        local sx = qn_to_screen_x(n.start_qn)
-        if sx >= left_x + 2 and sx <= right_x - 4 then
-          local bh = (n.vel / 127.0) * uh
-          set_col(get_step_colors(get_rel_step(n.pitch)).active, n.selected and 1.0 or 0.72)
-          draw_filled_roundrect(sx - 3, lane_bot - bh, 7, math.max(4, bh), 3)
-          if in_lane and math.abs(mx - sx) <= 7 then state.lane_hover_text = string.format("Vel: %d", n.vel) end
+    -- Paint selected bars last, independently of note storage order.
+    -- This also gives selected notes priority in the hover readout.
+    for pass = 1, 2 do
+      for _, n in ipairs(state.notes) do
+        if (not not n.selected) == (pass == 2) and get_incoming_note(n.id) == nil then
+          local sx = qn_to_screen_x(n.start_qn)
+          if sx >= left_x + 2 and sx <= right_x - 4 then
+            local bh = (n.vel / 127.0) * uh
+            set_col(get_step_colors(get_rel_step(n.pitch)).active, n.selected and 1.0 or 0.72)
+            draw_filled_roundrect(sx - 3, lane_bot - bh, 7, math.max(4, bh), 3)
+            if in_lane and math.abs(mx - sx) <= 7 then state.lane_hover_text = string.format("Vel: %d", n.vel) end
+          end
         end
       end
     end
@@ -3751,7 +3755,15 @@ local function handle_mouse()
       end
     elseif d.type == "vel_lane" and l_down then
       local qn = screen_x_to_qn(mx); local nv = clamp(math.floor(((d.lane_bottom-my)/math.max(10,d.lane_bottom-d.lane_top))*127+0.5),1,127)
-      for _, n in ipairs(state.notes) do if get_incoming_note(n.id)==nil and math.abs(n.start_qn-qn)*state.px_per_qn<14 then n.vel=nv end end
+      -- Any selection restricts editing to selected velocity bars, even
+      -- when an unselected chord member shares the same onset.
+      local selected_only = false
+      for _, n in ipairs(state.notes) do if n.selected then selected_only = true; break end end
+      for _, n in ipairs(state.notes) do
+        if (not selected_only or n.selected) and get_incoming_note(n.id)==nil and math.abs(n.start_qn-qn)*state.px_per_qn<14 then
+          n.vel=nv
+        end
+      end
     elseif d.type == "cc_lane" and l_down then
       local val = clamp(math.floor(((d.lane_bot - my) / math.max(10, d.lane_bot - d.lane_top)) * 127 + 0.5), 0, 127)
       local raw_qn = math.max(0, screen_x_to_qn(mx))
