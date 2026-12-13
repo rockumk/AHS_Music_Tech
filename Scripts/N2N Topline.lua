@@ -1938,6 +1938,44 @@ local function draw_slider(id, x, y, w, h, val, min_v, max_v, label, fmt, on_cha
   end
 end
 
+-- One visual width control with independently movable left and right edges.
+-- Each side has a centered factory-default mark, while retaining the old
+-- signed pixel-padding values and persisted preferences underneath.
+function state.draw_size_control(id,label,x,y,w,h,left_key,right_key,left_default,right_default)
+  local min_pad,max_pad = -4,12
+  local half = (w-106)*0.5
+  local lx,rx = x+6,x+w-half-6
+  local span = half-6
+  local function pad_to_t(p,d)
+    p=clamp(p,min_pad,max_pad)
+    if p<=d then return 0.5*(p-min_pad)/(d-min_pad) end
+    return 0.5+0.5*(p-d)/(max_pad-d)
+  end
+  local function t_to_pad(t,d)
+    return math.floor((t<=0.5 and lerp(min_pad,d,t*2) or lerp(d,max_pad,(t-0.5)*2))+0.5)
+  end
+  local lp=lx+span*pad_to_t(state[left_key],left_default)
+  local rp=rx+span*(1-pad_to_t(state[right_key],right_default))
+  set_col(CONFIG.dark_mode and {0.22,0.24,0.29} or {0.88,0.90,0.93})
+  draw_filled_roundrect(x,y,w,h,5)
+  set_col({0.26,0.52,0.85},0.85)
+  draw_filled_roundrect(lp,y+3,rp-lp,h-6,3)
+  -- Mark the normative start/end positions, not the mathematical zero padding.
+  set_col(CONFIG.dark_mode and {0.84,0.87,0.92} or {0.34,0.37,0.43})
+  for _,p in ipairs({lx+span*0.5,rx+span*0.5}) do
+    gfx.line(p,y+1,p,y+4); gfx.line(p,y+h-5,p,y+h-2)
+  end
+  set_col({0.3,0.9,0.7})
+  draw_filled_roundrect(lp-3,y+2,6,h-4,2)
+  draw_filled_roundrect(rp-3,y+2,6,h-4,2)
+  gfx.setfont(1,"Segoe UI",12); set_col({0.98,0.98,1.0})
+  draw_text_centered(label,x+half,y,w-half*2,h)
+  table.insert(state.ui_controls,{id=id.."_start",x=lx,y=y,w=span,h=h,is_slider=true,min_v=0,max_v=1,
+    on_change=function(t) state[left_key]=t_to_pad(t,left_default) end})
+  table.insert(state.ui_controls,{id=id.."_end",x=rx,y=y,w=span,h=h,is_slider=true,min_v=0,max_v=1,
+    on_change=function(t) state[right_key]=t_to_pad(1-t,right_default) end})
+end
+
 --------------------------------------------------------------------------------
 -- 12. UI SECTIONS
 --------------------------------------------------------------------------------
@@ -3222,11 +3260,8 @@ local function draw_lanes_drawer()
   draw_slider("geom_harm_h", dx + 14, y, hw, 19, state.harm_h_frac, 0.25, 1.00, "Harm H", "%s: %.2f", function(v) state.harm_h_frac = math.floor(v * 100 + 0.5) / 100 end)
   draw_slider("geom_note_h", dx + 20 + hw, y, hw, 19, state.note_h_frac, 0.25, 1.00, "Note H", "%s: %.2f", function(v) state.note_h_frac = math.floor(v * 100 + 0.5) / 100 end); y = y + 22
 
-  draw_slider("geom_harm_l", dx + 14, y, hw, 19, state.harm_pad_l, -4, 12, "Harm L", "%s: %dpx", function(v) state.harm_pad_l = math.floor(v + 0.5) end)
-  draw_slider("geom_note_l", dx + 20 + hw, y, hw, 19, state.note_pad_l, -4, 12, "Note L", "%s: %dpx", function(v) state.note_pad_l = math.floor(v + 0.5) end); y = y + 22
-
-  draw_slider("geom_harm_r", dx + 14, y, hw, 19, state.harm_pad_r, -4, 12, "Harm R", "%s: %dpx", function(v) state.harm_pad_r = math.floor(v + 0.5) end)
-  draw_slider("geom_note_r", dx + 20 + hw, y, hw, 19, state.note_pad_r, -4, 12, "Note R", "%s: %dpx", function(v) state.note_pad_r = math.floor(v + 0.5) end); y = y + 22
+  state.draw_size_control("geom_harm_size", "Harmony Size", dx + 14, y, state.drawer_w - 28, 19, "harm_pad_l", "harm_pad_r", 2, 0); y = y + 22
+  state.draw_size_control("geom_note_size", "Note Size", dx + 14, y, state.drawer_w - 28, 19, "note_pad_l", "note_pad_r", 1, 2); y = y + 22
 
   draw_slider("geom_harm_rnd", dx + 14, y, hw, 19, state.harm_round, 0, 12, "Harm Rnd", "%s: %dpx", function(v) state.harm_round = math.floor(v + 0.5) end)
   draw_slider("geom_note_rnd", dx + 20 + hw, y, hw, 19, state.note_round_frac, 0.0, 0.50, "Note Oval", "%s: %.2f", function(v) state.note_round_frac = math.floor(v * 100 + 0.5) / 100 end); y = y + 25
