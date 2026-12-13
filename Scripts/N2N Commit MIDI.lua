@@ -1,10 +1,10 @@
 -- @description N2N Commit MIDI (direct output recording test)
--- @version 0.9.1
+-- @version 0.10.0
 -- @author Rock Kennedy
 -- @about Select N2N generator tracks in a checklist and record MIDI output
 --   directly on all chosen tracks in one pass with all FX enabled.
 --   Choose the full song, time selection, or one project region.
---   Place MIDI as muted items, a silent fixed lane, or new muted instrument tracks.
+--   Place MIDI as legacy takes (empty live take active), muted items, or new muted instrument tracks.
 --   Real-time audible/silent capture; replace only eligible performance items within range.
 --   TEST ONLY; do not distribute to classrooms before validation.
 
@@ -166,7 +166,7 @@ for _,job in ipairs(jobs) do
   job.original_mute=r.GetMediaTrackInfo_Value(tr,"B_MUTE")
   job.source_settings={}; job.source_items={}; job.source_guids={}; job.capture_items={}
   job.snapshot_ready=false; job.dest=nil; job.lane_changed=false; job.rollback_chunk=nil; job.items=nil
-  job.old_folder_depth=nil; job.lane_snapshot=nil
+  job.old_folder_depth=nil; job.lane_snapshot=nil; job.take_changed=false
 end
 
 -- Fail before altering anything if an earlier copy of the service is running.
@@ -352,67 +352,117 @@ local function restore_lane_playback(job,extra_lane)
     need((r.GetMediaTrackInfo_Value(tr,"C_LANEPLAYS:"..i)>0)==expected[i],"Lane playback verification failed on "..job.name)
   end
 end
-local function place_silent_lane(job)
-  local tr=job.source
-  job.lane_changed=true
-  local v=job.lane_snapshot
-  local lane
-  if not v then
-    track_set(tr,"I_FREEMODE",2)
-    r.UpdateTimeline()
-    track_set(tr,"C_LANESETTINGS",(math.floor(r.GetMediaTrackInfo_Value(tr,"C_LANESETTINGS")) & ~33)|8)
-    if r.GetMediaTrackInfo_Value(tr,"I_NUMFIXEDLANES")<2 then track_set(tr,"I_NUMFIXEDLANES",2) end
-    lane=1
-    for i=0,r.CountTrackMediaItems(tr)-1 do
-      local it=r.GetTrackMediaItem(tr,i)
-      if job.source_guids[item_guid(it)] then
-        need(r.SetMediaItemInfo_Value(it,"I_FIXEDLANE",0),"Cannot retain original items in lane 1")
-      end
-    end
-    r.GetSetMediaTrackInfo_String(tr,"P_LANENAME:0","Original",true)
-    r.GetSetMediaTrackInfo_String(tr,"P_EXT:N2N_COMMIT_LANES","1",true)
-  else
-    -- Replace reuses a previously committed, non-playing lane when
-    -- the approved old clips identify one. Add gets a fresh lane.
-    if replacements then
-      for k=1,v.count-1 do
-        if v.plays[k]==0 then
-          local _,name=r.GetSetMediaTrackInfo_String(tr,"P_LANENAME:"..k,"",false)
-          local has_replacement,other=false,false
-          for n=0,r.CountTrackMediaItems(tr)-1 do
-            local it=r.GetTrackMediaItem(tr,n)
-            local guid=item_guid(it)
-            if v.items[guid]==k then
-              if replacements[guid] then has_replacement=true
-              elseif not performance_item(it) then other=true end
-            end
+-- Legacy takes: the active take must contain no MIDI, while the actual
+-- performance remains intact in an inactive take. Never put cues in the
+-- carrier, and never enable all-takes playback.
+local live_take_name="N2N Live (empty)"
+local function is_empty_midi(tk)
+  if not tk or not r.TakeIsMIDI(tk) then return false end
+  local ok,n,c,t=r.MIDI_CountEvts(tk)
+  return ok and n==0 and c==0 and t==0
+end
+local function find_live_take(it)
+  for i=0,r.CountTakes(it)-1 do
+    local tk=r.GetTake(it,i)
+    local _,tag=r.GetSetMediaItemTakeInfo_String(tk,"P_EXT:N2N_COMMIT_LIVE","",false)
+    if tag=="1" and is_empty_midi(tk) then return tk end
+  end
+end
+local function new_live_take(job,it)
+  local p=r.GetMediaItemInfo_Value(it,"D_POSITION")
+  local e=p+r.GetMediaItemInfo_Value(it,"D_LENGTH")
+  -- Use REAPER's own empty MIDI-item constructor for a valid MIDI source
+  -- of the correct length. SetMediaItemTake_Source duplicates an existing
+  -- project source, so the template can be removed after assignment.
+  local template=r.CreateNewMIDIItemInProj(job.source,p,e,false)
+  need(template and template~=it,"Could not create empty MIDI source")
+  local original=r.GetActiveTake(template)
+  need(is_empty_midi(original),"Empty MIDI source was not empty")
+  local live=r.AddTakeToMediaItem(it)
+  need(live,"Could not create empty take")
+  local source=r.GetMediaItemTake_Source(original)
+  need(source and r.SetMediaItemTake_Source(live,source),"Could not assign empty MIDI source")
+  need(r.GetMediaItemTake_Source(live)~=source,"Empty take source is not independent")
+  need(is_empty_midi(live),"New live take contains MIDI")
+  need(r.DeleteTrackMediaItem(job.source,template),"Could not remove temporary MIDI item")
+  need(is_empty_midi(live),"Empty take source did not survive template removal")
+  r.GetSetMediaItemTakeInfo_String(live,"P_NAME",live_take_name,true)
+  r.GetSetMediaItemTakeInfo_String(live,"P_EXT:N2N_COMMIT_LIVE","1",true)
+  return live
+end
+local function select_live(it,live)
+  need(is_empty_midi(live),"Live take is not empty")
+  need(r.SetMediaItemInfo_Value(it,"B_ALLTAKESPLAY",0),"Cannot disable all-takes playback")
+  r.SetActiveTake(live)
+  need(r.GetActiveTake(it)==live and r.GetMediaItemInfo_Value(it,"B_ALLTAKESPLAY")==0,"Could not activate only the empty take")
+  need(r.SetMediaItemInfo_Value(it,"I_MIXFLAG",1),"Could not preserve overlapping cue playback")
+  need(r.SetMediaItemInfo_Value(it,"B_MUTE",0) and r.GetMediaItemInfo_Value(it,"B_MUTE")==0,"Could not unmute take carrier")
+  r.GetSetMediaItemInfo_String(it,"P_EXT:N2N_COMMITTED_MIDI","1",true)
+  r.GetSetMediaItemInfo_String(it,"P_EXT:N2N_COMMIT_TAKES","1",true)
+  r.UpdateItemInProject(it)
+end
+local function copy_performance_take(from,dest)
+  local ok,data=r.MIDI_GetAllEvts(from)
+  need(ok,"Cannot read captured MIDI")
+  local tk=r.AddTakeToMediaItem(dest)
+  need(tk,"Cannot add performance take")
+  local src=r.GetMediaItemTake_Source(from)
+  need(src and r.SetMediaItemTake_Source(tk,src),"Cannot copy captured source")
+  need(r.GetMediaItemTake_Source(tk)~=src and r.TakeIsMIDI(tk),"Copied source is not independent MIDI")
+  for _,key in ipairs({"D_STARTOFFS","D_PLAYRATE","D_VOL","D_PAN","D_PITCH","B_PPITCH"}) do
+    need(r.SetMediaItemTakeInfo_Value(tk,key,r.GetMediaItemTakeInfo_Value(from,key)),"Cannot copy take "..key)
+  end
+  local _,name=r.GetSetMediaItemTakeInfo_String(from,"P_NAME","",false)
+  r.GetSetMediaItemTakeInfo_String(tk,"P_NAME",name,true)
+  local good,copy=r.MIDI_GetAllEvts(tk)
+  need(good and copy==data,"Copied MIDI event data differs")
+  local item=r.GetMediaItemTake_Item(from)
+  local p=r.GetMediaItemInfo_Value(item,"D_POSITION")
+  local e=p+r.GetMediaItemInfo_Value(item,"D_LENGTH")
+  for _,time in ipairs({p,(p+e)/2,e}) do
+    need(math.abs(r.MIDI_GetPPQPosFromProjTime(from,time)-r.MIDI_GetPPQPosFromProjTime(tk,time))<1e-5,"Copied take timing differs")
+  end
+  return tk
+end
+local function place_legacy_takes(job)
+  local selected={}
+  for _,it in ipairs(job.items) do
+    local captured=r.GetActiveTake(it)
+    need(captured and r.TakeIsMIDI(captured),"Captured take missing")
+    local p=r.GetMediaItemInfo_Value(it,"D_POSITION")
+    local len=r.GetMediaItemInfo_Value(it,"D_LENGTH")
+    local dest,live
+    -- Add: only append to an N2N-created carrier with identical item
+    -- bounds. Different ranges stay separate; no arbitrary takes touched.
+    if not replacements then
+      for n=0,r.CountTrackMediaItems(job.source)-1 do
+        local candidate=r.GetTrackMediaItem(job.source,n)
+        if job.source_guids[item_guid(candidate)] and math.abs(r.GetMediaItemInfo_Value(candidate,"D_POSITION")-p)<1e-7
+          and math.abs(r.GetMediaItemInfo_Value(candidate,"D_LENGTH")-len)<1e-7
+          and r.GetMediaItemInfo_Value(candidate,"C_MUTE_SOLO")==0 then
+          local _,tag=r.GetSetMediaItemInfo_String(candidate,"P_EXT:N2N_COMMIT_TAKES","",false)
+          if tag=="1" then
+            local blank=find_live_take(candidate)
+            if blank then dest,live=candidate,blank; break end
           end
-          if not other and (has_replacement or name=="Committed MIDI") then lane=k; break end
         end
       end
     end
-    lane=lane or v.count
-    if r.GetMediaTrackInfo_Value(tr,"I_NUMFIXEDLANES")<=lane then track_set(tr,"I_NUMFIXEDLANES",lane+1) end
-  end
-  job.final_lane_count=math.max(v and v.count or 1,lane+1)
-  for _,it in ipairs(job.items) do
-    need(r.SetMediaItemInfo_Value(it,"I_FIXEDLANE",lane),"Could not move MIDI to silent lane")
-  end
-  restore_lane_playback(job,lane)
-  for _,it in ipairs(job.items) do
-    need(r.GetMediaItemInfo_Value(it,"I_FIXEDLANE")==lane and r.GetMediaItemInfo_Value(it,"C_LANEPLAYS")==0,"New lane is not silent")
-    need(r.SetMediaItemInfo_Value(it,"B_MUTE",0),"Could not unmute item in silent lane")
-    r.UpdateItemInProject(it)
-  end
-  if v then
-    for i=0,r.CountTrackMediaItems(tr)-1 do
-      local it=r.GetTrackMediaItem(tr,i); local old=v.items[item_guid(it)]
-      if old~=nil then need(r.GetMediaItemInfo_Value(it,"I_FIXEDLANE")==old,"Original lane assignment changed") end
+    if dest then
+      job.take_changed=true -- rollback the original carrier on any failure
+      local tk=copy_performance_take(captured,dest)
+      select_live(dest,live)
+      need(r.DeleteTrackMediaItem(job.source,it),"Could not remove temporary capture after adding take")
+      need(r.ValidatePtr2(project,tk,"MediaItem_Take*") and r.TakeIsMIDI(tk),"Copied performance did not survive")
+      selected[#selected+1]=dest
+    else
+      live=new_live_take(job,it)
+      select_live(it,live)
+      need(r.ValidatePtr2(project,captured,"MediaItem_Take*") and r.TakeIsMIDI(captured),"Original performance take was lost")
+      selected[#selected+1]=it
     end
   end
-  r.GetSetMediaTrackInfo_String(tr,"P_LANENAME:"..lane,"Committed MIDI",true)
-  track_set(tr,"C_LANESCOLLAPSED",0)
-  r.UpdateTimeline()
+  job.items=selected
 end
 local function place_new_track(job)
   local source=job.source
@@ -557,7 +607,7 @@ local function cleanup(success)
             r.DeleteTrack(job.dest); job.dest=nil
             if valid_track(source) and job.old_folder_depth~=nil then track_set(source,"I_FOLDERDEPTH",job.old_folder_depth) end
           end
-          if job.rollback_chunk and valid_track(source) and (job.lane_changed or r.GetMediaTrackInfo_Value(source,"I_FREEMODE")~=job.original_mode) then
+          if job.rollback_chunk and valid_track(source) and (job.lane_changed or job.take_changed or r.GetMediaTrackInfo_Value(source,"I_FREEMODE")~=job.original_mode) then
             need(r.SetTrackStateChunk(source,job.rollback_chunk,false),"Could not restore original lane layout")
             r.UpdateTimeline()
           end
@@ -574,8 +624,9 @@ local function cleanup(success)
       end
     end
     attempt("Restore view and arming",restore_view_and_arming)
-    if success and placement=="lane" then
-      -- Explicitly select new clips for quick import into Topline.
+    if success and placement=="takes" then
+      -- Select the item, not the inactive performance take. The empty
+      -- active take is what keeps MIDI from reaching the generator.
       r.SelectAllMediaItems(project,false)
       for _,job in ipairs(jobs) do
         for _,it in ipairs(job.items or {}) do if valid_item(it) then r.SetMediaItemSelected(it,true) end end
@@ -695,8 +746,7 @@ local function complete()
     end
   end
   for _,job in ipairs(successes) do
-    if placement=="lane" then place_silent_lane(job)
-    elseif placement=="track" then
+    if placement=="track" then
       if job.lane_snapshot then restore_lane_playback(job,nil) end
       place_new_track(job)
     elseif job.lane_snapshot then
@@ -713,7 +763,7 @@ local function complete()
   -- may create temporary fixed lanes: they must not escape into the result.
   for _,job in ipairs(successes) do
     local tr,v=job.source,job.lane_snapshot
-    if placement~="lane" and not v and r.GetMediaTrackInfo_Value(tr,"I_FREEMODE")==2 then
+    if not v and r.GetMediaTrackInfo_Value(tr,"I_FREEMODE")==2 then
       job.lane_changed=true
       for n=0,r.CountTrackMediaItems(tr)-1 do
         local it=r.GetTrackMediaItem(tr,n)
@@ -724,8 +774,8 @@ local function complete()
       track_set(tr,"I_FREEMODE",job.original_mode)
       r.UpdateTimeline()
       need(r.GetMediaTrackInfo_Value(tr,"I_FREEMODE")==job.original_mode,"Unexpected fixed-lane layout remains")
-    elseif v or placement=="lane" then
-      local desired=job.final_lane_count or v.count
+    elseif v then
+      local desired=v.count
       local current=math.floor(r.GetMediaTrackInfo_Value(tr,"I_NUMFIXEDLANES"))
       if current>desired then
         for n=0,r.CountTrackMediaItems(tr)-1 do
@@ -749,7 +799,18 @@ local function complete()
         if lane~=nil then need(r.GetMediaItemInfo_Value(it,"I_FIXEDLANE")==lane,"Original lane assignment changed") end
       end
       track_set(job.source,"C_LANESETTINGS",v.settings)
-      if placement~="lane" then track_set(job.source,"C_LANESCOLLAPSED",v.collapsed) end
+      track_set(job.source,"C_LANESCOLLAPSED",v.collapsed)
+    end
+  end
+  -- Create/append takes after verifying original items and restoring the
+  -- track's previous lane structure. No new fixed lanes are requested.
+  if placement=="takes" then
+    for _,job in ipairs(successes) do
+      place_legacy_takes(job)
+      need(r.GetMediaTrackInfo_Value(job.source,"I_FREEMODE")==job.original_mode,"Take placement unexpectedly changed track layout")
+      if job.lane_snapshot then
+        need(r.GetMediaTrackInfo_Value(job.source,"I_NUMFIXEDLANES")==job.lane_snapshot.count,"Take placement unexpectedly created a fixed lane")
+      end
     end
   end
   -- Delete explicitly approved, fully contained performance items only
@@ -937,7 +998,7 @@ end
 local offset=0
 local last_down=false
 local silent=false
-local placement="muted" -- retain established default until lane tests pass
+local placement="takes" -- default: empty active take, stored MIDI inactive
 local w=680
 local h=math.min(690,math.max(378,268+#rows*32))
 -- Center on the display from which the user launched the action, using
@@ -1053,7 +1114,7 @@ local function picker()
   end
   local py=H-81
   text_at(16,py+7,"Placement",.66,.73,.80)
-  for i,opt in ipairs({{"muted","Muted Clips"},{"lane","Silent Lane"},{"track","New Tracks"}}) do
+  for i,opt in ipairs({{"muted","Muted Clips"},{"takes","Legacy Takes"},{"track","New Tracks"}}) do
     local x=110+(i-1)*math.floor((W-126)/3)
     local bw=math.floor((W-126)/3)-8
     if button(x,py,bw,30,opt[2],true,main_pressed) then placement=opt[1] end
@@ -1114,7 +1175,7 @@ local function picker()
       if button(x+bw-106,btn_y,90,30,"Close",true,pressed) then gfx.quit(); return end
     elseif pending then
       local p=pending
-      wrapped(string.format("%d overlapping performance MIDI clip(s) on the selected tracks.\nReplace: remove %d clip(s) fully inside the range after successful capture. Cues and clips crossing the range are retained.\nAdd: keep all existing clips.",p.count,p.replace_count),y+43)
+      wrapped(string.format("%d overlapping performance MIDI clip(s) on the selected tracks.\nReplace: remove %d clip(s) fully inside the range after successful capture. Cues and clips crossing the range are retained.\nAdd: keep existing MIDI; append a take when the range matches.",p.count,p.replace_count),y+43)
       local b1=button(x+16,btn_y,112,30,"Replace",p.replace_count>0,pressed)
       local b2=button(x+136,btn_y,112,30,"Add",true,pressed)
       local b3=button(x+bw-106,btn_y,90,30,"Cancel",true,pressed)
