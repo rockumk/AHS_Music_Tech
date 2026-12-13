@@ -181,6 +181,7 @@ local state = {
   grid_idx=5, triplet=false, snap=true, auto_scroll=true, tool="draw", default_vel=100,
   wheel_mods={ v_scroll="Shift", h_scroll="None", h_zoom="Alt", v_zoom="Ctrl" },
 
+  record_device="", record_channel=0, record_mode="overdub", record_quantize=false,
   midi_output_chan=0, -- REAPER MIDI channels are zero-based; default channel 1
   mpe_enabled=true, mpe_bend_range=48, instrument_bend_verified=false,
   mpe_release_tail_ms=1070, mpe_chan_min=1, mpe_chan_max=15,
@@ -226,6 +227,7 @@ function state.load_session_view()
 end
 local function save_global_prefs()
   local s = function(k, v) reaper.SetExtState(EXT_GLOBAL_SEC, k, tostring(v), true) end
+  s("record_device",state.record_device); s("record_channel",state.record_channel); s("record_mode",state.record_mode); s("record_quantize",state.record_quantize and "1" or "0")
   s("dark_mode", CONFIG.dark_mode and "1" or "0"); s("auto_scroll", state.auto_scroll and "1" or "0")
   s("use_frameless", state.use_frameless and "1" or "0"); s("phrase_paste_mode", state.phrase_paste_mode)
   s("loupe_size_pct_v2", state.loupe_size_pct); s("show_vel_lane", state.show_vel_lane and "1" or "0"); s("show_drawer", state.show_drawer and "1" or "0")
@@ -248,6 +250,8 @@ end
 
 local function load_global_prefs()
   local g = function(k) return reaper.GetExtState(EXT_GLOBAL_SEC, k) end
+  state.record_device=g("record_device") or ""; state.record_channel=clamp(math.floor(tonumber(g("record_channel")) or 0),0,16)
+  state.record_mode=g("record_mode")=="replace" and "replace" or "overdub"; state.record_quantize=g("record_quantize")=="1"
   if g("dark_mode")=="0" then CONFIG.dark_mode=false elseif g("dark_mode")=="1" then CONFIG.dark_mode=true end
   if g("auto_scroll")=="0" then state.auto_scroll=false elseif g("auto_scroll")=="1" then state.auto_scroll=true end
   if g("use_frameless")=="0" then state.use_frameless=false elseif g("use_frameless")=="1" then state.use_frameless=true end
@@ -1518,6 +1522,10 @@ end
 local function on_script_exit()
   if hub_exited then return end
   hub_exited=true
+  if state.live_record and state.finish_live_record then
+    if reaper.EnumProjects(-1,"")==owner_project then reaper.OnStopButton() end
+    state.finish_live_record()
+  end
   if reaper.GetExtState(HUB_EXT_SEC,"owner")==hub_token then
     reaper.DeleteExtState(HUB_EXT_SEC,"owner",false)
     reaper.DeleteExtState(HUB_EXT_SEC,"heartbeat",false)
@@ -2150,6 +2158,35 @@ function state.import_input(tr,mode,items)
   end
   if items and #items==0 then state.status_msg="Select MIDI clips first."; return end
   push_undo(); load_midi_from_track(tr,mode,items)
+end
+function state.list_record_devices()
+  local devices={}
+  for i=0,reaper.GetNumMIDIInputs()-1 do
+    local ok,name=reaper.GetMIDIInputName(i,"")
+    if ok and name and name~="" then devices[#devices+1]={id=i,name=name} end
+  end
+  return devices
+end
+function state.open_record_settings(bx,by,bw,bh)
+  if state.live_record then return end
+  gfx.x,gfx.y=bx,by+bh
+  local devname=state.record_device=="" and "Off (on-screen piano)" or state.record_device=="*" and "All hardware inputs" or state.record_device
+  local c=gfx.showmenu("Device: "..devname:gsub("|","/").."...|Channel: "..(state.record_channel==0 and "All" or tostring(state.record_channel)).."...|Capture: "..state.record_mode.."...|"..(state.record_quantize and "!" or "").."Record Quantization (current grid)")
+  if c==1 then
+    local names={"Off (on-screen piano)","All hardware inputs"}
+    local devices=state.list_record_devices()
+    for _,d in ipairs(devices) do names[#names+1]=d.name:gsub("|","/") end
+    local i=gfx.showmenu(table.concat(names,"|"))
+    if i==1 then state.record_device="" elseif i==2 then state.record_device="*" elseif devices[i-2] then state.record_device=devices[i-2].name end
+  elseif c==2 then
+    local names={"All"}
+    for i=1,16 do names[#names+1]="Channel "..i end
+    local i=gfx.showmenu(table.concat(names,"|")); if i>0 then state.record_channel=i-1 end
+  elseif c==3 then
+    local i=gfx.showmenu((state.record_mode=="overdub" and "!" or "").."Overdub|"..(state.record_mode=="replace" and "!" or "").."Replace all editable MIDI")
+    if i>0 then state.record_mode=i==2 and "replace" or "overdub" end
+  elseif c==4 then state.record_quantize=not state.record_quantize end
+  save_global_prefs()
 end
 function state.open_inputs_menu(bx,by,bw,bh)
   if state.live_record then return end
@@ -3340,8 +3377,141 @@ function state.service_panic()
     reaper.Main_OnCommandEx(state.panic_action or 40345,0,owner_project)
   end
 end
+-- Capture hardware MIDI directly using the host's timestamped event history.
+-- No global REAPER recording is started, and no extra recorded items are created.
+function state.record_qn(r,pos)
+  local q=math.max(0,reaper.TimeMap2_timeToQN(owner_project,pos))
+  if r.quantize then q=math.max(0,math.floor(q/r.grid+0.5)*r.grid) end
+  return q
+end
+function state.begin_record_edit(r)
+  if r.changed then return end
+  push_undo(); r.changed=true
+  if r.mode=="replace" then
+    state.notes={}; state.cc_events={}; state.pc_events={}; state.invalidate_note_index()
+  end
+end
+function state.restore_record_route(r)
+  local route=r.route
+  if route and reaper.ValidatePtr2(owner_project,route.track,"MediaTrack*") then
+    for _,k in ipairs({"I_RECARM","I_RECMON","I_RECINPUT","I_RECMODE"}) do
+      if reaper.GetMediaTrackInfo_Value(route.track,k)==route.applied[k] then
+        reaper.SetMediaTrackInfo_Value(route.track,k,route.original[k])
+      end
+    end
+  end
+end
+function state.start_live_record()
+  if not reaper.MIDI_GetRecentInputEvent then state.status_msg="This REAPER version lacks MIDI input history."; return end
+  if reaper.GetPlayState()~=0 then state.status_msg="Stop transport before recording into Topline."; return end
+  if state.drag or state.active_slider then return end
+  local allowed={}
+  local single=nil
+  for _,d in ipairs(state.list_record_devices()) do
+    if state.record_device=="*" or d.name==state.record_device then allowed[d.id]=true; single=d.id end
+  end
+  if not next(allowed) then state.status_msg="Selected MIDI input is unavailable. Check REAPER MIDI Devices."; return end
+  if state.record_mode=="replace" and (#state.notes>0 or #state.cc_events>0 or #state.pc_events>0) then
+    if reaper.ShowMessageBox("Replace all editable Topline MIDI with the new performance?\n\nAn empty take will not replace anything. Ctrl+Z restores the previous content.","N2N Topline Record",4)~=6 then return end
+  end
+  state.stop_preview_notes()
+  local r={devices=allowed,channel=state.record_channel,mode=state.record_mode,quantize=state.record_quantize,
+    grid=get_grid_qn(),pending={},pedal=false,changed=false,notes=0,cc=0,pc=0,
+    last_qn=math.max(0,reaper.TimeMap2_timeToQN(owner_project,reaper.GetCursorPositionEx(owner_project))),
+    seq=reaper.MIDI_GetRecentInputEvent(0),repeat_state=reaper.GetSetRepeat(-1)}
+  -- Monitor through the chosen instrument, but do not record its input to REAPER items.
+  local tr=state.output_track
+  if tr and reaper.ValidatePtr2(owner_project,tr,"MediaTrack*") then
+    local dev=state.record_device=="*" and 63 or single
+    if dev and dev<=63 then
+      local route={track=tr,original={},applied={I_RECARM=1,I_RECMON=1,I_RECMODE=2,I_RECINPUT=4096|(dev<<5)|r.channel}}
+      for k in pairs(route.applied) do route.original[k]=reaper.GetMediaTrackInfo_Value(tr,k) end
+      for _,k in ipairs({"I_RECMODE","I_RECINPUT","I_RECMON","I_RECARM"}) do reaper.SetMediaTrackInfo_Value(tr,k,route.applied[k]) end
+      r.route=route
+    end
+  end
+  -- First version is one linear pass. Restore the user's repeat setting on exit.
+  if r.repeat_state==1 then reaper.GetSetRepeat(0) end
+  state.live_record=r
+  reaper.OnPlayButton()
+  r.started_at=reaper.time_precise()
+  state.status_msg="Recording MIDI into Topline ("..r.mode..")"
+end
+function state.capture_live_event(r,msg,dev,pos)
+  if not r.devices[dev&0xffff] or (dev&0x10000)~=0 or pos<0 or #msg<2 then return end
+  local status,p,v=msg:byte(1,3)
+  local kind,ch=status&0xf0,status&0x0f
+  if r.channel~=0 and ch+1~=r.channel then return end
+  local q=state.record_qn(r,pos)
+  local key=(dev&0xffff)*2048+ch*128+p
+  if kind==0x90 and v and v>0 then
+    state.begin_record_edit(r)
+    if r.pending[key] then r.pending[key].end_qn=math.max(r.pending[key].start_qn+0.001,q) end
+    local sec=find_section_at_qn(q)
+    local n=make_default_note({id=state.next_note_id,start_qn=q,end_qn=q+0.001,pitch=p,vel=v,chan=ch,
+      section_uid=sec and sec.uid or state.selected_section_uid})
+    state.next_note_id=state.next_note_id+1; state.notes[#state.notes+1]=n; state.invalidate_note_index()
+    r.pending[key]=n; r.notes=r.notes+1
+  elseif kind==0x80 or (kind==0x90 and v==0) then
+    local n=r.pending[key]
+    if n then n.end_qn=math.max(n.start_qn+0.001,q); r.pending[key]=nil end
+  elseif kind==0xb0 and v and p<120 then
+    state.begin_record_edit(r)
+    state.upsert_cc_event(p,q,v,1e-7); r.cc=r.cc+1
+    if p==64 then r.pedal=v>=64 end
+  elseif kind==0xc0 then
+    state.begin_record_edit(r); state.upsert_pc_event(q,p,1e-7); r.pc=r.pc+1
+  end
+end
+function state.poll_live_record()
+  local r=state.live_record
+  if not r then return end
+  local seq,msg,ts,dev,pos=reaper.MIDI_GetRecentInputEvent(0)
+  if seq~=0 and seq~=r.seq then
+    local newest=seq
+    local events={}
+    local i=0
+    while seq~=0 and seq~=r.seq and i<4096 do
+      events[#events+1]={msg=msg,dev=dev,pos=pos}
+      i=i+1; seq,msg,ts,dev,pos=reaper.MIDI_GetRecentInputEvent(i)
+    end
+    for j=#events,1,-1 do local e=events[j]; state.capture_live_event(r,e.msg,e.dev,e.pos) end
+    r.seq=newest
+  end
+  local playing=(reaper.GetPlayState()&1)~=0 and (reaper.GetPlayState()&2)==0
+  if playing then
+    r.last_qn=state.record_qn(r,reaper.GetPlayPosition())
+    for _,n in pairs(r.pending) do n.end_qn=math.max(n.start_qn+0.001,r.last_qn) end
+    state.status_msg=string.format("Recording MIDI: %d notes | %d CC | %d PC",r.notes,r.cc,r.pc)
+  elseif reaper.time_precise()-r.started_at>0.25 then state.finish_live_record() end
+end
+function state.finish_live_record()
+  local r=state.live_record
+  if not r then return end
+  state.live_record=nil
+  for _,n in pairs(r.pending) do n.end_qn=math.max(n.start_qn+0.001,r.last_qn) end
+  if r.changed and r.pedal then state.upsert_cc_event(64,r.last_qn,0,1e-7) end
+  state.restore_record_route(r)
+  local active=reaper.EnumProjects(-1,"")==owner_project
+  if active and r.repeat_state==1 then reaper.GetSetRepeat(1) end
+  if r.changed then
+    if active then compute_section_overflows(); sync_section_clips()
+    else
+      if state.commit_state=="committed" then state.commit_state="dirty"; state.audition_mode="draft" end
+      -- on_script_exit saves only if the owning project is still open.
+    end
+  end
+  state.status_msg=string.format("Captured %d notes, %d CC, %d PC",r.notes,r.cc,r.pc)
+end
 function state.transport_action(i)
   local cmds={40345,1013,1007,1016,1008,0,40042,40172,40173,40043}
+  if state.live_record then
+    if i==2 or i==4 or i==5 then
+      state.poll_live_record(); reaper.OnStopButton(); state.finish_live_record(); state.panic(true)
+    elseif i==1 then state.panic(false) end
+    return
+  end
+  if i==2 and state.record_device~="" then state.start_live_record(); return end
   if i==2 and (reaper.GetPlayState()&4)==0 then
     local ch=state.mpe_enabled and 0 or state.midi_output_chan
     state.ensure_preview_route(ch)
@@ -3358,7 +3528,7 @@ local function draw_transport_bar(canvas_w)
   local tx,ty,th=10,trans_y+16,26
   local labels={"!","F9","F10","F11","F12","","Home","Pg ↓","Pg ↑","End"}
   for i=1,10 do
-    local active=(i==2 and (ps&4)~=0) or (i==3 and (ps&1)~=0 and (ps&2)==0) or (i==5 and (ps&2)~=0) or (i==6 and reaper.GetSetRepeat(-1)==1)
+    local active=(i==2 and ((ps&4)~=0 or state.live_record~=nil)) or (i==3 and (ps&1)~=0 and (ps&2)==0) or (i==5 and (ps&2)~=0) or (i==6 and reaper.GetSetRepeat(-1)==1)
     local accent=i==2 and {.81,.47,.47} or i==3 and {.62,.78,.65} or {.83,.72,.43}
     gfx.setfont(1,"Segoe UI",11);set_col({.88,.88,.88});draw_text_centered(labels[i],tx,trans_y+1,30,14)
     state.transport_button("tr_"..i,tx,ty,30,th,"",active,accent,function() state.transport_action(i) end,function(x,y) state.transport_icon(i,x,y) end)
@@ -3602,7 +3772,7 @@ end
 
 function state.update_note_edit_hover(canvas_w,grid_bottom_y)
   state.note_edit_hover=nil
-  if state.tool=="harmony" or state.active_slider then return end
+  if state.live_record or state.tool=="harmony" or state.active_slider then return end
   local d=state.drag
   if d then
     local zone=({resize="right",resize_left="left",move="body",resize_division="division"})[d.type]
@@ -3685,6 +3855,12 @@ local function handle_mouse()
   local z_held = is_z_zoom_held()
   local snap_step = z_held and (get_grid_qn() * 0.25) or get_grid_qn()
 
+  if state.live_record then
+    if l_pressed then for _,c in ipairs(state.ui_controls) do
+      if (c.id=="tr_1" or c.id=="tr_2" or c.id=="tr_4" or c.id=="tr_5" or c.id=="autoscroll_btn") and mx>=c.x and mx<=c.x+c.w and my>=c.y and my<=c.y+c.h and c.on_click then c.on_click(); break end
+    end end
+    gfx.mouse_wheel=0; state.last_mouse_cap=cap; return
+  end
   if state.section_glow_held and not l_down then state.section_glow_held = false; state.section_glow_until = reaper.time_precise() + 0.35 end
   local canvas_w = state.show_drawer and (gfx.w - state.drawer_w) or gfx.w
   local canvas_h = gfx.h - state.transport_h - state.param_bar_h - (state.show_vel_lane and state.vel_lane_h or 0)
@@ -4426,6 +4602,11 @@ local function handle_keyboard()
   local z_down=gfx.getchar(122)>0 or gfx.getchar(90)>0
   if not z_down then state.zoom_key_latched=false end
   if char == 0 then return true end
+  if state.live_record then
+    if char==32 or char==26169 or char==6697265 or char==6697266 or char==27 then state.transport_action(4)
+    elseif char==33 then state.transport_action(1) end
+    return true
+  end
   local cap = gfx.mouse_cap; local ctrl, shift, alt = (cap&4)==4, (cap&8)==8, (cap&16)==16
   if char == 27 then deselect_all(); state.status_msg = "Selection cleared"
   elseif char == 30064 then move_selected_by_arrows(1, 0, shift, alt, ctrl)
@@ -4561,6 +4742,7 @@ local function main()
   if reaper.EnumProjects(-1,"")~=owner_project then state.capture_window();on_script_exit();gfx.quit();return end
   reaper.SetExtState(HUB_EXT_SEC,"heartbeat",tostring(reaper.time_precise()),false)
   state.service_panic()
+  if state.live_record then state.poll_live_record() end
   if state.ruler_restart and reaper.time_precise()>=state.ruler_restart.due then
     local restart=state.ruler_restart; state.ruler_restart=nil; reaper.SetEditCurPos(restart.pos,not restart.keep_view,false); reaper.OnPlayButton()
   end
@@ -4575,7 +4757,7 @@ local function main()
       state.raise_window(state.hwnd)
     end
   end
-  if not state.drag and (gfx.mouse_cap&3)==0 then
+  if not state.live_record and not state.drag and (gfx.mouse_cap&3)==0 then
     local requested,region=read_hub_request()
     if requested then apply_hub_request(requested,region) end
   end
@@ -4608,11 +4790,11 @@ local function main()
     local sig=table.concat({state.win_x,state.win_y,state.win_w,state.win_h,state.px_per_qn,state.v_scale,state.scroll_x_qn,state.scroll_y_px},":")
     if state.view_sig~=sig then state.view_sig=sig;save_global_prefs() end
   end
-  if now - state.last_region_poll > 0.75 then state.last_region_poll = now; refresh_regions_and_sections() end
+  if not state.live_record and now - state.last_region_poll > 0.75 then state.last_region_poll = now; refresh_regions_and_sections() end
   if now - state.last_chart_poll > 0.75 then state.last_chart_poll = now; refresh_chord_charts() end
   if state.harmony_source == "gmem" and (now - state.last_gmem_poll > 0.35) then
     state.last_gmem_poll = now; read_gmem_harmony(false)
-    if (state.groove_enabled or state.swing_from_gmem) and read_gmem_groove_and_swing() then sync_section_clips() end
+    if not state.live_record and (state.groove_enabled or state.swing_from_gmem) and read_gmem_groove_and_swing() then sync_section_clips() end
   end
 
   local canvas_w = state.show_drawer and (gfx.w - state.drawer_w) or gfx.w
