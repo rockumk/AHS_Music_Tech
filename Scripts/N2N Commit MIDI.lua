@@ -1,10 +1,10 @@
 -- @description N2N Commit MIDI (direct output recording test)
--- @version 0.6.2
+-- @version 0.7.0
 -- @author Rock Kennedy
 -- @about Select N2N generator tracks in a checklist and record MIDI output
 --   directly on all chosen tracks in one pass with all FX enabled.
 --   Choose the full song, time selection, or one project region.
---   Move each recording to its own clean instrument-track copy.
+--   Leave new MIDI recordings muted on their original tracks.
 --   Existing items and generator patterns are retained.
 --   TEST ONLY; do not distribute to classrooms before validation.
 
@@ -103,7 +103,7 @@ local function resolve_range()
   return nil,nil,"Project has no duration",false
 end
 
-local function run_capture(jobs,a,b,range_label,selected_range,fast)
+local function run_capture(jobs,a,b,range_label,selected_range,speed)
 if #jobs==0 then return end
 if r.EnumProjects(-1,"")~=project or r.GetPlayState()~=0 then message("Project changed or transport running. Reopen Commit MIDI."); return end
 local chosen={}
@@ -264,51 +264,6 @@ local function restore_selection()
   for _,tr in ipairs(old_tracks) do if valid_track(tr) then r.SetTrackSelected(tr,true) end end
   for _,it in ipairs(old_items) do if valid_item(it) then r.SetMediaItemSelected(it,true) end end
 end
-local function clone_mix_and_fx(job)
-  local source,boundary,fx_count=job.source,job.boundary,job.fx_count
-  -- Insert immediately BELOW the original. If the original closes a
-  -- folder, move its closing marker to the copy so both remain siblings.
-  -- Never duplicate managed GUIDs or N2N registration metadata.
-  local index=math.floor(r.GetMediaTrackInfo_Value(source,"IP_TRACKNUMBER"))
-  job.original_folder_depth=r.GetMediaTrackInfo_Value(source,"I_FOLDERDEPTH")
-  need(job.original_folder_depth<=0,"Folder parents are not supported.")
-  r.InsertTrackAtIndex(index,false)
-  local dest=r.GetTrack(project,index)
-  need(valid_track(dest) and dest~=source,"Could not create destination track.")
-  job.dest=dest
-  need(r.SetMediaTrackInfo_Value(source,"I_FOLDERDEPTH",0),"Could not preserve source folder placement.")
-  need(r.SetMediaTrackInfo_Value(dest,"I_FOLDERDEPTH",job.original_folder_depth),"Could not preserve copy folder placement.")
-  need(r.GetMediaTrackInfo_Value(source,"I_FOLDERDEPTH")==0 and r.GetMediaTrackInfo_Value(dest,"I_FOLDERDEPTH")==job.original_folder_depth,"Folder placement verification failed.")
-  r.GetSetMediaTrackInfo_String(dest,"P_NAME",trackname(source).." — MIDI",true)
-  for _,key in ipairs({"D_VOL","D_PAN","D_WIDTH","D_DUALPANL","D_DUALPANR","I_PANMODE","D_PANLAW","I_NCHAN","B_MAINSEND","C_MAINSEND_OFFS","C_MAINSEND_NCH","I_CUSTOMCOLOR","I_PHASE"}) do
-    r.SetMediaTrackInfo_Value(dest,key,r.GetMediaTrackInfo_Value(source,key))
-  end
-  r.SetMediaTrackInfo_Value(dest,"B_MUTE",1)
-  r.SetMediaTrackInfo_Value(dest,"I_RECARM",0)
-  r.SetMediaTrackInfo_Value(dest,"I_RECMON",0)
-  r.SetMediaTrackInfo_Value(dest,"I_RECINPUT",-1)
-  r.SetMediaTrackInfo_Value(dest,"B_AUTO_RECARM",0)
-  for i=boundary+1,fx_count-1 do
-    local name=fxname(source,i)
-    if not n2n_fx(name) then
-      local j=r.TrackFX_GetCount(dest)
-      r.TrackFX_CopyToTrack(source,i,dest,j,false)
-      need(r.TrackFX_GetCount(dest)==j+1,"Could not copy downstream FX: "..name)
-      r.TrackFX_SetEnabled(dest,j,r.TrackFX_GetEnabled(source,i))
-    end
-  end
-  for i=0,r.GetTrackNumSends(source,0)-1 do
-    local target=r.GetTrackSendInfo_Value(source,0,i,"P_DESTTRACK")
-    if valid_track(target) and target~=source and target~=dest then
-      local j=r.CreateTrackSend(dest,target)
-      need(j>=0,"Could not copy an outgoing track send.")
-      for _,key in ipairs({"D_VOL","D_PAN","D_PANLAW","B_MUTE","B_PHASE","B_MONO","I_SENDMODE","I_SRCCHAN","I_DSTCHAN","I_MIDIFLAGS"}) do
-        r.SetTrackSendInfo_Value(dest,0,j,key,r.GetTrackSendInfo_Value(source,0,i,key))
-      end
-    end
-  end
-end
-
 local function clear_owner()
   if r.GetExtState(sec,"owner")==token then
     r.DeleteExtState(sec,"owner",false); r.DeleteExtState(sec,"heartbeat",false)
@@ -408,16 +363,6 @@ local function cleanup(success)
               if valid_item(it) and not job.source_guids[item_guid(it)] then r.DeleteTrackMediaItem(source,it) end
             end
           end
-          if valid_track(job.dest) and recovered then
-            -- Remove the temporary closing marker before deleting the copy;
-            -- then restore the original source's folder depth.
-            r.SetMediaTrackInfo_Value(job.dest,"I_FOLDERDEPTH",0)
-            r.DeleteTrack(job.dest); job.dest=nil
-            if valid_track(source) and job.original_folder_depth~=nil then
-              need(r.SetMediaTrackInfo_Value(source,"I_FOLDERDEPTH",job.original_folder_depth),"Could not restore original folder depth")
-              need(r.GetMediaTrackInfo_Value(source,"I_FOLDERDEPTH")==job.original_folder_depth,"Folder restoration readback differs")
-            end
-          end
           if valid_track(source) then r.SetMediaTrackInfo_Value(source,"B_MUTE",job.original_mute) end
           need(recovered,"Original item recovery could not be verified; inspect source track")
         end)
@@ -484,7 +429,11 @@ local function prepare_recording(job)
       local ending=pos+r.GetMediaItemInfo_Value(it,"D_LENGTH")
       if ending>b then r.SetMediaItemInfo_Value(it,"D_LENGTH",math.max(0.0001,b-pos)) end
       r.SetMediaItemInfo_Value(it,"B_LOOPSRC",0)
-      r.GetSetMediaItemTakeInfo_String(take,"P_NAME",trackname(source).." — "..range_label.." — MIDI",true)
+      r.GetSetMediaItemTakeInfo_String(take,"P_NAME","Committed MIDI — "..trackname(source).." — "..range_label,true)
+      need(r.SetMediaItemInfo_Value(it,"I_MIXFLAG",1),"Could not enable mixing for the captured item.")
+      need(r.SetMediaItemInfo_Value(it,"B_MUTE",1) and r.GetMediaItemInfo_Value(it,"B_MUTE")==1,"Could not mute the captured item.")
+      r.GetSetMediaItemInfo_String(it,"P_EXT:N2N_COMMITTED_MIDI","1",true)
+      r.UpdateItemInProject(it)
       items[#items+1]=it
     else error("Unexpected non-MIDI recording; cancelling.",0)
     end
@@ -515,29 +464,17 @@ local function complete()
   end
   need(#successes>0,"No musical notes captured on any checked track. Original tracks preserved.")
   for _,job in ipairs(jobs) do
-    if job.notes>job.cues then
-      clone_mix_and_fx(job)
-      for _,it in ipairs(job.items) do
-        need(r.MoveMediaItemToTrack(it,job.dest),"Could not move recorded MIDI for "..job.name)
-        r.UpdateItemInProject(it)
-      end
-    else
+    if job.notes<=job.cues then
       for _,it in ipairs(new_source_items(job)) do
         if valid_item(it) then r.DeleteTrackMediaItem(job.source,it) end
       end
     end
   end
-  local result=string.format("Created %d MIDI track(s).\n%s\n\n",#successes,range_label)..table.concat(report,"\n").."\n\n"
-  if selected_range then result=result.."Switching mutes the successful original tracks for the ENTIRE song, including outside the captured range.\n\n" end
-  result=result.."Switch to the MIDI copies?\nYes = mute successful originals, activate copies.\nNo = keep originals audible, copies muted."
-  if r.MB(result,title,4)==6 then
-    for _,job in ipairs(successes) do
-      r.SetMediaTrackInfo_Value(job.source,"B_MUTE",1)
-      r.SetMediaTrackInfo_Value(job.dest,"B_MUTE",0)
-    end
-  end
+  local result=string.format("Committed MIDI on %d track(s).\n%s\n\n",#successes,range_label)..table.concat(report,"\n").."\n\n"
+  result=result.."New MIDI items are muted on their original tracks. No generators or tracks were disabled. To use the committed performance, bypass the N2N generator in the FX chain and unmute its new MIDI items."
   -- Preserve the original selection rather than automatically selecting copies.
   cleanup(true)
+  message(result)
 end
 local function poll()
   if finished then return end
@@ -623,11 +560,11 @@ local ok,err=xpcall(function()
   repeat_configured=true; r.GetSetRepeatEx(project,0)
   record_configured=true; r.Main_OnCommandEx(40252,0,project)
   r.SetEditCurPos2(project,a,false,false)
-  if fast then
+  if speed>1 then
     -- Keep all tracks processing and preserve the tempo map, section
     -- positions, timebase, incoming harmony and MIDI recording range.
     -- Silence the master fader rather than muting generator tracks.
-    need(old_rate>0 and old_rate<=2,"Fast capture requires an initial playrate greater than zero and at most 2x.")
+    need(old_rate>0 and old_rate<=4,"Fast capture requires an initial playrate greater than zero and at most 4x.")
     for i=0,r.CountTrackEnvelopes(master)-1 do
       local env=r.GetTrackEnvelope(master,i)
       local _,name=r.GetEnvelopeName(env,"")
@@ -639,8 +576,9 @@ local ok,err=xpcall(function()
     master_volume_changed=true
     need(r.SetMediaTrackInfo_Value(master,"D_VOL",0),"Could not silence the master output.")
     fast_rate_changed=true
-    r.CSurf_OnPlayRateChange(old_rate*2)
-    need(math.abs(r.Master_GetPlayRate(project)-old_rate*2)<0.001,"REAPER did not accept the 2x playback rate.")
+    local target_rate=math.min(4,math.max(old_rate,speed))
+    r.CSurf_OnPlayRateChange(target_rate)
+    need(math.abs(r.Master_GetPlayRate(project)-target_rate)<0.001,"REAPER did not accept the requested playback rate.")
   end
   -- Verify every track after arming in case grouping affected another track.
   for _,v in ipairs(track_states) do
@@ -664,7 +602,7 @@ if eligible==0 then
 end
 local offset=0
 local last_down=false
-local fast=false
+local speed=4
 local w=680
 local h=math.min(650,math.max(340,230+#rows*32))
 -- Center on the display from which the user launched the action, using
@@ -769,8 +707,10 @@ local function picker()
     text_at(W-236,y+7,row.type..(row.reason and " — "..row.reason or ""),.66,.77,.81)
   end
   local by=H-43
-  if button(16,by,150,30,fast and "Fast 2x (test)" or "Normal speed",true,pressed) then fast=not fast end
-  text_at(176,by+7,fast and "Master silent" or "One pass",.65,.72,.78)
+  if button(16,by,150,30,speed>1 and ("Fast "..speed.."x") or "Normal speed",true,pressed) then
+    speed=(speed==4 and 2) or (speed==2 and 1) or 4
+  end
+  text_at(176,by+7,speed>1 and "Master silent" or "One pass",.65,.72,.78)
   local go=button(W-245,by,144,30,"Commit ("..count..")",count>0 and a~=nil,pressed)
   if button(W-91,by,75,30,"Cancel",true,pressed) then gfx.quit(); return end
   gfx.update()
@@ -778,8 +718,8 @@ local function picker()
     local jobs={}
     for _,row in ipairs(rows) do if row.checked and not row.reason then jobs[#jobs+1]=row end end
     gfx.quit()
-    if fast and r.MB("Experimental fast capture: doubles the current master playrate and lowers the master fader to zero. The tempo map remains unchanged. Direct hardware sends may still be audible.\n\nMIDI timing at increased speed has not been verified. Use a saved test project. Continue?",title,4)~=6 then return end
-    run_capture(jobs,a,b,range_label,selected_range,fast)
+    if speed>1 and r.MB("Experimental fast capture: uses up to "..speed.."x master playrate (maximum 4x) and lowers the master fader to zero. The tempo map remains unchanged. Direct hardware sends may still be audible.\n\nMIDI timing at increased speed has not been verified. Use a saved test project. Continue?",title,4)~=6 then return end
+    run_capture(jobs,a,b,range_label,selected_range,speed)
     return
   end
   r.defer(picker)
