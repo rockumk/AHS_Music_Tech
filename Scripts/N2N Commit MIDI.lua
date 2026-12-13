@@ -361,7 +361,7 @@ local function place_silent_lane(job)
     track_set(tr,"I_FREEMODE",2)
     r.UpdateTimeline()
     track_set(tr,"C_LANESETTINGS",(math.floor(r.GetMediaTrackInfo_Value(tr,"C_LANESETTINGS")) & ~33)|8)
-    track_set(tr,"I_NUMFIXEDLANES",2)
+    if r.GetMediaTrackInfo_Value(tr,"I_NUMFIXEDLANES")<2 then track_set(tr,"I_NUMFIXEDLANES",2) end
     lane=1
     for i=0,r.CountTrackMediaItems(tr)-1 do
       local it=r.GetTrackMediaItem(tr,i)
