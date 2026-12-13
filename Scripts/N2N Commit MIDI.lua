@@ -1,5 +1,5 @@
 -- @description N2N Commit MIDI (direct output recording test)
--- @version 0.6.1
+-- @version 0.6.2
 -- @author Rock Kennedy
 -- @about Select N2N generator tracks in a checklist and record MIDI output
 --   directly on all chosen tracks in one pass with all FX enabled.
@@ -266,14 +266,19 @@ local function restore_selection()
 end
 local function clone_mix_and_fx(job)
   local source,boundary,fx_count=job.source,job.boundary,job.fx_count
-  -- Insert immediately BEFORE the original, so even a folder-closing leaf
-  -- retains its original folder-depth marker. Never duplicate managed GUIDs,
-  -- instance IDs, source items, track groups, or N2N registration metadata.
-  local index=math.floor(r.GetMediaTrackInfo_Value(source,"IP_TRACKNUMBER"))-1
+  -- Insert immediately BELOW the original. If the original closes a
+  -- folder, move its closing marker to the copy so both remain siblings.
+  -- Never duplicate managed GUIDs or N2N registration metadata.
+  local index=math.floor(r.GetMediaTrackInfo_Value(source,"IP_TRACKNUMBER"))
+  job.original_folder_depth=r.GetMediaTrackInfo_Value(source,"I_FOLDERDEPTH")
+  need(job.original_folder_depth<=0,"Folder parents are not supported.")
   r.InsertTrackAtIndex(index,false)
   local dest=r.GetTrack(project,index)
-  job.dest=dest
   need(valid_track(dest) and dest~=source,"Could not create destination track.")
+  job.dest=dest
+  need(r.SetMediaTrackInfo_Value(source,"I_FOLDERDEPTH",0),"Could not preserve source folder placement.")
+  need(r.SetMediaTrackInfo_Value(dest,"I_FOLDERDEPTH",job.original_folder_depth),"Could not preserve copy folder placement.")
+  need(r.GetMediaTrackInfo_Value(source,"I_FOLDERDEPTH")==0 and r.GetMediaTrackInfo_Value(dest,"I_FOLDERDEPTH")==job.original_folder_depth,"Folder placement verification failed.")
   r.GetSetMediaTrackInfo_String(dest,"P_NAME",trackname(source).." — MIDI",true)
   for _,key in ipairs({"D_VOL","D_PAN","D_WIDTH","D_DUALPANL","D_DUALPANR","I_PANMODE","D_PANLAW","I_NCHAN","B_MAINSEND","C_MAINSEND_OFFS","C_MAINSEND_NCH","I_CUSTOMCOLOR","I_PHASE"}) do
     r.SetMediaTrackInfo_Value(dest,key,r.GetMediaTrackInfo_Value(source,key))
@@ -403,7 +408,16 @@ local function cleanup(success)
               if valid_item(it) and not job.source_guids[item_guid(it)] then r.DeleteTrackMediaItem(source,it) end
             end
           end
-          if valid_track(job.dest) and recovered then r.DeleteTrack(job.dest); job.dest=nil end
+          if valid_track(job.dest) and recovered then
+            -- Remove the temporary closing marker before deleting the copy;
+            -- then restore the original source's folder depth.
+            r.SetMediaTrackInfo_Value(job.dest,"I_FOLDERDEPTH",0)
+            r.DeleteTrack(job.dest); job.dest=nil
+            if valid_track(source) and job.original_folder_depth~=nil then
+              need(r.SetMediaTrackInfo_Value(source,"I_FOLDERDEPTH",job.original_folder_depth),"Could not restore original folder depth")
+              need(r.GetMediaTrackInfo_Value(source,"I_FOLDERDEPTH")==job.original_folder_depth,"Folder restoration readback differs")
+            end
+          end
           if valid_track(source) then r.SetMediaTrackInfo_Value(source,"B_MUTE",job.original_mute) end
           need(recovered,"Original item recovery could not be verified; inspect source track")
         end)
