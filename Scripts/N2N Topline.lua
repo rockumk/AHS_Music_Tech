@@ -3313,9 +3313,30 @@ local function handle_mouse()
   if gfx.mouse_wheel ~= 0 then
     local steps = gfx.mouse_wheel / 120.0; gfx.mouse_wheel = 0
     local gw, gh = math.max(40, right_x - state.keyboard_w), math.max(40, grid_bottom_y - top_area)
-    if mx < state.keyboard_w then state.scroll_y_px = clamp(state.scroll_y_px - steps * 36, 0, math.max(0, state.total_h - gh))
-    elseif match_wheel_mod(state.wheel_mods.h_zoom, ctrl, shift, alt) then local c = state.scroll_x_qn + (gw*0.5)/state.px_per_qn; state.px_per_qn = clamp(state.px_per_qn*(1.15^steps), 20, 480); state.scroll_x_qn = math.max(0, c - (gw*0.5)/state.px_per_qn)
-    elseif match_wheel_mod(state.wheel_mods.v_zoom, ctrl, shift, alt) then local cf = (state.scroll_y_px + gh*0.5)/math.max(1, state.total_h); state.v_scale = clamp(state.v_scale*(1.1^steps), 0.45, 3.0); rebuild_row_layout(); state.scroll_y_px = clamp(cf*state.total_h - gh*0.5, 0, math.max(0, state.total_h - gh))
+    if match_wheel_mod(state.wheel_mods.h_zoom, ctrl, shift, alt) and mx >= state.keyboard_w then
+      -- Keep the exact unsnapped musical time beneath the pointer fixed.
+      local anchor_x = clamp(mx - state.keyboard_w, 0, gw)
+      local anchor_qn = state.scroll_x_qn + anchor_x / state.px_per_qn
+      local new_scale = clamp(state.px_per_qn * (1.15^steps), 20, 480)
+      if new_scale ~= state.px_per_qn then
+        state.px_per_qn = new_scale
+        state.scroll_x_qn = math.max(0, anchor_qn - anchor_x / new_scale)
+        -- As with manual horizontal panning, do not let playback tracking undo the user's view.
+        state.auto_scroll = false
+      end
+    elseif match_wheel_mod(state.wheel_mods.v_zoom, ctrl, shift, alt) then
+      -- Visible pitch rows have a common pixel height in both display modes.
+      -- Use the actual rendered height (including rounding/minimum height).
+      local anchor_y = clamp(my - top_area, 0, gh)
+      local old_h = get_effective_lane_h()
+      local row_position = (state.scroll_y_px + anchor_y) / old_h
+      local new_scale = clamp(state.v_scale * (1.1^steps), 0.45, 3.0)
+      if new_scale ~= state.v_scale then
+        state.v_scale = new_scale
+        rebuild_row_layout()
+        state.scroll_y_px = clamp(row_position * get_effective_lane_h() - anchor_y, 0, math.max(0, state.total_h - gh))
+      end
+    elseif mx < state.keyboard_w then state.scroll_y_px = clamp(state.scroll_y_px - steps * 36, 0, math.max(0, state.total_h - gh))
     elseif match_wheel_mod(state.wheel_mods.h_scroll, ctrl, shift, alt) then state.auto_scroll = false; state.scroll_x_qn = math.max(0, state.scroll_x_qn - steps * 2.0)
     elseif match_wheel_mod(state.wheel_mods.v_scroll, ctrl, shift, alt) then state.scroll_y_px = clamp(state.scroll_y_px - steps * 36, 0, math.max(0, state.total_h - gh)) end
   end
