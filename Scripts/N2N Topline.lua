@@ -2163,7 +2163,7 @@ function state.list_record_devices()
   local devices={}
   for i=0,reaper.GetNumMIDIInputs()-1 do
     local ok,name=reaper.GetMIDIInputName(i,"")
-    if ok and name and name~="" then devices[#devices+1]={id=i,name=name} end
+    if i<62 and ok and name and name~="" then devices[#devices+1]={id=i,name=name} end
   end
   return devices
 end
@@ -2195,10 +2195,12 @@ function state.open_inputs_menu(bx,by,bw,bh)
   local function setting(label,active,key,value)
     add((active and "!" or "")..label,function() state[key]=value; save_global_prefs() end)
   end
-  local devname=state.record_device=="" and "Off" or state.record_device=="*" and "All hardware inputs" or state.record_device
+  local devname=state.record_device=="" and "Off" or state.record_device=="@vkb" and "Virtual MIDI Keyboard" or state.record_device=="*" and "All hardware inputs" or state.record_device=="@all" and "All MIDI inputs" or state.record_device
   begin_sub("MIDI Device: "..devname:gsub("|","/"))
-  setting("Off (on-screen piano)",state.record_device=="","record_device","")
-  setting("All hardware inputs",state.record_device=="*","record_device","*")
+  setting("Off (Topline piano only)",state.record_device=="","record_device","")
+  setting("Virtual MIDI Keyboard",state.record_device=="@vkb","record_device","@vkb")
+  setting("All hardware MIDI inputs",state.record_device=="*","record_device","*")
+  setting("All MIDI inputs (including Virtual MIDI Keyboard)",state.record_device=="@all","record_device","@all")
   for _,d in ipairs(state.list_record_devices()) do
     local name=d.name
     setting("Device: "..name:gsub("|","/"),state.record_device==name,"record_device",name)
@@ -3420,8 +3422,10 @@ function state.start_live_record()
   local allowed={}
   local single=nil
   for _,d in ipairs(state.list_record_devices()) do
-    if state.record_device=="*" or d.name==state.record_device then allowed[d.id]=true; single=d.id end
+    if state.record_device=="*" or state.record_device=="@all" or d.name==state.record_device then allowed[d.id]=true; single=d.id end
   end
+  -- REAPER reserves input 62 for its virtual MIDI keyboard and 63 for all.
+  if state.record_device=="@vkb" or state.record_device=="@all" then allowed[62]=true end
   if not next(allowed) then state.status_msg="Selected MIDI input is unavailable. Check REAPER MIDI Devices."; return end
   if state.record_mode=="replace" and (#state.notes>0 or #state.cc_events>0 or #state.pc_events>0) then
     if reaper.ShowMessageBox("Replace all editable Topline MIDI with the new performance?\n\nAn empty take will not replace anything. Ctrl+Z restores the previous content.","N2N Topline Record",4)~=6 then return end
@@ -3434,7 +3438,7 @@ function state.start_live_record()
   -- Monitor through the chosen instrument, but do not record its input to REAPER items.
   local tr=state.output_track
   if tr and reaper.ValidatePtr2(owner_project,tr,"MediaTrack*") then
-    local dev=state.record_device=="*" and 63 or single
+    local dev=state.record_device=="@vkb" and 62 or (state.record_device=="*" or state.record_device=="@all") and 63 or single
     if dev and dev<=63 then
       local route={track=tr,original={},applied={I_RECARM=1,I_RECMON=1,I_RECMODE=2,I_RECINPUT=4096|(dev<<5)|r.channel}}
       for k in pairs(route.applied) do route.original[k]=reaper.GetMediaTrackInfo_Value(tr,k) end
@@ -3448,6 +3452,7 @@ function state.start_live_record()
   reaper.OnPlayButton()
   r.started_at=reaper.time_precise()
   state.status_msg="Recording MIDI into Topline ("..r.mode..")"
+  if state.record_device=="@vkb" then state.status_msg=state.status_msg.." — play REAPER Virtual MIDI Keyboard" end
 end
 function state.capture_live_event(r,msg,dev,pos)
   if not r.devices[dev&0xffff] or (dev&0x10000)~=0 or pos<0 or #msg<2 then return end
