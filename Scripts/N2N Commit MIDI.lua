@@ -1,5 +1,5 @@
 -- @description N2N Commit MIDI (direct output recording test)
--- @version 0.7.0
+-- @version 0.7.1
 -- @author Rock Kennedy
 -- @about Select N2N generator tracks in a checklist and record MIDI output
 --   directly on all chosen tracks in one pass with all FX enabled.
@@ -84,7 +84,7 @@ local function format_pos(t)
 end
 local time_a,time_b=r.GetSet_LoopTimeRange2(project,false,false,0,0,false)
 local regions=list_regions()
-local range_mode=(time_b>time_a+0.0001) and "selection" or "song"
+local range_mode="song"
 local region_id=nil
 
 local function resolve_range()
@@ -602,7 +602,7 @@ if eligible==0 then
 end
 local offset=0
 local last_down=false
-local speed=4
+local speed=1
 local w=680
 local h=math.min(650,math.max(340,230+#rows*32))
 -- Center on the display from which the user launched the action, using
@@ -707,10 +707,10 @@ local function picker()
     text_at(W-236,y+7,row.type..(row.reason and " — "..row.reason or ""),.66,.77,.81)
   end
   local by=H-43
-  if button(16,by,150,30,speed>1 and ("Fast "..speed.."x") or "Normal speed",true,pressed) then
-    speed=(speed==4 and 2) or (speed==2 and 1) or 4
+  if button(16,by,150,30,speed>1 and ("Test "..speed.."x") or "Normal speed",true,pressed) then
+    speed=(speed==1 and 2) or (speed==2 and 4) or 1
   end
-  text_at(176,by+7,speed>1 and "Master silent" or "One pass",.65,.72,.78)
+  text_at(176,by+7,speed>1 and "Experimental" or "Real-time capture",.65,.72,.78)
   local go=button(W-245,by,144,30,"Commit ("..count..")",count>0 and a~=nil,pressed)
   if button(W-91,by,75,30,"Cancel",true,pressed) then gfx.quit(); return end
   gfx.update()
@@ -718,7 +718,7 @@ local function picker()
     local jobs={}
     for _,row in ipairs(rows) do if row.checked and not row.reason then jobs[#jobs+1]=row end end
     gfx.quit()
-    if speed>1 and r.MB("Experimental fast capture: uses up to "..speed.."x master playrate (maximum 4x) and lowers the master fader to zero. The tempo map remains unchanged. Direct hardware sends may still be audible.\n\nMIDI timing at increased speed has not been verified. Use a saved test project. Continue?",title,4)~=6 then return end
+    if speed>1 and r.MB("Experimental fast capture: uses up to "..speed.."x master playrate (maximum 4x) and lowers the master fader to zero. The tempo map remains unchanged. Direct hardware sends may still be audible.\n\nTesting at 2x has shown missing first notes and early timing. Use Normal speed for accurate capture testing. Continue with experimental speed?",title,4)~=6 then return end
     run_capture(jobs,a,b,range_label,selected_range,speed)
     return
   end
