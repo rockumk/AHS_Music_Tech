@@ -3566,10 +3566,10 @@ local function handle_mouse()
           push_undo(); if not shift and not hit_note.selected then deselect_all() end; hit_note.selected = true
           local orig = {}; for _, n in ipairs(state.notes) do if n.selected then orig[n.id] = { s=n.start_qn, e=n.end_qn, dur=n.end_qn - n.start_qn, p=n.pitch } end end
           if hit_edge == "right" then
-            state.drag = { type="resize", anchor=hit_note, orig_end=hit_note.end_qn, orig_dur=hit_note.end_qn - hit_note.start_qn, start_mx=mx, orig=orig }
+            state.drag = { type="resize", anchor=hit_note, orig_end=hit_note.end_qn, orig_dur=hit_note.end_qn - hit_note.start_qn, start_mx=mx, orig=orig, timing_mx=mx, timing_delta=0 }
           else
             trigger_preview_note(hit_note.pitch, hit_note.vel, hit_note.chan, 0.20)
-            state.drag = { type="move", anchor=hit_note, start_mx=mx, orig=orig, last_preview_p=hit_note.pitch }
+            state.drag = { type="move", anchor=hit_note, start_mx=mx, orig=orig, last_preview_p=hit_note.pitch, timing_mx=mx, timing_delta=0 }
           end
         elseif state.tool == "draw" then
           local p, qn = screen_y_to_pitch(my, alt), snap_floor_qn(screen_x_to_qn(mx), snap_step)
@@ -3777,13 +3777,18 @@ local function handle_mouse()
       local dqn = (mx - d.start_mx) / state.px_per_qn
       local g = get_grid_qn()
       local resize_step = g * 0.25
-      local step_count = math.floor(dqn / resize_step + 0.5)
+      -- Ctrl bypasses timing snap without changing the pitch modifier.
+      -- Only horizontal movement changes timing: releasing Ctrl in place must not re-snap.
+      if mx ~= d.timing_mx then
+        d.timing_mx = mx
+        d.timing_delta = (ctrl or not state.snap) and dqn or math.floor(dqn / resize_step + 0.5) * resize_step
+      end
       local selected_count = 0
       for _ in pairs(d.orig) do selected_count = selected_count + 1 end
       -- One note: quarter of current grid. Multiple: 1/32 or 1/32T.
       local floor_qn = (selected_count > 1) and (state.triplet and (1/12) or (1/8)) or resize_step
       local anchor_floor = math.min(d.orig_dur, floor_qn)
-      local new_anchor_dur = math.max(anchor_floor, d.orig_dur + step_count * resize_step)
+      local new_anchor_dur = math.max(anchor_floor, d.orig_dur + d.timing_delta)
       local ratio = new_anchor_dur / math.max(1e-5, d.orig_dur)
       if ratio ~= d.last_ratio or floor_qn ~= d.last_floor_qn then
         d.last_ratio, d.last_floor_qn = ratio, floor_qn
@@ -3800,7 +3805,16 @@ local function handle_mouse()
       end
     elseif d.type == "move" and l_down then
       local dqn, tp, ao = (mx-d.start_mx)/state.px_per_qn, screen_y_to_pitch(my, alt) or d.anchor.pitch, d.orig[d.anchor.id]
-      local adqn, dp = snap_qn(ao.s+dqn, snap_step) - ao.s, tp - ao.p
+      -- Ctrl frees time, Alt frees pitch; the two can be combined.
+      -- Preserve an existing off-grid start on clicks and vertical-only drags.
+      if mx ~= d.timing_mx then
+        d.timing_mx = mx
+        local delta = (ctrl or not state.snap) and dqn or (snap_qn(ao.s+dqn, snap_step) - ao.s)
+        local earliest = ao.s
+        for _, o in pairs(d.orig) do earliest = math.min(earliest, o.s) end
+        d.timing_delta = math.max(-earliest, delta)
+      end
+      local adqn, dp = d.timing_delta, tp - ao.p
       if adqn ~= d.last_adqn or dp ~= d.last_dp or alt ~= d.last_alt or state.view_mode ~= d.last_view_mode then
         d.last_adqn, d.last_dp, d.last_alt, d.last_view_mode = adqn, dp, alt, state.view_mode
         for _, n in ipairs(state.notes) do
@@ -3808,7 +3822,7 @@ local function handle_mouse()
           if o then
             local old_p = n.pitch; n.start_qn = math.max(0, o.s + adqn); n.end_qn = n.start_qn + (o.e - o.s)
             local np = clamp(o.p + dp, 0, 127)
-            if state.view_mode == "diatonic" and not alt and not is_pitch_diatonic(np) then np = step_pitch_diatonic(np, dp>=0 and 1 or -1) end
+            if dp ~= 0 and state.view_mode == "diatonic" and not alt and not is_pitch_diatonic(np) then np = step_pitch_diatonic(np, dp>=0 and 1 or -1) end
             n.pitch = np; if not validate_chain_bend_range(get_chain_root(n)) then n.pitch = old_p end
             if not n.section_override then local s = find_section_at_qn(n.start_qn); if s then n.section_uid = s.uid end end
           end
