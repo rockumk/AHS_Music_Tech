@@ -1,5 +1,5 @@
 -- @description N2N Commit MIDI (direct output recording test)
--- @version 0.10.0
+-- @version 0.10.1
 -- @author Rock Kennedy
 -- @about Select N2N generator tracks in a checklist and record MIDI output
 --   directly on all chosen tracks in one pass with all FX enabled.
@@ -192,6 +192,8 @@ local function attempt(label,fn)
 end
 local capture_configured=false
 local overlap_old,overlap_new
+local overlap_diagnostic=""
+local overlap_restore={}
 local record_configured=false
 local repeat_configured=false
 local master=r.GetMasterTrack(project)
@@ -279,24 +281,49 @@ local function recover_originals(job)
 end
 local function find_overlap_actions()
   local section=r.SectionFromUniqueID(0)
-  if not section then return end
-  local active={}
-  for i=0,100000 do
-    local id,name=r.kbd_enumerateActions(section,i)
-    if not id or id==0 then break end
-    local n=(name or ""):lower()
-    if n:match("^options:%s*new recording") then
-      local layer=n:find("adds media items in layers",1,true) or n:find("creates new media items",1,true)
-      if layer or n:find("splits existing items",1,true) or n:find("trims existing items",1,true)
-        or n:find("adds lanes",1,true) or n:find("does not add lanes",1,true) then
-        if layer then overlap_new=id end
-        if r.GetToggleCommandStateEx(0,id)==1 then active[#active+1]=id end
-      end
+  if not section then overlap_diagnostic="Main action section unavailable."; return end
+  local media_active,lane_active,seen={},{},{}
+  local function inspect(id,name)
+    if seen[id] then return end
+    seen[id]=true
+    local n=(name or ""):lower():gsub("%s+"," ")
+    if not n:find("new recording",1,true) or n:find("toggle",1,true) then return end
+    local layer=n:find("adds media items in layers",1,true) or n:find("creates new media items",1,true)
+    local media=layer or n:find("splits existing items",1,true) or n:find("trims existing items",1,true)
+    local lane=n:find("adds lanes",1,true) or n:find("does not add lanes",1,true)
+    if not media and not lane then return end
+    local state=r.GetToggleCommandStateEx(0,id)
+    overlap_diagnostic=overlap_diagnostic..string.format("%d [%d] %s\n",id,state,name)
+    if layer then overlap_new=id end
+    if state==1 then
+      local group=media and media_active or lane_active
+      group[#group+1]=id
     end
   end
-  -- These are alternatives in the same overlapping recording menu.
-  -- Never separately enable the "adds lanes" mode after selecting layers.
-  if #active==1 then overlap_old=active[1] end
+  for k=0,100000 do
+    local id,name=r.kbd_enumerateActions(section,k)
+    if not id or id==0 then break end
+    inspect(id,name)
+  end
+  -- Legacy actions can be exposed by command ID even when omitted from
+  -- enumeration. Verify their actual names rather than assuming IDs.
+  for _,id in ipairs({41329,41330,41331}) do
+    inspect(id,r.kbd_getTextFromCmd(id,section))
+  end
+  -- If layering is already enabled, nothing needs to be changed or
+  -- restored. Lane toggles are not evidence that media mode is unknown.
+  if overlap_new and r.GetToggleCommandStateEx(0,overlap_new)==1 then
+    overlap_old=overlap_new
+    return
+  end
+  if #media_active==1 and #lane_active<=1 then
+    overlap_old=media_active[1]
+    overlap_restore={overlap_old}
+    if #lane_active==1 then overlap_restore[#overlap_restore+1]=lane_active[1] end
+  elseif #media_active==0 and #lane_active==1 then
+    overlap_old=lane_active[1]
+    overlap_restore={overlap_old}
+  end
 end
 local function restore_track_state(v)
   if not valid_track(v.track) then
@@ -545,10 +572,14 @@ local function restore_capture_settings()
   end
   for _,v in ipairs(track_states) do restore_track_state(v) end
   if capture_configured then
-    if overlap_old and overlap_new then attempt("Recording overlap mode",function()
-      if r.GetToggleCommandStateEx(0,overlap_old)~=1 then r.Main_OnCommandEx(overlap_old,0,project) end
-      need(r.GetToggleCommandStateEx(0,overlap_old)==1,"Readback differs")
-    end) end
+    attempt("Recording overlap mode",function()
+      for _,id in ipairs(overlap_restore) do
+        if r.GetToggleCommandStateEx(0,id)~=1 then r.Main_OnCommandEx(id,0,project) end
+      end
+      for _,id in ipairs(overlap_restore) do
+        need(r.GetToggleCommandStateEx(0,id)==1,"Original recording mode readback differs")
+      end
+    end)
   end
   if repeat_configured then attempt("Repeat",function() r.GetSetRepeatEx(project,old_repeat); need(r.GetSetRepeatEx(project,-1)==old_repeat,"Readback differs") end) end
   if record_configured and old_record_action and old_record_action~=40252 then
@@ -897,7 +928,9 @@ local ok,err=xpcall(function()
       need(ok and g and g~="","Could not snapshot original items on "..job.name)
       local v={guid=g,chunk=chunk,pos=r.GetMediaItemInfo_Value(it,"D_POSITION"),len=r.GetMediaItemInfo_Value(it,"D_LENGTH"),takes=r.CountTakes(it),take=active_take_guid(it)}
       job.source_items[#job.source_items+1]=v; job.source_guids[g]=v
-      has_items=true
+      -- Only items intersecting capture (including a conservative
+      -- post-stop margin) need overlap protection.
+      if v.pos<b+1 and v.pos+v.len>a then has_items=true end
     end
     job.snapshot_ready=true
   end
@@ -917,11 +950,16 @@ local ok,err=xpcall(function()
       end
     end
   end
-  find_overlap_actions()
-  if has_items or overlap_old~=nil then
-    need(overlap_old and overlap_new,"Cannot identify the current and layered recording modes. No recording started; original items retained.")
-    capture_configured=true
-    if overlap_old~=overlap_new then r.Main_OnCommandEx(overlap_new,0,project) end
+  if has_items then
+    find_overlap_actions()
+    if not overlap_old or not overlap_new then
+      r.ShowConsoleMsg("\nN2N Commit MIDI: recording actions (ID [toggle state] name)\n"..overlap_diagnostic)
+      error("Cannot verify overlapping recording settings. Set Options > Overlapping recording behavior > Add media items in layers, then retry. Original items retained.",0)
+    end
+    if overlap_old~=overlap_new then
+      capture_configured=true
+      r.Main_OnCommandEx(overlap_new,0,project)
+    end
     need(r.GetToggleCommandStateEx(0,overlap_new)==1,"Could not enable separate recorded items safely.")
   end
   for _,job in ipairs(jobs) do
