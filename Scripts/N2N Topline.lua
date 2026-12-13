@@ -2167,27 +2167,6 @@ function state.list_record_devices()
   end
   return devices
 end
-function state.open_record_settings(bx,by,bw,bh)
-  if state.live_record then return end
-  gfx.x,gfx.y=bx,by+bh
-  local devname=state.record_device=="" and "Off (on-screen piano)" or state.record_device=="*" and "All hardware inputs" or state.record_device
-  local c=gfx.showmenu("Device: "..devname:gsub("|","/").."...|Channel: "..(state.record_channel==0 and "All" or tostring(state.record_channel)).."...|Capture: "..state.record_mode.."...|"..(state.record_quantize and "!" or "").."Record Quantization (current grid)")
-  if c==1 then
-    local names={"Off (on-screen piano)","All hardware inputs"}
-    local devices=state.list_record_devices()
-    for _,d in ipairs(devices) do names[#names+1]=d.name:gsub("|","/") end
-    local i=gfx.showmenu(table.concat(names,"|"))
-    if i==1 then state.record_device="" elseif i==2 then state.record_device="*" elseif devices[i-2] then state.record_device=devices[i-2].name end
-  elseif c==2 then
-    local names={"All"}
-    for i=1,16 do names[#names+1]="Channel "..i end
-    local i=gfx.showmenu(table.concat(names,"|")); if i>0 then state.record_channel=i-1 end
-  elseif c==3 then
-    local i=gfx.showmenu((state.record_mode=="overdub" and "!" or "").."Overdub|"..(state.record_mode=="replace" and "!" or "").."Replace all editable MIDI")
-    if i>0 then state.record_mode=i==2 and "replace" or "overdub" end
-  elseif c==4 then state.record_quantize=not state.record_quantize end
-  save_global_prefs()
-end
 function state.open_inputs_menu(bx,by,bw,bh)
   if state.live_record then return end
   gfx.x,gfx.y=bx,by+bh
@@ -2209,7 +2188,35 @@ function state.open_inputs_menu(bx,by,bw,bh)
   source("manual","Harmony: Manual Planning Only")
   add("Clear Harmonic Planning",function() push_undo(); state.manual_harmony_notes={}; state.harmony_exclusions={}; save_project_state(); state.status_msg="Harmonic planning cleared" end)
   menu[#menu+1]=""
-  add("MIDI Recording Settings...",function() state.open_record_settings(bx,by,bw,bh) end)
+  -- Submenu headings and separators do not consume gfx.showmenu action indices.
+  -- Prefix the last selectable item with "<" to close each submenu.
+  local function begin_sub(label) menu[#menu+1]=">"..label end
+  local function end_sub() menu[#menu]="<"..menu[#menu] end
+  local function setting(label,active,key,value)
+    add((active and "!" or "")..label,function() state[key]=value; save_global_prefs() end)
+  end
+  local devname=state.record_device=="" and "Off" or state.record_device=="*" and "All hardware inputs" or state.record_device
+  begin_sub("MIDI Device: "..devname:gsub("|","/"))
+  setting("Off (on-screen piano)",state.record_device=="","record_device","")
+  setting("All hardware inputs",state.record_device=="*","record_device","*")
+  for _,d in ipairs(state.list_record_devices()) do
+    local name=d.name
+    setting("Device: "..name:gsub("|","/"),state.record_device==name,"record_device",name)
+  end
+  end_sub()
+  begin_sub("MIDI Channel: "..(state.record_channel==0 and "All" or tostring(state.record_channel)))
+  setting("All",state.record_channel==0,"record_channel",0)
+  for i=1,16 do setting("Channel "..i,state.record_channel==i,"record_channel",i) end
+  end_sub()
+  begin_sub("Capture Mode: "..(state.record_mode=="replace" and "Replace" or "Overdub"))
+  setting("Overdub",state.record_mode=="overdub","record_mode","overdub")
+  setting("Replace all editable MIDI",state.record_mode=="replace","record_mode","replace")
+  end_sub()
+  begin_sub("Record Quantization: "..(state.record_quantize and "ON" or "OFF"))
+  setting("OFF (original timing)",not state.record_quantize,"record_quantize",false)
+  setting("ON (current grid)",state.record_quantize,"record_quantize",true)
+  end_sub()
+  menu[#menu+1]=""
   add("Clear All Content...",clear_all_content)
   local choice=gfx.showmenu(table.concat(menu,"|"))
   if actions[choice] then actions[choice]() end
