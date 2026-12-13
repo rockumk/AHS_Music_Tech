@@ -1,5 +1,5 @@
 -- @description N2N Commit MIDI (direct output recording test)
--- @version 0.5.1
+-- @version 0.6.0
 -- @author Rock Kennedy
 -- @about Select N2N generator tracks in a checklist and record MIDI output
 --   directly on all chosen tracks in one pass with all FX enabled.
@@ -103,7 +103,7 @@ local function resolve_range()
   return nil,nil,"Project has no duration",false
 end
 
-local function run_capture(jobs,a,b,range_label,selected_range)
+local function run_capture(jobs,a,b,range_label,selected_range,fast)
 if #jobs==0 then return end
 if r.EnumProjects(-1,"")~=project or r.GetPlayState()~=0 then message("Project changed or transport running. Reopen Commit MIDI."); return end
 local chosen={}
@@ -135,6 +135,11 @@ local capture_configured=false
 local overlap_old,overlap_new
 local record_configured=false
 local repeat_configured=false
+local master=r.GetMasterTrack(project)
+local old_rate=r.Master_GetPlayRate(project)
+local old_master_volume=r.GetMediaTrackInfo_Value(master,"D_VOL")
+local fast_rate_changed=false
+local master_volume_changed=false
 local old_cursor=r.GetCursorPositionEx(project)
 local old_repeat=r.GetSetRepeatEx(project,-1)
 local old_record_action
@@ -285,6 +290,19 @@ end
 local function restore_capture_settings()
   if not project_exists() then return end
   if settings_restored then return end
+  -- Playrate is a current-project control. Restore it on the correct
+  -- project even if the user switched tabs and triggered cancellation.
+  if fast_rate_changed then
+    local current=r.EnumProjects(-1,"")
+    if current~=project then r.SelectProjectInstance(project) end
+    r.CSurf_OnPlayRateChange(old_rate)
+    if current~=project and current then r.SelectProjectInstance(current) end
+    fast_rate_changed=false
+  end
+  if master_volume_changed then
+    if valid_track(master) then r.SetMediaTrackInfo_Value(master,"D_VOL",old_master_volume) end
+    master_volume_changed=false
+  end
   settings_restored=true
   for _,job in ipairs(jobs) do
     if valid_track(job.source) then
@@ -516,6 +534,25 @@ local ok,err=xpcall(function()
   repeat_configured=true; r.GetSetRepeatEx(project,0)
   record_configured=true; r.Main_OnCommandEx(40252,0,project)
   r.SetEditCurPos2(project,a,false,false)
+  if fast then
+    -- Keep all tracks processing and preserve the tempo map, section
+    -- positions, timebase, incoming harmony and MIDI recording range.
+    -- Silence the master fader rather than muting generator tracks.
+    need(old_rate>0 and old_rate<=2,"Fast capture requires an initial playrate greater than zero and at most 2x.")
+    for i=0,r.CountTrackEnvelopes(master)-1 do
+      local env=r.GetTrackEnvelope(master,i)
+      local _,name=r.GetEnvelopeName(env,"")
+      if name:lower():find("playrate",1,true) or name:lower():find("play rate",1,true) or name:lower():find("volume",1,true) then
+        local ok,chunk=r.GetEnvelopeStateChunk(env,"",false)
+        need(ok and not chunk:match("\nACT%s+1[%s\n]"),"Fast capture is unavailable with active master volume or playrate automation. Use normal capture.")
+      end
+    end
+    master_volume_changed=true
+    need(r.SetMediaTrackInfo_Value(master,"D_VOL",0),"Could not silence the master output.")
+    fast_rate_changed=true
+    r.CSurf_OnPlayRateChange(old_rate*2)
+    need(math.abs(r.Master_GetPlayRate(project)-old_rate*2)<0.001,"REAPER did not accept the 2x playback rate.")
+  end
   r.TrackList_AdjustWindows(false); r.UpdateArrange()
   started=true; setup_done=r.time_precise()
   r.Main_OnCommandEx(1013,0,project)
@@ -532,6 +569,7 @@ if eligible==0 then
 end
 local offset=0
 local last_down=false
+local fast=false
 local w=680
 local h=math.min(650,math.max(340,230+#rows*32))
 -- Center on the display from which the user launched the action, using
@@ -636,7 +674,8 @@ local function picker()
     text_at(W-236,y+7,row.type..(row.reason and " — "..row.reason or ""),.66,.77,.81)
   end
   local by=H-43
-  text_at(16,by+7,"One real-time pass",.65,.72,.78)
+  if button(16,by,150,30,fast and "Fast 2x (test)" or "Normal speed",true,pressed) then fast=not fast end
+  text_at(176,by+7,fast and "Master silent" or "One pass",.65,.72,.78)
   local go=button(W-245,by,144,30,"Commit ("..count..")",count>0 and a~=nil,pressed)
   if button(W-91,by,75,30,"Cancel",true,pressed) then gfx.quit(); return end
   gfx.update()
@@ -644,7 +683,8 @@ local function picker()
     local jobs={}
     for _,row in ipairs(rows) do if row.checked and not row.reason then jobs[#jobs+1]=row end end
     gfx.quit()
-    run_capture(jobs,a,b,range_label,selected_range)
+    if fast and r.MB("Experimental fast capture: doubles the current master playrate and lowers the master fader to zero. The tempo map remains unchanged. Direct hardware sends may still be audible.\n\nMIDI timing at increased speed has not been verified. Use a saved test project. Continue?",title,4)~=6 then return end
+    run_capture(jobs,a,b,range_label,selected_range,fast)
     return
   end
   r.defer(picker)
