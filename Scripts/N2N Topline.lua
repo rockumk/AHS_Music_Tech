@@ -2400,7 +2400,7 @@ local function draw_grid_contents(opts)
     local sp = state.hover_alt_seam; local sy = pitch_y(sp)
     if sy >= top_area and sy <= bot_y then
       local cols = get_step_colors(get_rel_step(sp)); set_col(cols.active, 0.85); draw_dashed_line(left_x+4, sy, right_x-4, sy, 6, 4)
-      gfx.setfont(1, "Segoe UI", 13); draw_filled_roundrect(left_x+6, sy-11, 114, 22, 4); set_col(contrast_text_col(cols.active)); local ll, rl = get_key_left_right_labels(sp); draw_text_centered("Alt: " .. rl .. " " .. ll, left_x+6, sy-11, 114, 22)
+      -- The pitch label is drawn in the final foreground overlay, above notes and the loupe.
     end
   end
 
@@ -4196,6 +4196,37 @@ local function apply_hub_request(tr,region)
   if state.hub_notice then state.status_msg=state.hub_notice;state.hub_notice=nil end
   state.raise_window(state.hwnd)
 end
+function state.draw_chromatic_pitch_overlay(canvas_w,grid_bottom_y)
+  if state.view_mode ~= "diatonic" or (gfx.mouse_cap&16)==0 then return end
+  local d=state.drag
+  local moving=d and d.type=="move" and (gfx.mouse_cap&1)~=0
+  local p=moving and d.anchor.pitch or state.hover_alt_seam
+  if p==nil then return end
+  local left_x,right_x,top_area=state.keyboard_w,get_grid_right_x(canvas_w),get_top_area_y()
+  if right_x-left_x<40 or grid_bottom_y-top_area<28 then return end
+  local sy=pitch_center_screen_y(p)
+  if not moving and (sy<top_area or sy>grid_bottom_y) then return end
+  local nn,nns=get_key_left_right_labels(p)
+  local label="Alt: "..nns.."  "..nn
+  gfx.setfont(1,"Segoe UI",15)
+  local tw=gfx.measurestr(label)
+  local w,h=math.min(right_x-left_x-8,math.max(114,tw+20)),26
+  local x=left_x+6
+  local y=sy-h/2
+  if moving then
+    x=gfx.mouse_x+16
+    if x+w>right_x-4 then x=gfx.mouse_x-w-16 end
+    y=gfx.mouse_y-h-12
+    if y<top_area+3 then y=gfx.mouse_y+12 end
+  end
+  x=clamp(x,left_x+4,right_x-w-4)
+  y=clamp(y,top_area+1,grid_bottom_y-h-1)
+  local col=get_step_colors(get_rel_step(p)).active
+  draw_bordered_roundrect(x,y,w,h,5,2,{0.06,0.07,0.09},col,1)
+  set_col(contrast_text_col(col))
+  draw_text_centered(label,x+4,y,w-8,h)
+end
+
 local function main()
   if reaper.EnumProjects(-1,"")~=owner_project then state.capture_window();on_script_exit();gfx.quit();return end
   reaper.SetExtState(HUB_EXT_SEC,"heartbeat",tostring(reaper.time_precise()),false)
@@ -4280,6 +4311,8 @@ local function main()
   state.draw_section_popup(canvas_w)
 
   handle_mouse()
+  -- Last paint pass: keep the chromatic pitch readout above every grid layer.
+  state.draw_chromatic_pitch_overlay(canvas_w,grid_bottom_y)
   gfx.update()
   reaper.defer(main)
 end
