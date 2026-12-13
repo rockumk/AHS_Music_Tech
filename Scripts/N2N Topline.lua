@@ -3,7 +3,8 @@
 -- @author Rock Kennedy and Gemini 4 Hydrogen (which did an absolutely fabulous job of transforming the vision into solid Lua code)
 -- @changelog
 --   + Faster note-link lookups, controller lanes, harmony guides and snapped drags.
---   + Centered bipolar Nudge; section click highlights without scrolling, double-click cues playback, and right-click zooms.
+--   + Wider centered Nudge (-100 to +100 ms), with Earlier/Later labels; Diatonic for new projects.
+--   + Section click highlights without scrolling, double-click cues playback, and right-click zooms.
 -- @about
 --   Numbers2Notes Topline Melody Editor (1200x640 minimum):
 --   - Cross-platform Windows & macOS dark frameless window move/resize + minimum size enforcement
@@ -270,7 +271,8 @@ local function load_global_prefs()
   state.note_pad_l  = rn("note_pad_l",  -4,   12,  1)
   state.note_pad_r  = rn("note_pad_r",  -4,   12,  2)
   state.note_round_frac = rn("note_round_frac", 0.0, 0.50, 0)
-  if g("view_mode")=="diatonic" or g("view_mode")=="chromatic" then state.view_mode=g("view_mode") end
+  -- New projects start in Diatonic; only an explicit saved project mode can override it.
+  state.view_mode="diatonic"
   if g("mpe_enabled")=="0" then state.mpe_enabled=false elseif g("mpe_enabled")=="1" then state.mpe_enabled=true end
   local mbr=tonumber(g("mpe_bend_range")); if mbr and (mbr==2 or mbr==12 or mbr==24 or mbr==48) then state.mpe_bend_range=mbr end
   local wx, wy, ww, wh = tonumber(g("win_x")), tonumber(g("win_y")), tonumber(g("win_w")), tonumber(g("win_h"))
@@ -340,10 +342,10 @@ local function load_project_state()
   if data.mpe_enabled~=nil then state.mpe_enabled=data.mpe_enabled end; if data.mpe_bend_range then state.mpe_bend_range=data.mpe_bend_range end
   state.midi_output_chan=clamp(math.floor(tonumber(data.midi_output_chan) or 0),0,15)
   state.instrument_bend_verified=(data.instrument_bend_verified==true)
-  if data.view_mode then state.view_mode=data.view_mode end; if data.tonic_pc~=nil then state.tonic_pc=data.tonic_pc end
+  if data.view_mode=="diatonic" or data.view_mode=="chromatic" then state.view_mode=data.view_mode end; if data.tonic_pc~=nil then state.tonic_pc=data.tonic_pc end
   if data.mode_idx~=nil then state.mode_idx=data.mode_idx end; if data.sync_key_from_gmem~=nil then state.sync_key_from_gmem=data.sync_key_from_gmem end
   if data.in_scale_h then state.in_scale_h=data.in_scale_h end
-  state.performance_nudge_ms=clamp(tonumber(data.performance_nudge_ms) or 0,-50,50)
+  state.performance_nudge_ms=clamp(tonumber(data.performance_nudge_ms) or 0,-100,100)
   if data.groove_enabled~=nil then state.groove_enabled=data.groove_enabled end; if data.groove_unit then state.groove_unit=data.groove_unit end
   if data.swing_from_gmem~=nil then state.swing_from_gmem=data.swing_from_gmem end
   if data.swing_pct~=nil then state.swing_pct=data.swing_pct end; if data.swing_div~=nil then state.swing_div=data.swing_div end
@@ -1913,7 +1915,11 @@ local function draw_slider(id, x, y, w, h, val, min_v, max_v, label, fmt, on_cha
     set_col({0.26,0.52,0.85}, 0.85); draw_filled_roundrect(x, y, math.max(6, w*t), h, 5)
   end
   set_col(CONFIG.dark_mode and {0.92,0.94,0.97} or {0.16,0.18,0.22}); gfx.setfont(1, "Segoe UI", 13)
-  draw_text_left(string.format(fmt or "%s: %.2f", label, val), x+7, y, w-14, h)
+  if id == "performance_nudge" then
+    draw_text_centered(string.format(fmt or "%s: %.2f", label, val), x+7, y, w-14, h)
+  else
+    draw_text_left(string.format(fmt or "%s: %.2f", label, val), x+7, y, w-14, h)
+  end
 end
 
 --------------------------------------------------------------------------------
@@ -1956,6 +1962,16 @@ function state.open_instrument()
     state.status_msg="Select an output track with an instrument first."
 end
 
+function state.update_toolbar_layout()
+  -- Leave room for the right-aligned Preferences button at every supported width.
+  local leading = 826 + (state.snap and 72 or 100)
+  local trailing = 212
+  for _, sec in ipairs(state.sections) do if sec.deleted then trailing=trailing+84; break end end
+  local limit = gfx.w - 98
+  state.toolbar_wrap_nudge = leading + 242 > limit
+  state.toolbar_wrap_tail = not state.toolbar_wrap_nudge and leading + 242 + trailing > limit
+  state.toolbar_h = (state.toolbar_wrap_nudge or state.toolbar_wrap_tail) and 82 or 50
+end
 local function draw_toolbar()
   local ty = state.titlebar_h
   set_col(CONFIG.dark_mode and {0.13,0.14,0.17} or {0.98,0.98,0.99}); gfx.rect(0, ty, gfx.w, state.toolbar_h, 1)
@@ -2028,7 +2044,15 @@ local function draw_toolbar()
   end); x = x + g_w + 4
 
   register_btn("triplet_btn", x, y, 26, h, "T", state.triplet, function() state.triplet = not state.triplet; save_global_prefs() end); x = x + 30
-  draw_slider("performance_nudge", x, y, 106, h, state.performance_nudge_ms, -50, 50, "Nudge", "%s:%+dms", function(v) state.performance_nudge_ms=math.floor(v+0.5) end); x=x+110
+  if state.toolbar_wrap_nudge then x,y=8,y+32 end
+  gfx.setfont(1, "Segoe UI", 12)
+  set_col(CONFIG.dark_mode and {0.84,0.87,0.92} or {0.18,0.20,0.24})
+  draw_text_centered("Earlier", x, y, 42, h); x=x+42
+  draw_slider("performance_nudge", x, y, 160, h, state.performance_nudge_ms, -100, 100, "Nudge", "%s: %+d ms", function(v) state.performance_nudge_ms=math.floor(v+0.5) end); x=x+160
+  gfx.setfont(1, "Segoe UI", 12)
+  set_col(CONFIG.dark_mode and {0.84,0.87,0.92} or {0.18,0.20,0.24})
+  draw_text_centered("Later", x, y, 36, h); x=x+40
+  if state.toolbar_wrap_tail then x,y=8,y+32 end
 
   local play_teal = { 20/255, 102/255, 102/255 }
   register_btn("bend_range_btn", x, y, 60, h, string.format("±%dst%s", state.mpe_bend_range, state.instrument_bend_verified and "✓" or "?"), false, function(bx, by, bw, bh)
@@ -2065,7 +2089,7 @@ local function draw_toolbar()
     end, {0.82, 0.25, 0.25})
   end
 
-  register_btn("drawer_btn", gfx.w - 94, y, 86, h, "Preferences", state.show_drawer, function() state.show_drawer = not state.show_drawer; save_global_prefs() end)
+  register_btn("drawer_btn", gfx.w - 94, ty + 12, 86, h, "Preferences", state.show_drawer, function() state.show_drawer = not state.show_drawer; save_global_prefs() end)
 end
 
 local function draw_regions_bar(canvas_w)
@@ -3981,6 +4005,7 @@ local function main()
 
   local canvas_w = state.show_drawer and (gfx.w - state.drawer_w) or gfx.w
   local canvas_h = gfx.h - state.transport_h - state.param_bar_h - (state.show_vel_lane and state.vel_lane_h or 0)
+  state.update_toolbar_layout()
   state.nav_top_h = state.nav_above and 22 or 0
   state.nav_bottom_h = state.nav_below and 22 or 0
   local grid_bottom_y = canvas_h - state.hscroll_h - state.nav_bottom_h - state.pedal_lane_h
