@@ -3731,18 +3731,25 @@ end
 
 local function find_note_at(sx, sy)
   local hh = get_note_visual_h() * 0.5 + 2
-  for i = #state.notes, 1, -1 do
-    local n = state.notes[i]
-    local cy = pitch_center_screen_y(n.pitch)
-    if sy >= cy - hh and sy <= cy + hh then
-      local x1 = qn_to_screen_x(n.start_qn) + (state.note_pad_l or 0)
-      local x2 = math.max(x1+4, qn_to_screen_x(n.end_qn) - (state.note_pad_r or 0))
-      if sx >= x1 - 3 and sx <= x2 + 3 then
-        -- Reserve a usable center even on very short notes.
-        local edge_w = math.min(7, (x2-x1)/3)
-        if sx >= x2-edge_w then return n, "right" end
-        if sx <= x1+edge_w then return n, "left" end
-        return n, "body"
+  -- Prefer the visible note over the small horizontal hit slop of neighbors.
+  -- This matters for adjacent notes and minimum-width notes.
+  for pass=1,2 do
+    local slop=pass==1 and 0 or 2
+    for i = #state.notes, 1, -1 do
+      local n = state.notes[i]
+      local cy = pitch_center_screen_y(n.pitch)
+      if sy >= cy - hh and sy <= cy + hh then
+        local x1 = qn_to_screen_x(n.start_qn) + (state.note_pad_l or 0)
+        local x2 = math.max(x1+4, qn_to_screen_x(n.end_qn) - (state.note_pad_r or 0))
+        if sx >= x1-slop and sx <= x2+slop then
+          -- Upper half is always the move handle, even on a 4px note.
+          -- Lower half exposes narrower start/end handles, not a move handle.
+          if sy < cy then return n,"body" end
+          local edge_w=math.min(5,math.max(1.5,(x2-x1)*0.25))
+          if sx <= x1+edge_w then return n,"left" end
+          if sx >= x2-edge_w then return n,"right" end
+          return n,"none"
+        end
       end
     end
   end
@@ -3753,15 +3760,15 @@ end
 -- boundary has priority over the two individual resize handles.
 function state.find_note_edit_at(sx,sy)
   local n,edge=find_note_at(sx,sy)
-  if not n or edge=="body" then return n,edge end
+  if not n or edge=="body" or edge=="none" then return n,edge end
   local q=edge=="left" and n.start_qn or n.end_qn
-  local tol=math.min(6,math.max(1,(n.end_qn-n.start_qn)*state.px_per_qn/3))
+  local tol=math.min(5,math.max(1.5,(n.end_qn-n.start_qn)*state.px_per_qn*0.25))
   if math.abs(sx-qn_to_screen_x(q))<=tol then
     for i=#state.notes,1,-1 do
       local other=state.notes[i]
       if other~=n and other.pitch==n.pitch then
         local oq=edge=="left" and other.end_qn or other.start_qn
-        local otol=math.min(6,math.max(1,(other.end_qn-other.start_qn)*state.px_per_qn/3))
+        local otol=math.min(5,math.max(1.5,(other.end_qn-other.start_qn)*state.px_per_qn*0.25))
         if math.abs(oq-q)<=1e-5 and math.abs(sx-qn_to_screen_x(oq))<=otol then
           if edge=="left" then return other,"division",n end
           return n,"division",other
@@ -3797,7 +3804,7 @@ function state.update_note_edit_hover(canvas_w,grid_bottom_y)
   if mx<state.keyboard_w or mx>=get_grid_right_x(canvas_w) or my<get_top_area_y() or my>=grid_bottom_y then return end
   if find_curve_handle_at(mx,my) then return end
   local n,edge,other=state.find_note_edit_at(mx,my)
-  if n then state.note_edit_hover={note=n,edge=edge,other=other} end
+  if n and edge~="none" then state.note_edit_hover={note=n,edge=edge,other=other} end
 end
 
 function state.draw_note_edit_hover(left_x,right_x,top_y,bot_y,qn_to_x,pitch_cy)
@@ -3836,17 +3843,29 @@ function state.draw_note_edit_hover(left_x,right_x,top_y,bot_y,qn_to_x,pitch_cy)
     end
     return
   end
+  local function bottom_tab(x)
+    -- A small downward-pointing tab identifies the lower-half resize zone.
+    -- Keep its full shape inside the grid when a row is clipped.
+    if x<left_x or x>=right_x then return end
+    local a,b=math.max(left_x,x-4),math.min(right_x-1,x+4)
+    if b-a<2 then return end
+    local base=math.min(y2-1,bot_y-7)
+    if base<top_y then return end
+    local tip=math.min(bot_y-1,base+6)
+    set_col({0.08,0.09,0.11}); gfx.triangle(math.max(left_x,a-1),base-1,math.min(right_x-1,b+1),base-1,x,math.min(bot_y-1,tip+1))
+    set_col(col); gfx.triangle(a,base,b,base,x,tip)
+  end
   local ax,ay
   if edge=="division" and hov.other then
     local ox1=bounds(hov.other)
     lit_edge(x2-1); lit_edge(ox1)
-    ax=qn_to_x(n.end_qn)
+    ax=qn_to_x(n.end_qn); bottom_tab(ax)
     ay=y1-9
-    if ay<top_y+8 then ay=y2+9 end
+    if ay<top_y+8 then ay=y2+10 end
   elseif edge=="left" then
-    lit_edge(x1); ax=x1-13; ay=(y1+y2)/2
+    lit_edge(x1); bottom_tab(x1); ax=x1-13; ay=(y1+y2)/2
   else
-    lit_edge(x2-1); ax=x2+12; ay=(y1+y2)/2
+    lit_edge(x2-1); bottom_tab(x2-1); ax=x2+12; ay=(y1+y2)/2
   end
   if right_x-left_x<24 or bot_y-top_y<16 then return end
   if ax<left_x+10 or ax>right_x-10 then ay=y1-9 end
@@ -4158,6 +4177,11 @@ local function handle_mouse()
           state.drag={type="resize_division",anchor=hit_note,other=joint_note,start_mx=mx,timing_mx=mx,
             boundary=hit_note.end_qn,left_start=hit_note.start_qn,right_end=joint_note.end_qn,
             right_start=joint_note.start_qn,right_section_uid=joint_note.section_uid,last_qn=hit_note.end_qn}
+        elseif hit_note and hit_edge=="none" then
+          -- Lower middle selects the note without starting a move or resize,
+          -- and must not fall through to drawing a new overlapping note.
+          if not shift and not hit_note.selected then deselect_all() end
+          hit_note.selected=true
         elseif hit_note then
           push_undo(); if not shift and not hit_note.selected then deselect_all() end; hit_note.selected = true
           local orig = {}; for _, n in ipairs(state.notes) do if n.selected then orig[n.id] = { s=n.start_qn, e=n.end_qn, dur=n.end_qn - n.start_qn, p=n.pitch, section_uid=n.section_uid } end end
