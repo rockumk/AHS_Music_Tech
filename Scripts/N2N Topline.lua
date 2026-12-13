@@ -161,35 +161,35 @@ local state = {
   commit_state="none", audition_mode="draft",
 
   sections={}, next_section_seq=1, selected_section_uid=nil, selected_phrase=nil,
-  phrase_paste_mode="replace", section_clipboard={}, phrase_clipboard={},
+  phrase_paste_mode="merge", section_clipboard={}, phrase_clipboard={},
   section_glow_uid=nil, section_glow_until=0, section_glow_held=false, last_region_poll=0,
 
   nns_chart_items={}, letter_chart_items={}, has_nns_chart=false, has_letter_chart=false, chord_lane_h=24, last_chart_poll=0,
   view_mode="diatonic", tonic_pc=0, mode_idx=1, sync_key_from_gmem=true,
   gmem_tonic_pc=0, gmem_modal_center=0, gmem_has_key=false,
-  in_scale_h=34, harmony_border_style="dotted",
-  harm_h_frac=0.98, harm_pad_l=2, harm_pad_r=0, harm_round=4,
-  note_h_frac=0.74, note_pad_l=1, note_pad_r=2, note_round_frac=0,
+  in_scale_h=39, harmony_border_style="dotted",
+  harm_h_frac=0.98, harm_pad_l=0, harm_pad_r=0, harm_round=4,
+  note_h_frac=0.74, note_pad_l=0, note_pad_r=-1, note_round_frac=0,
 
   notes={}, next_note_id=1, clipboard={}, undo_stack={}, redo_stack={},
   cc_events={}, next_cc_id=1, pc_events={}, next_pc_id=1,
-  lane_mode="velocity", lane_cc_num=1, lane_hover_text=nil,
+  lane_mode="velocity", lane_cc_num=11, lane_hover_text=nil,
   harmony_source="gmem", gmem_guides={}, gmem_song_end_qn=0, clip_guides={},
   manual_harmony_notes={}, next_harm_id=1, gmem_sig="", last_gmem_poll=0,
 
-  performance_nudge_ms=0, groove_enabled=true, groove_data={}, groove_unit="auto", swing_from_gmem=true, swing_pct=0, swing_div=0.5,
-  grid_idx=3, triplet=false, snap=true, auto_scroll=true, tool="draw", default_vel=100,
-  wheel_mods={ v_scroll="None", h_scroll="Shift", h_zoom="Ctrl", v_zoom="Alt" },
+  performance_nudge_ms=-25, groove_enabled=true, groove_data={}, groove_unit="auto", swing_from_gmem=true, swing_pct=0, swing_div=0.5,
+  grid_idx=5, triplet=false, snap=true, auto_scroll=true, tool="draw", default_vel=100,
+  wheel_mods={ v_scroll="Shift", h_scroll="None", h_zoom="Alt", v_zoom="Ctrl" },
 
   midi_output_chan=0, -- REAPER MIDI channels are zero-based; default channel 1
   mpe_enabled=true, mpe_bend_range=48, instrument_bend_verified=false,
-  mpe_release_tail_ms=500, mpe_chan_min=1, mpe_chan_max=15,
+  mpe_release_tail_ms=1070, mpe_chan_min=1, mpe_chan_max=15,
 
   toolbar_h=50, regions_h=56, reserved_h=14, ruler_h=24, keyboard_w=152, hscroll_h=18, vscroll_w=18,
   pedal_lane_h=14, vel_lane_h=68, param_bar_h=38, transport_h=52,
   show_vel_lane=true, show_drawer=false, drawer_w=340, loupe_size_pct=100,
 
-  scroll_x_qn=0, scroll_y_px=0, px_per_qn=110, v_scale=1.0, has_saved_view=false,
+  scroll_x_qn=0, scroll_y_px=0, px_per_qn=93.047827921282, v_scale=1.2839025177495, has_saved_view=false,
   row_y={}, row_h={}, total_h=0,
   drag=nil, marquee=nil, hover_pitch=nil, hover_alt_seam=nil, last_mouse_cap=0,
   ui_controls={}, active_slider=nil, hscroll_geom=nil, vscroll_geom=nil, curve_handles={},
@@ -264,15 +264,15 @@ local function load_global_prefs()
   local function rn(k, lo, hi, d) local v=tonumber(g(k)); return v and clamp(v, lo, hi) or d end
   state.loupe_size_pct = rn("loupe_size_pct_v2", 55, 145, 100)
   state.harm_h_frac = rn("harm_h_frac", 0.25, 1.0, 0.98)
-  state.harm_pad_l  = rn("harm_pad_l",  -4,   12,  2)
+  state.harm_pad_l  = rn("harm_pad_l",  -4,   12,  0)
   state.harm_pad_r  = rn("harm_pad_r",  -4,   12,  0)
   state.harm_round  = rn("harm_round",  0,    12,  4)
   state.note_h_frac = rn("note_h_frac", 0.25, 1.0, 0.74)
-  state.note_pad_l  = rn("note_pad_l",  -4,   12,  1)
-  state.note_pad_r  = rn("note_pad_r",  -4,   12,  2)
+  state.note_pad_l  = rn("note_pad_l",  -4,   12,  0)
+  state.note_pad_r  = rn("note_pad_r",  -4,   12, -1)
   state.note_round_frac = rn("note_round_frac", 0.0, 0.50, 0)
-  -- New projects start in Diatonic; only an explicit saved project mode can override it.
-  state.view_mode="diatonic"
+  -- Diatonic on a fresh installation; remember the last mode for new projects.
+  local vm=g("view_mode"); if vm=="diatonic" or vm=="chromatic" then state.view_mode=vm end
   if g("mpe_enabled")=="0" then state.mpe_enabled=false elseif g("mpe_enabled")=="1" then state.mpe_enabled=true end
   local mbr=tonumber(g("mpe_bend_range")); if mbr and (mbr==2 or mbr==12 or mbr==24 or mbr==48) then state.mpe_bend_range=mbr end
   local wx, wy, ww, wh = tonumber(g("win_x")), tonumber(g("win_y")), tonumber(g("win_w")), tonumber(g("win_h"))
@@ -281,8 +281,8 @@ local function load_global_prefs()
   state.px_per_qn=clamp(tonumber(g("px_per_qn")) or state.px_per_qn,20,480)
   state.v_scale=clamp(tonumber(g("v_scale")) or state.v_scale,0.45,3.0)
   local function rm(k, d) local v=g(k); return (v and v~="") and v or d end
-  state.wheel_mods.v_scroll=rm("mod_vscroll","None"); state.wheel_mods.h_scroll=rm("mod_hscroll","Shift")
-  state.wheel_mods.h_zoom=rm("mod_hzoom","Ctrl"); state.wheel_mods.v_zoom=rm("mod_vzoom","Alt")
+  state.wheel_mods.v_scroll=rm("mod_vscroll","Shift"); state.wheel_mods.h_scroll=rm("mod_hscroll","None")
+  state.wheel_mods.h_zoom=rm("mod_hzoom","Alt"); state.wheel_mods.v_zoom=rm("mod_vzoom","Ctrl")
 end
 
 local function make_default_note(args)
@@ -335,7 +335,7 @@ local function load_project_state()
   state.next_note_id=data.next_note_id or 1; state.next_section_seq=data.next_section_seq or 1
   state.next_cc_id=data.next_cc_id or 1; state.next_pc_id=data.next_pc_id or 1
   if data.lane_mode=="velocity" or data.lane_mode=="cc" or data.lane_mode=="pc" then state.lane_mode=data.lane_mode end
-  if data.lane_cc_num~=nil then state.lane_cc_num=clamp(math.floor(tonumber(data.lane_cc_num) or 1),0,127) end
+  if data.lane_cc_num~=nil then state.lane_cc_num=clamp(math.floor(tonumber(data.lane_cc_num) or state.lane_cc_num),0,127) end
   state.selected_section_uid=data.selected_section_uid; state.output_track_guid=data.output_track_guid or ""
   state.auto_arm_preview=(data.auto_arm_preview==true)
   if data.commit_state then state.commit_state=data.commit_state end; if data.audition_mode then state.audition_mode=data.audition_mode end
@@ -345,7 +345,7 @@ local function load_project_state()
   if data.view_mode=="diatonic" or data.view_mode=="chromatic" then state.view_mode=data.view_mode end; if data.tonic_pc~=nil then state.tonic_pc=data.tonic_pc end
   if data.mode_idx~=nil then state.mode_idx=data.mode_idx end; if data.sync_key_from_gmem~=nil then state.sync_key_from_gmem=data.sync_key_from_gmem end
   if data.in_scale_h then state.in_scale_h=data.in_scale_h end
-  state.performance_nudge_ms=clamp(tonumber(data.performance_nudge_ms) or 0,-100,100)
+  state.performance_nudge_ms=clamp(tonumber(data.performance_nudge_ms) or state.performance_nudge_ms,-100,100)
   if data.groove_enabled~=nil then state.groove_enabled=data.groove_enabled end; if data.groove_unit then state.groove_unit=data.groove_unit end
   if data.swing_from_gmem~=nil then state.swing_from_gmem=data.swing_from_gmem end
   if data.swing_pct~=nil then state.swing_pct=data.swing_pct end; if data.swing_div~=nil then state.swing_div=data.swing_div end
@@ -846,19 +846,26 @@ function state.get_pedal_segments(view_start_qn, view_end_qn)
 end
 
 function state.find_pedal_edge(mx, left_x, right_x)
-  local best, best_edge, best_dist = nil, nil, 6
-  local segs = state.get_pedal_segments(screen_x_to_qn(left_x), screen_x_to_qn(right_x))
-  for _, seg in ipairs(segs) do
-    local sx, ex = qn_to_screen_x(seg.start_qn), qn_to_screen_x(seg.end_qn)
-    local sd, ed = math.abs(mx-sx), math.abs(mx-ex)
-    if sx >= left_x and sx <= right_x and sd <= best_dist then
-      best, best_edge, best_dist = seg, "start", sd
+  local best, best_edge, best_dist = nil, nil, math.huge
+  local segs = state.get_pedal_segments(0,math.max(get_max_timeline_qn(),screen_x_to_qn(right_x)))
+  for i,seg in ipairs(segs) do
+    local sx,ex=qn_to_screen_x(seg.start_qn),qn_to_screen_x(seg.end_qn)
+    local edge_w=math.min(6,(ex-sx)/3)
+    local edge,dist
+    if sx>=left_x and sx<=right_x and math.abs(mx-sx)<=edge_w then
+      edge,dist="start",math.abs(mx-sx)
+    elseif not seg.open_end and ex>=left_x and ex<=right_x and math.abs(mx-ex)<=edge_w then
+      edge,dist="end",math.abs(mx-ex)
+    elseif mx>=sx and mx<ex then
+      edge,dist="body",7
     end
-    if not seg.open_end and ex >= left_x and ex <= right_x and ed < best_dist then
-      best, best_edge, best_dist = seg, "end", ed
+    if edge and dist<best_dist then
+      best,best_edge,best_dist=seg,edge,dist
+      best.prev_end=segs[i-1] and segs[i-1].end_qn or nil
+      best.next_start=segs[i+1] and segs[i+1].start_qn or nil
     end
   end
-  return best, best_edge
+  return best,best_edge
 end
 
 function state.clear_pedal_span_at(qn)
@@ -3300,8 +3307,8 @@ local function draw_lanes_drawer()
   gfx.setfont(1, "Segoe UI", 12); set_col(CONFIG.dark_mode and {0.85,0.88,0.94} or {0.20,0.22,0.26})
   draw_text_left("Harmony & Note Geometry", dx + 14, y, state.drawer_w - 86, 16)
   register_btn("geom_reset", dx + state.drawer_w - 66, y - 1, 52, 17, "Reset", false, function()
-    state.harm_h_frac, state.harm_pad_l, state.harm_pad_r, state.harm_round = 0.98, 2, 0, 4
-    state.note_h_frac, state.note_pad_l, state.note_pad_r, state.note_round_frac = 0.74, 1, 2, 0
+    state.harm_h_frac, state.harm_pad_l, state.harm_pad_r, state.harm_round = 0.98, 0, 0, 4
+    state.note_h_frac, state.note_pad_l, state.note_pad_r, state.note_round_frac = 0.74, 0, -1, 0
     state.harmony_border_style = "dotted"
     save_global_prefs()
   end); y = y + 18
@@ -3309,8 +3316,8 @@ local function draw_lanes_drawer()
   draw_slider("geom_harm_h", dx + 14, y, hw, 19, state.harm_h_frac, 0.25, 1.00, "Harm H", "%s: %.2f", function(v) state.harm_h_frac = math.floor(v * 100 + 0.5) / 100 end)
   draw_slider("geom_note_h", dx + 20 + hw, y, hw, 19, state.note_h_frac, 0.25, 1.00, "Note H", "%s: %.2f", function(v) state.note_h_frac = math.floor(v * 100 + 0.5) / 100 end); y = y + 22
 
-  state.draw_size_control("geom_harm_size", "Harmony Size", dx + 14, y, state.drawer_w - 28, 19, "harm_pad_l", "harm_pad_r", 2, 0); y = y + 22
-  state.draw_size_control("geom_note_size", "Note Size", dx + 14, y, state.drawer_w - 28, 19, "note_pad_l", "note_pad_r", 1, 2); y = y + 22
+  state.draw_size_control("geom_harm_size", "Harmony Size", dx + 14, y, state.drawer_w - 28, 19, "harm_pad_l", "harm_pad_r", 0, 0); y = y + 22
+  state.draw_size_control("geom_note_size", "Note Size", dx + 14, y, state.drawer_w - 28, 19, "note_pad_l", "note_pad_r", 0, -1); y = y + 22
 
   draw_slider("geom_harm_rnd", dx + 14, y, hw, 19, state.harm_round, 0, 12, "Harm Rnd", "%s: %dpx", function(v) state.harm_round = math.floor(v + 0.5) end)
   draw_slider("geom_note_rnd", dx + 20 + hw, y, hw, 19, state.note_round_frac, 0.0, 0.50, "Note Oval", "%s: %.2f", function(v) state.note_round_frac = math.floor(v * 100 + 0.5) / 100 end); y = y + 25
@@ -3573,11 +3580,12 @@ local function handle_mouse()
       local seg, edge = state.find_pedal_edge(mx, state.keyboard_w, right_x)
       if seg then
         push_undo()
-        local edge_qn = edge=="start" and seg.start_qn or seg.end_qn
+        local edge_qn = edge=="end" and seg.end_qn or seg.start_qn
         state.drag = {type="pedal_resize", edge=edge, start_qn=seg.start_qn, end_qn=seg.end_qn,
-          open_end=seg.open_end, edge_qn=edge_qn, grab_offset=edge_qn-raw_qn, last_qn=edge_qn,
-          start_mx=mx, step_qn=snap_step, orig_cc=state.clone_cc_list()}
-        state.status_msg = "Resize Pedal Down"
+          open_end=seg.open_end, prev_end=seg.prev_end, next_start=seg.next_start,
+          edge_qn=edge_qn, grab_offset=edge_qn-raw_qn, last_qn=edge_qn, timing_mx=mx,
+          start_mx=mx, step_qn=snap_step, orig_cc=state.clone_cc_list(), orig_next_cc_id=state.next_cc_id}
+        state.status_msg = edge=="body" and "Move Pedal Down" or "Resize Pedal Down"
         state.last_mouse_cap = cap; return
       end
     end
@@ -3829,19 +3837,33 @@ local function handle_mouse()
       d.note.start_qn = math.max(0, snap_qn(d.orig_s + (mx-d.start_mx)/state.px_per_qn, snap_step)); d.note.end_qn = d.note.start_qn + (d.orig_e-d.orig_s)
       local np = screen_y_to_pitch(my, alt); if np then d.note.pitch=np; d.note.pc=np%12 end
     elseif d.type == "pedal_resize" and l_down then
-      -- Rebuild from the mouse-down snapshot so both extension and trimming are reversible.
-      if mx ~= d.start_mx or d.last_qn ~= d.edge_qn then
-        local free = ctrl or alt or not state.snap
-        local q = math.max(0, screen_x_to_qn(mx) + d.grab_offset)
-        if mx == d.start_mx then q = d.edge_qn elseif not free then q = snap_qn(q, d.step_qn) end
-        local min_len = math.min(d.end_qn-d.start_qn, free and 0.001 or d.step_qn)
-        if d.edge=="start" and not d.open_end then q = clamp(q,0,d.end_qn-min_len)
-        elseif d.edge=="end" then q = math.max(d.start_qn+min_len,q) end
+      -- Rebuild from mouse-down CCs. Keep other pedal spans intact, including
+      -- during a body move, and avoid changing an off-grid edge on modifier release.
+      if mx~=d.timing_mx then
+        d.timing_mx=mx
+        local free=ctrl or alt or not state.snap
+        local q=math.max(0,screen_x_to_qn(mx)+d.grab_offset)
+        if mx==d.start_mx then q=d.edge_qn elseif not free then q=snap_qn(q,d.step_qn) end
+        local len=d.end_qn-d.start_qn
+        local min_len=math.min(len,free and 0.001 or d.step_qn)
+        local lo=d.prev_end and math.min(d.start_qn,d.prev_end+0.001) or 0
+        local hi=d.next_start and math.max(d.end_qn,d.next_start-0.001) or math.huge
+        if d.edge=="start" then
+          q=clamp(q,lo,d.open_end and math.huge or d.end_qn-min_len)
+        elseif d.edge=="end" then
+          q=clamp(q,d.start_qn+min_len,hi)
+        else
+          q=clamp(q,lo,d.open_end and math.huge or hi-len)
+        end
         if math.abs(q-d.last_qn)>1e-5 then
           d.last_qn=q
           state.cc_events=state.clone_cc_list(d.orig_cc)
+          state.next_cc_id=d.orig_next_cc_id
           if math.abs(q-d.edge_qn)>1e-5 then
-            if d.edge=="start" then
+            if d.edge=="body" and not d.open_end then
+              state.set_pedal_range(d.start_qn,d.end_qn,false)
+              state.set_pedal_range(q,q+len,true)
+            elseif d.edge=="start" or d.open_end then
               state.set_pedal_range(math.min(q,d.edge_qn),math.max(q,d.edge_qn),q<d.edge_qn)
             else
               state.set_pedal_range(math.min(q,d.edge_qn),math.max(q,d.edge_qn),q>d.edge_qn)
