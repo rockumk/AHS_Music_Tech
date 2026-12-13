@@ -1,9 +1,9 @@
--- @description N2N Commit MIDI (real-time capture test)
--- @version 0.2.0
+-- @description N2N Commit MIDI (direct output recording test)
+-- @version 0.3.0
 -- @author Rock Kennedy
--- @about Capture generator output using real REAPER transport and MIDI output
---   recording on a temporary MIDI-only receiving track. Keep the original
---   generator and its patterns intact. Create a clean instrument-track copy.
+-- @about Record MIDI output directly on the original track with all FX enabled,
+--   then move the new recording to a clean instrument-track copy.
+--   Existing items and generator patterns are retained.
 --   TEST ONLY; do not distribute to classrooms before validation.
 
 local r=reaper
@@ -54,7 +54,7 @@ if b<=a+0.0001 then message("Set a time selection covering the desired song or s
 
 local range=string.format("%.2f–%.2f sec",a,b)
 local prompt="Capture "..generator_name.." on ["..trackname(source).."]?\nRange: "..range..
-  "\n\nThis version plays the selected range in real time and records MIDI output. The original generator and its input routing remain in place. Its downstream FX are temporarily bypassed. Stop playback early to cancel.\n\nDo not change tracks, recording settings or project tabs during capture."
+  "\n\nThis version plays the selected range in real time and records MIDI output. The original generator and its input routing remain in place. All instruments and effects remain enabled. Stop playback early to cancel.\n\nDo not change tracks, recording settings or project tabs during capture."
 if r.MB(prompt,title,4)~=6 then return end
 
 -- Fail before altering anything if an earlier copy of the service is running.
@@ -69,8 +69,18 @@ local old_items={}
 for i=0,r.CountSelectedMediaItems(project)-1 do old_items[#old_items+1]=r.GetSelectedMediaItem(project,i) end
 local old_tracks={}
 for i=0,r.CountSelectedTracks(project)-1 do old_tracks[#old_tracks+1]=r.GetSelectedTrack(project,i) end
-local saved_enabled,record_modes={},{}
-local capture,dest,send=nil,nil,nil
+local record_modes={}
+local dest=nil
+local source_settings={}
+local source_items={}
+local source_guids={}
+local capture_items={}
+local settings_restored=false
+local capture_configured=false
+local overlap_old,overlap_new
+local record_configured=false
+local repeat_configured=false
+local snapshot_ready=false
 local old_cursor=r.GetCursorPositionEx(project)
 local old_repeat=r.GetSetRepeatEx(project,-1)
 local old_record_action
@@ -91,11 +101,71 @@ local function project_exists()
 end
 local function valid_track(t) return t and project_exists() and r.ValidatePtr2(project,t,"MediaTrack*") end
 local function valid_item(t) return t and project_exists() and r.ValidatePtr2(project,t,"MediaItem*") end
-local function restore_fx()
-  if valid_track(source) then
-    for i,enabled in pairs(saved_enabled) do r.TrackFX_SetEnabled(source,i,enabled) end
+local function item_guid(it)
+  local _,g=r.GetSetMediaItemInfo_String(it,"GUID","",false)
+  return g
+end
+local function active_take_guid(it)
+  local take=r.GetActiveTake(it)
+  if not take then return "" end
+  local _,g=r.GetSetMediaItemTakeInfo_String(take,"GUID","",false)
+  return g
+end
+local function new_source_items()
+  local items={}
+  if snapshot_ready and valid_track(source) then
+    for i=0,r.CountTrackMediaItems(source)-1 do
+      local it=r.GetTrackMediaItem(source,i)
+      if not source_guids[item_guid(it)] then items[#items+1]=it end
+    end
   end
-  saved_enabled={}
+  return items
+end
+local function originals_intact()
+  if not valid_track(source) then return false end
+  local seen={}
+  for i=0,r.CountTrackMediaItems(source)-1 do
+    local it=r.GetTrackMediaItem(source,i)
+    local g=item_guid(it)
+    local v=source_guids[g]
+    if v then
+      seen[g]=true
+      if math.abs(r.GetMediaItemInfo_Value(it,"D_POSITION")-v.pos)>1e-8
+        or math.abs(r.GetMediaItemInfo_Value(it,"D_LENGTH")-v.len)>1e-8
+        or r.CountTakes(it)~=v.takes or active_take_guid(it)~=v.take then return false end
+    end
+  end
+  for g in pairs(source_guids) do if not seen[g] then return false end end
+  return true
+end
+local function recover_originals()
+  if not snapshot_ready or not valid_track(source) then return true end
+  if originals_intact() then return true end
+  -- Only used if REAPER unexpectedly alters the original item structure.
+  local found={}
+  for i=0,r.CountTrackMediaItems(source)-1 do
+    local it=r.GetTrackMediaItem(source,i)
+    local g=item_guid(it); if source_guids[g] then found[g]=it end
+  end
+  local ok=true
+  for _,v in ipairs(source_items) do
+    local it=found[v.guid] or r.AddMediaItemToTrack(source)
+    if not it or not r.SetItemStateChunk(it,v.chunk,false) then ok=false end
+  end
+  return ok and originals_intact()
+end
+local function find_overlap_actions()
+  local section=r.SectionFromUniqueID(0)
+  if not section then return end
+  for i=0,100000 do
+    local id,name=r.kbd_enumerateActions(section,i)
+    if not id or id==0 then break end
+    local n=(name or ""):lower()
+    if n:find("new recording",1,true) and (n:find("creates new media items",1,true) or n:find("splits existing items",1,true) or n:find("trims existing items",1,true)) then
+      if n:find("creates new media items",1,true) and not n:find("splits existing",1,true) then overlap_new=id end
+      if r.GetToggleCommandStateEx(0,id)==1 then overlap_old=id end
+    end
+  end
 end
 local function restore_selection()
   if not project_exists() then return end
@@ -155,23 +225,23 @@ local function stop_capture()
 end
 local function restore_capture_settings()
   if not project_exists() then return end
-  restore_fx()
-  if valid_track(source) and valid_track(capture) then
-    -- Match by destination pointer rather than assuming the send index is unchanged.
-    for i=r.GetTrackNumSends(source,0)-1,0,-1 do
-      if r.GetTrackSendInfo_Value(source,0,i,"P_DESTTRACK")==capture then r.RemoveTrackSend(source,0,i) end
+  if settings_restored then return end
+  settings_restored=true
+  if valid_track(source) then
+    for _,key in ipairs({"B_AUTO_RECARM","I_RECMODE_FLAGS","I_RECMONITEMS","I_RECMODE","I_RECARM"}) do
+      if source_settings[key]~=nil then r.SetMediaTrackInfo_Value(source,key,source_settings[key]) end
     end
   end
-  if valid_track(capture) then r.SetMediaTrackInfo_Value(capture,"I_RECARM",0) end
   for _,v in ipairs(record_modes) do
     if valid_track(v.track) and r.GetMediaTrackInfo_Value(v.track,"I_RECMODE")==2 then
       r.SetMediaTrackInfo_Value(v.track,"I_RECMODE",v.mode)
     end
   end
   record_modes={}
-  r.GetSetRepeatEx(project,old_repeat)
-  if old_record_action and old_record_action~=40252 then r.Main_OnCommandEx(old_record_action,0,project) end
-  r.SetEditCurPos2(project,old_cursor,false,false)
+  if overlap_old and overlap_new and overlap_old~=overlap_new and capture_configured then r.Main_OnCommandEx(overlap_old,0,project) end
+  if repeat_configured then r.GetSetRepeatEx(project,old_repeat) end
+  if record_configured and old_record_action and old_record_action~=40252 then r.Main_OnCommandEx(old_record_action,0,project) end
+  if record_configured then r.SetEditCurPos2(project,old_cursor,false,false) end
 end
 local function cleanup(success)
   if finished then return end
@@ -179,9 +249,18 @@ local function cleanup(success)
   if project_exists() then
     stop_capture()
     restore_capture_settings()
-    if valid_track(capture) then r.DeleteTrack(capture); capture=nil end
     if not success then
-      if valid_track(dest) then r.DeleteTrack(dest); dest=nil end
+      -- Restore original items before removing the newly recorded items.
+      local new_items=new_source_items()
+      local recovered=recover_originals()
+      if recovered and valid_track(source) then
+        for _,it in ipairs(new_items) do
+          if valid_item(it) and not source_guids[item_guid(it)] then r.DeleteTrackMediaItem(source,it) end
+        end
+      elseif snapshot_ready then
+        r.ShowConsoleMsg("N2N Commit MIDI: original item recovery could not be verified. Use Undo and inspect the source track.\n")
+      end
+      if valid_track(dest) and recovered then r.DeleteTrack(dest); dest=nil end
       if valid_track(source) then r.SetMediaTrackInfo_Value(source,"B_MUTE",original_mute) end
       restore_selection()
     end
@@ -202,13 +281,13 @@ end
 local function complete()
   stop_capture()
   restore_capture_settings()
-  need(valid_track(capture),"Capture track disappeared.")
-  local count=r.CountTrackMediaItems(capture)
-  need(count>0,"No MIDI items recorded. Check generator playback and routing.")
+  need(valid_track(source),"Source track disappeared.")
+  need(originals_intact(),"REAPER changed an existing item. Cancelling to protect original content.")
+  capture_items=new_source_items()
+  need(#capture_items>0,"No new MIDI items recorded. Check generator playback and output record mode.")
   local items={}
   local notes,cc,cues=0,0,0
-  for i=0,count-1 do
-    local it=r.GetTrackMediaItem(capture,i)
+  for _,it in ipairs(capture_items) do
     local take=r.GetActiveTake(it)
     if take and r.TakeIsMIDI(take) then
       local _,nc,ce=r.MIDI_CountEvts(take)
@@ -247,6 +326,7 @@ local function complete()
       r.SetMediaItemInfo_Value(it,"B_LOOPSRC",0)
       r.GetSetMediaItemTakeInfo_String(take,"P_NAME",trackname(source).." — committed MIDI",true)
       items[#items+1]=it
+    else error("Unexpected non-MIDI recording; cancelling.",0)
     end
   end
   need(notes>cues,"No musical notes captured. Original preserved. Check whether the generator is sounding during normal playback.")
@@ -273,7 +353,7 @@ local function poll()
   r.SetExtState(sec,"heartbeat",tostring(r.time_precise()),false)
   local ok,err=xpcall(function()
     need(project_exists() and r.EnumProjects(-1,"")==project,"Project switched; capture cancelled.")
-    need(valid_track(source) and valid_track(capture),"A required track was removed; capture cancelled.")
+    need(valid_track(source),"Source track was removed; capture cancelled.")
     local ps=r.GetPlayStateEx(project)
     local pos=r.GetPlayPositionEx(project)
     if (ps&4)~=0 then
@@ -291,36 +371,49 @@ end
 local ok,err=xpcall(function()
   need(old_record_action~=nil,"Could not identify REAPER's current recording mode.")
   r.Undo_BeginBlock2(project); undo_open=true
-  -- Prevent other tracks from recording without changing their arm/monitor
-  -- state, so external/live harmony can still reach the source generator.
+  -- Snapshot source media before REAPER records into the existing track.
+  -- Never rely on selected items after recording to identify the new material.
+  need(r.GetMediaTrackInfo_Value(source,"I_FREEMODE")~=2,"Fixed item lanes/comping are not supported in this test. Use a conventional generator track.")
+  for i=0,r.CountTrackMediaItems(source)-1 do
+    local it=r.GetTrackMediaItem(source,i)
+    local g=item_guid(it)
+    local ok,chunk=r.GetItemStateChunk(it,"",false)
+    need(ok and g and g~="","Could not snapshot original MIDI items safely.")
+    local v={guid=g,chunk=chunk,pos=r.GetMediaItemInfo_Value(it,"D_POSITION"),len=r.GetMediaItemInfo_Value(it,"D_LENGTH"),takes=r.CountTakes(it),take=active_take_guid(it)}
+    source_items[#source_items+1]=v; source_guids[g]=v
+  end
+  snapshot_ready=true
+  find_overlap_actions()
+  if #source_items>0 then
+    need(overlap_old and overlap_new,"Cannot identify the non-destructive recording overlap mode. No recording started; original items retained.")
+    capture_configured=true
+    if overlap_old~=overlap_new then r.Main_OnCommandEx(overlap_new,0,project) end
+    need(r.GetToggleCommandStateEx(0,overlap_new)==1,"Could not enable separate recorded items safely.")
+  end
+  -- Protect all other tracks from recording, without disarming input monitors.
   for i=0,r.CountTracks(project)-1 do
     local tr=r.GetTrack(project,i)
-    local mode=r.GetMediaTrackInfo_Value(tr,"I_RECMODE")
-    if mode~=2 then
-      record_modes[#record_modes+1]={track=tr,mode=mode}
-      r.SetMediaTrackInfo_Value(tr,"I_RECMODE",2)
+    if tr~=source then
+      local mode=r.GetMediaTrackInfo_Value(tr,"I_RECMODE")
+      if mode~=2 then
+        record_modes[#record_modes+1]={track=tr,mode=mode}
+        r.SetMediaTrackInfo_Value(tr,"I_RECMODE",2)
+      end
     end
   end
-  for i=boundary+1,fx_count-1 do
-    saved_enabled[i]=r.TrackFX_GetEnabled(source,i)
-    r.TrackFX_SetEnabled(source,i,false)
+  for _,key in ipairs({"B_AUTO_RECARM","I_RECMODE_FLAGS","I_RECMONITEMS","I_RECMODE","I_RECARM"}) do
+    source_settings[key]=r.GetMediaTrackInfo_Value(source,key)
   end
-  -- A MIDI-only send receives the actual post-generator stream; no duplicate
-  -- generator instance, no offline processing, no temporary source media.
-  local index=math.floor(r.GetMediaTrackInfo_Value(source,"IP_TRACKNUMBER"))-1
-  r.InsertTrackAtIndex(index,false); capture=r.GetTrack(project,index)
-  need(valid_track(capture) and capture~=source,"Could not create capture track.")
-  r.GetSetMediaTrackInfo_String(capture,"P_NAME","N2N temporary MIDI capture",true)
-  for key,v in pairs({B_MAINSEND=0,B_MUTE=0,B_AUTO_RECARM=0,I_RECINPUT=-1,I_RECMON=1,I_RECMODE=4,I_RECMODE_FLAGS=2,I_RECARM=1}) do
-    r.SetMediaTrackInfo_Value(capture,key,v)
-  end
-  send=r.CreateTrackSend(source,capture)
-  need(send>=0,"Could not create MIDI-only capture send.")
-  r.SetTrackSendInfo_Value(source,0,send,"I_SENDMODE",3)
-  r.SetTrackSendInfo_Value(source,0,send,"I_SRCCHAN",-1)
-  r.SetTrackSendInfo_Value(source,0,send,"I_MIDIFLAGS",0)
-  r.GetSetRepeatEx(project,0)
-  r.Main_OnCommandEx(40252,0,project)
+  -- Reproduce the proven manual workflow. Leave the instrument and all
+  -- downstream FX enabled; no temporary receive, no duplicate JSFX.
+  r.SetMediaTrackInfo_Value(source,"B_AUTO_RECARM",0)
+  r.SetMediaTrackInfo_Value(source,"I_RECMODE",4)
+  r.SetMediaTrackInfo_Value(source,"I_RECMODE_FLAGS",0)
+  r.SetMediaTrackInfo_Value(source,"I_RECMONITEMS",1)
+  r.SetMediaTrackInfo_Value(source,"I_RECARM",1)
+  need(r.GetMediaTrackInfo_Value(source,"I_RECMODE")==4 and r.GetMediaTrackInfo_Value(source,"I_RECARM")==1,"Could not set MIDI output recording and arm.")
+  repeat_configured=true; r.GetSetRepeatEx(project,0)
+  record_configured=true; r.Main_OnCommandEx(40252,0,project)
   r.SetEditCurPos2(project,a,false,false)
   r.TrackList_AdjustWindows(false); r.UpdateArrange()
   started=true; setup_done=r.time_precise()
