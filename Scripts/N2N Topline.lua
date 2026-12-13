@@ -2604,7 +2604,7 @@ local function draw_zoom_loupe(canvas_w, grid_bottom_y)
   local mx, my = gfx.mouse_x, gfx.mouse_y
   local left_x, right_x, top_area = state.keyboard_w, get_grid_right_x(canvas_w), get_top_area_y()
   local d = state.drag
-  local is_grid_drag = d and (d.type == "create_batch" or d.type == "resize" or d.type == "move" or d.type == "node4_drag" or d.type == "h_create" or d.type == "h_resize" or d.type == "h_move")
+  local is_grid_drag = d and (d.type == "create_batch" or d.type == "resize" or d.type == "resize_left" or d.type == "move" or d.type == "node4_drag" or d.type == "h_create" or d.type == "h_resize" or d.type == "h_move")
   if not is_grid_drag and (mx < left_x or mx >= right_x or my < top_area or my >= grid_bottom_y) then return end
   if (right_x - left_x) < 120 or (grid_bottom_y - top_area) < 80 then return end
 
@@ -3292,7 +3292,21 @@ end
 
 local function find_note_at(sx, sy)
   local hh = get_note_visual_h() * 0.5 + 2
-  for i = #state.notes, 1, -1 do local n = state.notes[i]; local cy = pitch_center_screen_y(n.pitch); if sy >= cy - hh and sy <= cy + hh then local x1, x2 = qn_to_screen_x(n.start_qn), qn_to_screen_x(n.end_qn); if sx >= x1 - 3 and sx <= x2 + 3 then return n, (sx >= x2 - 7) and "right" or "body" end end end
+  for i = #state.notes, 1, -1 do
+    local n = state.notes[i]
+    local cy = pitch_center_screen_y(n.pitch)
+    if sy >= cy - hh and sy <= cy + hh then
+      local x1 = qn_to_screen_x(n.start_qn) + (state.note_pad_l or 0)
+      local x2 = math.max(x1+4, qn_to_screen_x(n.end_qn) - (state.note_pad_r or 0))
+      if sx >= x1 - 3 and sx <= x2 + 3 then
+        -- Reserve a usable center even on very short notes.
+        local edge_w = math.min(7, (x2-x1)/3)
+        if sx >= x2-edge_w then return n, "right" end
+        if sx <= x1+edge_w then return n, "left" end
+        return n, "body"
+      end
+    end
+  end
   return nil, nil
 end
 
@@ -3596,8 +3610,22 @@ local function handle_mouse()
         local hit_note, hit_edge = find_note_at(mx, my)
         if hit_note then
           push_undo(); if not shift and not hit_note.selected then deselect_all() end; hit_note.selected = true
-          local orig = {}; for _, n in ipairs(state.notes) do if n.selected then orig[n.id] = { s=n.start_qn, e=n.end_qn, dur=n.end_qn - n.start_qn, p=n.pitch } end end
-          if hit_edge == "right" then
+          local orig = {}; for _, n in ipairs(state.notes) do if n.selected then orig[n.id] = { s=n.start_qn, e=n.end_qn, dur=n.end_qn - n.start_qn, p=n.pitch, section_uid=n.section_uid } end end
+          if hit_edge == "left" then
+            local lo, hi = -math.huge, math.huge
+            local min_dur = get_grid_qn()*0.25
+            for id, o in pairs(orig) do
+              lo = math.max(lo, -o.s)
+              hi = math.min(hi, math.max(0, o.dur-min_dur))
+              -- Preserve chronological order of MPE links to unselected notes.
+              local n = get_note_by_id(id)
+              local inc = get_incoming_note(id)
+              local out = n and get_note_by_id(n.connect_to_id)
+              if inc and not orig[inc.id] then lo = math.max(lo, math.min(0, inc.start_qn-o.s)) end
+              if out and not orig[out.id] then hi = math.min(hi, math.max(0, out.start_qn-o.s)) end
+            end
+            state.drag = {type="resize_left", anchor=hit_note, start_mx=mx, orig=orig, timing_mx=mx, timing_delta=0, min_delta=lo, max_delta=hi}
+          elseif hit_edge == "right" then
             state.drag = { type="resize", anchor=hit_note, orig_end=hit_note.end_qn, orig_dur=hit_note.end_qn - hit_note.start_qn, start_mx=mx, orig=orig, timing_mx=mx, timing_delta=0 }
           else
             trigger_preview_note(hit_note.pitch, hit_note.vel, hit_note.chan, 0.20)
@@ -3833,6 +3861,33 @@ local function handle_mouse()
       local cells = math.floor((screen_x_to_qn(mx) - d.anchor_qn) / g + 1e-6) + 1
       local nd = math.max(g, cells * g)
       for _, bn in ipairs(d.batch) do bn.end_qn = bn.start_qn + nd end
+    elseif d.type == "resize_left" and l_down then
+      -- Move only the start, keeping the original end and pitch fixed.
+      -- The same timing delta applies to every selected note.
+      if mx ~= d.timing_mx then
+        d.timing_mx = mx
+        local delta = (mx-d.start_mx)/state.px_per_qn
+        if state.snap and not ctrl then
+          local step = get_grid_qn()*0.25
+          delta = math.floor(delta/step+0.5)*step
+        end
+        delta = clamp(delta,d.min_delta,d.max_delta)
+        if delta ~= d.timing_delta then
+          d.timing_delta = delta
+          for _, n in ipairs(state.notes) do
+            local o = d.orig[n.id]
+            if o then
+              n.start_qn = math.max(0,o.s+delta)
+              n.end_qn = o.e
+              if not n.section_override then
+                local sec = find_section_at_qn(n.start_qn)
+                n.section_uid = (delta==0 and o.section_uid) or (sec and sec.uid) or o.section_uid
+              end
+            end
+          end
+          state.status_msg = string.format("Resize note start: %+.3f QN",delta)
+        end
+      end
     elseif d.type == "resize" and l_down then
       -- Scale from the mouse-down originals on EVERY frame, never from
       -- temporarily clamped lengths (so dragging back out fully restores them).
@@ -3927,7 +3982,7 @@ local function handle_mouse()
           end
         end
         state.marquee = nil
-      elseif d.type == "create_batch" or d.type == "resize" or d.type == "move" or d.type == "vel_lane" or d.type == "cc_lane" or d.type == "cc_erase" or d.type == "pc_drag" or d.type == "pedal_draw" or d.type == "pedal_resize" then
+      elseif d.type == "create_batch" or d.type == "resize" or d.type == "resize_left" or d.type == "move" or d.type == "vel_lane" or d.type == "cc_lane" or d.type == "cc_erase" or d.type == "pc_drag" or d.type == "pedal_draw" or d.type == "pedal_resize" then
         compute_section_overflows(); sync_section_clips()
       end
       state.drag = nil
