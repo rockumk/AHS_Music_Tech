@@ -175,7 +175,7 @@ local state = {
   cc_events={}, next_cc_id=1, pc_events={}, next_pc_id=1,
   lane_mode="velocity", lane_cc_num=11, lane_hover_text=nil,
   harmony_source="gmem", gmem_guides={}, gmem_song_end_qn=0, clip_guides={},
-  manual_harmony_notes={}, next_harm_id=1, gmem_sig="", last_gmem_poll=0,
+  manual_harmony_notes={}, harmony_exclusions={}, next_harm_id=1, gmem_sig="", last_gmem_poll=0,
 
   performance_nudge_ms=-25, groove_enabled=true, groove_data={}, groove_unit="auto", swing_from_gmem=true, swing_pct=0, swing_div=0.5,
   grid_idx=5, triplet=false, snap=true, auto_scroll=true, tool="draw", default_vel=100,
@@ -324,7 +324,7 @@ local function save_project_state()
     swing_from_gmem=state.swing_from_gmem, swing_pct=state.swing_pct, swing_div=state.swing_div,
     harmony_source=state.harmony_source, clip_guides=state.clip_guides,
     scroll_x_qn=state.scroll_x_qn, scroll_y_px=state.scroll_y_px, px_per_qn=state.px_per_qn, v_scale=state.v_scale,
-    sections=sec_data, notes=note_data, cc_events=state.cc_events, pc_events=state.pc_events, manual_harmony_notes=state.manual_harmony_notes,
+    sections=sec_data, notes=note_data, cc_events=state.cc_events, pc_events=state.pc_events, manual_harmony_notes=state.manual_harmony_notes, harmony_exclusions=state.harmony_exclusions,
   }))
 end
 
@@ -380,6 +380,7 @@ local function load_project_state()
   end end
   state.sort_cc_events(); state.sort_pc_events()
   if data.manual_harmony_notes then state.manual_harmony_notes = data.manual_harmony_notes end
+  state.harmony_exclusions=type(data.harmony_exclusions)=="table" and data.harmony_exclusions or {}
   return true
 end
 
@@ -1639,25 +1640,72 @@ local function clone_notes_list(list)
   return out
 end
 
+-- Planning ranges are separate from the source harmony and never modify it.
+function state.clone_harmony_ranges(list)
+  local out={}
+  for _,g in ipairs(list or {}) do
+    local c={}; for k,v in pairs(g) do c[k]=v end
+    out[#out+1]=c
+  end
+  return out
+end
+function state.subtract_harmony_range(list,pc,s,e)
+  local out={}
+  for _,g in ipairs(list) do
+    if g.pc~=pc or g.end_qn<=s or g.start_qn>=e then out[#out+1]=g
+    else
+      if g.start_qn<s then local c={}; for k,v in pairs(g) do c[k]=v end; c.end_qn=s; out[#out+1]=c end
+      if g.end_qn>e then local c={}; for k,v in pairs(g) do c[k]=v end; c.start_qn=e; out[#out+1]=c end
+    end
+  end
+  return out
+end
+function state.add_harmony_range(list,p,s,e)
+  local pc=p%12
+  local out={}
+  -- Sort only on editing, and merge touching spans of the same pitch class.
+  local sorted=state.clone_harmony_ranges(list)
+  sorted[#sorted+1]={pc=pc,pitch=p,start_qn=s,end_qn=e}
+  table.sort(sorted,function(a,b) if a.pc~=b.pc then return a.pc<b.pc end return a.start_qn<b.start_qn end)
+  for _,g in ipairs(sorted) do
+    local last=out[#out]
+    if last and last.pc==g.pc and g.start_qn<=last.end_qn+1e-7 then last.end_qn=math.max(last.end_qn,g.end_qn)
+    else out[#out+1]=g end
+  end
+  return out
+end
+function state.paint_harmony_range(d,s,e)
+  local pc=d.pitch%12
+  if d.erase then
+    state.manual_harmony_notes=state.subtract_harmony_range(d.orig_add,pc,s,e)
+    state.harmony_exclusions=state.add_harmony_range(d.orig_exclude,d.pitch,s,e)
+  else
+    state.harmony_exclusions=state.subtract_harmony_range(d.orig_exclude,pc,s,e)
+    state.manual_harmony_notes=state.add_harmony_range(d.orig_add,d.pitch,s,e)
+  end
+end
+
 local function push_undo()
-  table.insert(state.undo_stack, { notes=clone_notes_list(state.notes), cc_events=state.clone_cc_list(), pc_events=state.clone_pc_list() })
+  table.insert(state.undo_stack, { notes=clone_notes_list(state.notes), cc_events=state.clone_cc_list(), pc_events=state.clone_pc_list(), manual_harmony_notes=state.clone_harmony_ranges(state.manual_harmony_notes), harmony_exclusions=state.clone_harmony_ranges(state.harmony_exclusions) })
   if #state.undo_stack > 60 then table.remove(state.undo_stack, 1) end
   state.redo_stack = {}
 end
 local function pop_undo()
   if #state.undo_stack == 0 then return end
-  table.insert(state.redo_stack, { notes=clone_notes_list(state.notes), cc_events=state.clone_cc_list(), pc_events=state.clone_pc_list() })
+  table.insert(state.redo_stack, { notes=clone_notes_list(state.notes), cc_events=state.clone_cc_list(), pc_events=state.clone_pc_list(), manual_harmony_notes=state.clone_harmony_ranges(state.manual_harmony_notes), harmony_exclusions=state.clone_harmony_ranges(state.harmony_exclusions) })
   local snap = table.remove(state.undo_stack)
   if snap.notes then state.notes = snap.notes; state.cc_events = snap.cc_events or {}; state.pc_events = snap.pc_events or {}
+    state.manual_harmony_notes=snap.manual_harmony_notes or {}; state.harmony_exclusions=snap.harmony_exclusions or {}
   else state.notes = snap end
   state.invalidate_note_index(); state.sort_cc_events(); state.sort_pc_events()
   compute_section_overflows(); sync_section_clips(); state.status_msg = "Undo"
 end
 local function pop_redo()
   if #state.redo_stack == 0 then return end
-  table.insert(state.undo_stack, { notes=clone_notes_list(state.notes), cc_events=state.clone_cc_list(), pc_events=state.clone_pc_list() })
+  table.insert(state.undo_stack, { notes=clone_notes_list(state.notes), cc_events=state.clone_cc_list(), pc_events=state.clone_pc_list(), manual_harmony_notes=state.clone_harmony_ranges(state.manual_harmony_notes), harmony_exclusions=state.clone_harmony_ranges(state.harmony_exclusions) })
   local snap = table.remove(state.redo_stack)
   if snap.notes then state.notes = snap.notes; state.cc_events = snap.cc_events or {}; state.pc_events = snap.pc_events or {}
+    state.manual_harmony_notes=snap.manual_harmony_notes or {}; state.harmony_exclusions=snap.harmony_exclusions or {}
   else state.notes = snap end
   state.invalidate_note_index(); state.sort_cc_events(); state.sort_pc_events()
   compute_section_overflows(); sync_section_clips(); state.status_msg = "Redo"
@@ -1696,7 +1744,7 @@ end
 
 local function clear_all_content()
   if reaper.ShowMessageBox("Clear all notes, CCs, Pedal, Program Changes, and manual harmony guides in N2N Topline?\n\n(You can undo this with Ctrl+Z.)", "N2N Topline — Confirm Clear All", 4) ~= 6 then return end
-  push_undo(); state.notes = {}; state.invalidate_note_index(); state.cc_events = {}; state.pc_events = {}; state.manual_harmony_notes = {}; compute_section_overflows(); sync_section_clips(); state.status_msg = "Cleared all content"
+  push_undo(); state.notes = {}; state.invalidate_note_index(); state.cc_events = {}; state.pc_events = {}; state.manual_harmony_notes = {}; state.harmony_exclusions={}; compute_section_overflows(); sync_section_clips(); state.status_msg = "Cleared all content"
 end
 
 local function copy_notes_to_buf(src_notes, ref_qn)
@@ -2418,9 +2466,35 @@ local function draw_grid_contents(opts)
   local h_vis = get_harmony_visual_h()
   local hpl, hpr = state.harm_pad_l or 2, state.harm_pad_r or 2
   local guide_list = (state.harmony_source == "gmem") and state.gmem_guides or ((state.harmony_source == "clip_pulled") and state.clip_guides or nil)
-  local vis_guides, vis_manual = {}, {}
-  for pc = 0, 11 do vis_guides[pc], vis_manual[pc] = {}, {} end
-  if guide_list then for _, g in ipairs(guide_list) do if vis_guides[g.pc] and g.end_qn > view_start_qn and g.start_qn < view_end_qn then table.insert(vis_guides[g.pc], g) end end end
+  local vis_guides, vis_manual, exclusions = {}, {}, {}
+  for pc = 0, 11 do vis_guides[pc], vis_manual[pc], exclusions[pc] = {}, {}, {} end
+  for _,g in ipairs(state.harmony_exclusions) do
+    if exclusions[g.pc] and g.end_qn>view_start_qn and g.start_qn<view_end_qn then
+      exclusions[g.pc][#exclusions[g.pc]+1]=g
+    end
+  end
+  -- Clip only the displayed guides; leave the original source (and bass reference) intact.
+  local function add_visible_guide(g)
+    if #exclusions[g.pc]==0 then vis_guides[g.pc][#vis_guides[g.pc]+1]=g; return end
+    local parts={g}
+    for _,cut in ipairs(exclusions[g.pc]) do
+      parts=state.subtract_harmony_range(parts,g.pc,cut.start_qn,cut.end_qn)
+      if #parts==0 then break end
+    end
+    for _,part in ipairs(parts) do vis_guides[g.pc][#vis_guides[g.pc]+1]=part end
+  end
+  if guide_list then
+    for _,g in ipairs(guide_list) do
+      if vis_guides[g.pc] and g.end_qn>view_start_qn and g.start_qn<view_end_qn then add_visible_guide(g) end
+    end
+  elseif state.harmony_source=="diatonic" or state.harmony_source=="triad_1" then
+    for pc=0,11 do
+      local rel=get_rel_step(pc)
+      if (state.harmony_source=="diatonic" and is_pitch_diatonic(pc)) or (state.harmony_source=="triad_1" and (rel==0 or rel==4 or rel==7)) then
+        for gi=g_start,g_end-1 do add_visible_guide({pc=pc,pitch=pc,start_qn=gi*grid_qn,end_qn=(gi+1)*grid_qn}) end
+      end
+    end
+  end
   for _, mh in ipairs(state.manual_harmony_notes) do if vis_manual[mh.pc] and mh.end_qn > view_start_qn and mh.start_qn < view_end_qn then table.insert(vis_manual[mh.pc], mh) end end
   local function draw_h_pass(zero_h)
     for p = 127, 0, -1 do
@@ -2429,14 +2503,7 @@ local function draw_grid_contents(opts)
         local hy = pitch_cy(p) - h_vis * 0.5
         if hy + h_vis > top_area and hy < bot_y then
           local pc, cols = p % 12, get_step_colors(get_rel_step(p))
-          if guide_list then
-            for _, g in ipairs(vis_guides[pc]) do local cx = math.max(left_x+2, qn_to_x(g.start_qn)+hpl); local cw = math.min(right_x-2, qn_to_x(g.end_qn)-hpr) - cx; if cw > 3 then draw_harmony_span_block(cx, hy, cw, h_vis, cols, top_area, bot_y) end end
-          elseif state.harmony_source == "diatonic" or state.harmony_source == "triad_1" then
-            local rel = get_rel_step(p); if (state.harmony_source == "diatonic" and is_pitch_diatonic(p)) or (state.harmony_source == "triad_1" and (rel==0 or rel==4 or rel==7)) then
-              local pxqn = opts.px_per_qn or state.px_per_qn
-              for gi = g_start, g_end - 1 do local sx = qn_to_x(gi * grid_qn) + hpl; local cx = math.max(left_x+2, sx); local cw = math.min(right_x-2, sx + grid_qn*pxqn - (hpl + hpr)) - cx; if cw > 4 then draw_harmony_span_block(cx, hy, cw, h_vis, cols, top_area, bot_y) end end
-            end
-          end
+          for _, g in ipairs(vis_guides[pc]) do local cx = math.max(left_x+2, qn_to_x(g.start_qn)+hpl); local cw = math.min(right_x-2, qn_to_x(g.end_qn)-hpr) - cx; if cw > 3 then draw_harmony_span_block(cx, hy, cw, h_vis, cols, top_area, bot_y) end end
           for _, mh in ipairs(vis_manual[pc]) do local cx = math.max(left_x+2, qn_to_x(mh.start_qn)+hpl); local cw = math.min(right_x-2, qn_to_x(mh.end_qn)-hpr) - cx; if cw > 3 then draw_harmony_span_block(cx, hy, cw, h_vis, cols, top_area, bot_y) end end
         end
       end
@@ -2653,7 +2720,7 @@ local function draw_zoom_loupe(canvas_w, grid_bottom_y)
   local mx, my = gfx.mouse_x, gfx.mouse_y
   local left_x, right_x, top_area = state.keyboard_w, get_grid_right_x(canvas_w), get_top_area_y()
   local d = state.drag
-  local is_grid_drag = d and (d.type == "create_batch" or d.type == "resize" or d.type == "resize_left" or d.type == "resize_division" or d.type == "move" or d.type == "node4_drag" or d.type == "h_create" or d.type == "h_resize" or d.type == "h_move")
+  local is_grid_drag = d and (d.type == "create_batch" or d.type == "resize" or d.type == "resize_left" or d.type == "resize_division" or d.type == "move" or d.type == "node4_drag" or d.type == "h_paint")
   if not is_grid_drag and (mx < left_x or mx >= right_x or my < top_area or my >= grid_bottom_y) then return end
   if (right_x - left_x) < 120 or (grid_bottom_y - top_area) < 80 then return end
 
@@ -3288,10 +3355,10 @@ local function draw_lanes_drawer()
   elseif state.harmony_source == "triad_1" then h_lbl = "Harmony View: Triad 1-3-5" elseif state.harmony_source == "manual" then h_lbl = "Harmony View: Manual" end
   register_btn("harm_src", dx + 14, y, state.drawer_w - 28, 24, h_lbl, false, function(bx, by, bw, bh)
     gfx.x, gfx.y = bx, by + bh; local menu = ""; for _, hs in ipairs(CONFIG.harmony_sources) do menu = menu .. (state.harmony_source == hs.id and "!" or "") .. hs.label .. "|" end
-    local c = gfx.showmenu(menu .. "|Refresh N2N gmem Now|Pull Selected Clip as Harmony Guides|Clear Manual Harmony Notes")
+    local c = gfx.showmenu(menu .. "|Refresh N2N gmem Now|Pull Selected Clip as Harmony Guides|Clear Harmonic Planning")
     if c >= 1 and c <= #CONFIG.harmony_sources then state.harmony_source = CONFIG.harmony_sources[c].id; if state.harmony_source == "gmem" then request_project_harmony();read_gmem_harmony(true) end; save_project_state()
     elseif c == #CONFIG.harmony_sources + 1 then state.harmony_source = "gmem"; request_project_harmony();read_gmem_harmony(true); save_project_state()
-    elseif c == #CONFIG.harmony_sources + 2 then pull_clip_as_harmony_guides() elseif c == #CONFIG.harmony_sources + 3 then state.manual_harmony_notes = {}; save_project_state() end
+    elseif c == #CONFIG.harmony_sources + 2 then pull_clip_as_harmony_guides() elseif c == #CONFIG.harmony_sources + 3 then push_undo(); state.manual_harmony_notes={}; state.harmony_exclusions={}; save_project_state(); state.status_msg="Harmonic planning cleared" end
   end); y = y + 28
 
   gfx.setfont(1, "Segoe UI", 12); set_col(CONFIG.dark_mode and {0.85,0.88,0.94} or {0.20,0.22,0.26}); draw_text_left("Clip Groove & 8th Swing (gmem)", dx + 14, y, state.drawer_w - 28, 16); y = y + 18
@@ -3793,14 +3860,13 @@ local function handle_mouse()
         state.last_mouse_cap = cap; return
       end
       if state.tool == "harmony" then
-        local hit_h, _, edge = find_manual_harmony_at(mx, my)
-        if hit_h then state.drag = (edge=="right") and {type="h_resize",note=hit_h,orig_end=hit_h.end_qn,start_mx=mx} or {type="h_move",note=hit_h,orig_s=hit_h.start_qn,orig_e=hit_h.end_qn,start_mx=mx}
-        else
-          local p, qn = screen_y_to_pitch(my, alt), snap_floor_qn(screen_x_to_qn(mx), snap_step)
-          if p and qn >= 0 then
-            local mh = {id=state.next_harm_id,pitch=p,pc=p%12,start_qn=qn,end_qn=qn+snap_step}; state.next_harm_id=state.next_harm_id+1
-            table.insert(state.manual_harmony_notes, mh); save_project_state(); state.drag={type="h_create",note=mh,anchor_qn=qn}
-          end
+        local p=screen_y_to_pitch(my,alt)
+        if p then
+          local q=math.max(0,snap_floor_qn(screen_x_to_qn(mx),snap_step))
+          push_undo()
+          local d={type="h_paint",pitch=p,erase=false,anchor_qn=q,step_qn=snap_step,last_s=q,last_e=q+snap_step,
+            orig_add=state.clone_harmony_ranges(state.manual_harmony_notes),orig_exclude=state.clone_harmony_ranges(state.harmony_exclusions)}
+          state.drag=d; state.paint_harmony_range(d,q,q+snap_step); state.status_msg="Harmonic planning: paint"
         end
       else
         local hit_note, hit_edge, joint_note = state.find_note_edit_at(mx, my)
@@ -3872,9 +3938,14 @@ local function handle_mouse()
       end
 
       if state.tool == "harmony" then
-        local hh, hi = find_manual_harmony_at(mx, my)
-        if hh and hi then table.remove(state.manual_harmony_notes, hi); save_project_state()
-        else state.drag = { type="marquee_r", start_x=mx, start_y=my, moved=false } end
+        local p=screen_y_to_pitch(my,alt)
+        if p then
+          local q=math.max(0,snap_floor_qn(screen_x_to_qn(mx),snap_step))
+          push_undo()
+          local d={type="h_paint",pitch=p,erase=true,anchor_qn=q,step_qn=snap_step,last_s=q,last_e=q+snap_step,
+            orig_add=state.clone_harmony_ranges(state.manual_harmony_notes),orig_exclude=state.clone_harmony_ranges(state.harmony_exclusions)}
+          state.drag=d; state.paint_harmony_range(d,q,q+snap_step); state.status_msg="Harmonic planning: erase"
+        end
       else
         local hn = find_note_at(mx, my)
         if hn then
@@ -3939,11 +4010,12 @@ local function handle_mouse()
     elseif d.type == "keyboard" and l_down then
       local p = screen_y_to_pitch(my, alt)
       if p then state.capture_piano(p);state.preview_key(p) end
-    elseif (d.type == "h_create" or d.type == "h_resize") and l_down then
-      d.note.end_qn = math.max(((d.type=="h_create") and d.anchor_qn or d.note.start_qn) + get_grid_qn()*0.25, snap_qn(screen_x_to_qn(mx), snap_step))
-    elseif d.type == "h_move" and l_down then
-      d.note.start_qn = math.max(0, snap_qn(d.orig_s + (mx-d.start_mx)/state.px_per_qn, snap_step)); d.note.end_qn = d.note.start_qn + (d.orig_e-d.orig_s)
-      local np = screen_y_to_pitch(my, alt); if np then d.note.pitch=np; d.note.pc=np%12 end
+    elseif d.type=="h_paint" and ((d.erase and r_down) or (not d.erase and l_down)) then
+      local q=math.max(0,snap_floor_qn(screen_x_to_qn(mx),d.step_qn))
+      local s,e=math.min(d.anchor_qn,q),math.max(d.anchor_qn,q)+d.step_qn
+      if s~=d.last_s or e~=d.last_e then
+        d.last_s,d.last_e=s,e; state.paint_harmony_range(d,s,e)
+      end
     elseif d.type == "pedal_resize" and l_down then
       -- Rebuild from mouse-down CCs. Keep other pedal spans intact, including
       -- during a body move, and avoid changing an off-grid edge on modifier release.
@@ -4218,6 +4290,7 @@ local function handle_mouse()
     end
 
     local released = (d.type=="pan" and not m_down) or ((d.type=="marquee_r" or d.type=="cc_erase" or (d.type=="pedal_draw" and d.button=="r")) and r_released) or (d.type~="pan" and d.type~="marquee_r" and d.type~="cc_erase" and not (d.type=="pedal_draw" and d.button=="r") and l_released)
+    if d.type=="h_paint" then released=(d.erase and r_released) or (not d.erase and l_released) end
     if released then
       if d.type == "win_move" or d.type == "win_resize" then
         save_global_prefs()
@@ -4230,7 +4303,7 @@ local function handle_mouse()
           else state.status_msg = msg or "Connection rejected" end
         end
         compute_section_overflows(); sync_section_clips()
-      elseif d.type == "h_create" or d.type == "h_resize" or d.type == "h_move" then
+      elseif d.type == "h_paint" then
         save_project_state()
       elseif d.type == "marquee" or d.type == "marquee_r" then
         if d.type == "marquee_r" and not d.moved then
