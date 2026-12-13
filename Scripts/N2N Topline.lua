@@ -3904,6 +3904,69 @@ function state.draw_note_edit_hover(left_x,right_x,top_y,bot_y,qn_to_x,pitch_cy)
   gfx.line(ax+7,ay,ax+3,ay-4,1); gfx.line(ax+7,ay,ax+3,ay+4,1)
 end
 
+-- Capture collision boundaries once, from the mouse-down state. Existing
+-- overlaps (including expressive/MPE overlaps) are not silently rewritten.
+function state.resize_collision_snapshot(orig)
+  local by_pitch={}
+  for _,n in ipairs(state.notes) do
+    local list=by_pitch[n.pitch]
+    if not list then list={}; by_pitch[n.pitch]=list end
+    list[#list+1]={id=n.id,s=n.start_qn,e=n.end_qn}
+  end
+  local previous,following={},{}
+  for id,o in pairs(orig) do
+    local p={}
+    for _,v in ipairs(by_pitch[o.p] or {}) do
+      if v.id~=id then
+        if v.s<o.s-1e-7 and v.e<=o.s+1e-7 then
+          p[#p+1]=v
+        elseif v.s>o.s+1e-7 then
+          -- A pre-existing overlap may be shortened, but not extended further.
+          local cap=math.max(o.e,v.s)
+          following[id]=math.min(following[id] or math.huge,cap)
+        end
+      end
+    end
+    previous[id]=p
+  end
+  return {previous=previous,following=following,trimmed={}}
+end
+function state.left_collision_delta(d,delta,min_dur)
+  if delta>=0 then return delta end
+  for id,o in pairs(d.orig) do
+    for _,v in ipairs(d.collisions.previous[id] or {}) do
+      -- A selected predecessor is itself receiving a start-only edit. Keep
+      -- its fixed end rather than silently changing its duration twice.
+      local earliest=d.orig[v.id] and v.e or (v.s+math.min(v.e-v.s,min_dur))
+      delta=math.max(delta,math.min(0,earliest-o.s))
+    end
+  end
+  return delta
+end
+function state.apply_left_collision_trims(d,delta)
+  local targets={}
+  if delta<0 then
+    for id,o in pairs(d.orig) do
+      local start=o.s+delta
+      for _,v in ipairs(d.collisions.previous[id] or {}) do
+        if not d.orig[v.id] and start<v.e then
+          local old=targets[v.id]
+          targets[v.id]={original=v.e,finish=math.min(old and old.finish or v.e,start)}
+        end
+      end
+    end
+  end
+  for id,old_end in pairs(d.collisions.trimmed) do
+    local n=get_note_by_id(id)
+    if n then n.end_qn=old_end end
+  end
+  d.collisions.trimmed={}
+  for id,v in pairs(targets) do
+    local n=get_note_by_id(id)
+    if n then n.end_qn=v.finish; d.collisions.trimmed[id]=v.original end
+  end
+end
+
 local function handle_mouse()
   local mx, my, cap = gfx.mouse_x, gfx.mouse_y, gfx.mouse_cap
   local l_down, r_down, m_down = (cap&1)==1, (cap&2)==2, (cap&64)==64
@@ -4225,9 +4288,9 @@ local function handle_mouse()
               if inc and not orig[inc.id] then lo = math.max(lo, math.min(0, inc.start_qn-o.s)) end
               if out and not orig[out.id] then hi = math.min(hi, math.max(0, out.start_qn-o.s)) end
             end
-            state.drag = {type="resize_left", anchor=hit_note, start_mx=mx, orig=orig, timing_mx=mx, timing_delta=0, min_delta=lo, max_delta=hi}
+            state.drag = {type="resize_left", anchor=hit_note, start_mx=mx, orig=orig, timing_mx=mx, timing_delta=0, min_delta=lo, max_delta=hi, collisions=state.resize_collision_snapshot(orig)}
           elseif hit_edge == "right" then
-            state.drag = { type="resize", anchor=hit_note, orig_end=hit_note.end_qn, orig_dur=hit_note.end_qn - hit_note.start_qn, start_mx=mx, orig=orig, timing_mx=mx, timing_delta=0 }
+            state.drag = { type="resize", anchor=hit_note, orig_end=hit_note.end_qn, orig_dur=hit_note.end_qn - hit_note.start_qn, start_mx=mx, orig=orig, timing_mx=mx, timing_delta=0, collisions=state.resize_collision_snapshot(orig) }
           else
             trigger_preview_note(hit_note.pitch, hit_note.vel, hit_note.chan, 0.20)
             state.drag = { type="move", anchor=hit_note, start_mx=mx, orig=orig, last_preview_p=hit_note.pitch, timing_mx=mx, timing_delta=0 }
@@ -4536,6 +4599,7 @@ local function handle_mouse()
         local hi = d.max_delta
         for _, o in pairs(d.orig) do hi=math.min(hi,math.max(0,o.dur-min_dur)) end
         delta = clamp(delta,d.min_delta,hi)
+        delta=state.left_collision_delta(d,delta,min_dur)
         if delta ~= d.timing_delta then
           d.timing_delta = delta
           for _, n in ipairs(state.notes) do
@@ -4549,6 +4613,7 @@ local function handle_mouse()
               end
             end
           end
+          state.apply_left_collision_trims(d,delta)
           state.status_msg = string.format("Resize note start: %+.3f QN",delta)
         end
       end
@@ -4576,6 +4641,14 @@ local function handle_mouse()
       local anchor_floor = math.min(d.orig_dur, floor_qn)
       local new_anchor_dur = math.max(anchor_floor, d.orig_dur + d.timing_delta)
       local ratio = new_anchor_dur / math.max(1e-5, d.orig_dur)
+      -- Preserve the common proportional resize for a selection, stopping
+      -- when any selected note reaches the next same-pitch onset.
+      if ratio>1 then
+        for id,o in pairs(d.orig) do
+          local cap=d.collisions.following[id]
+          if cap and o.dur>0 then ratio=math.min(ratio,math.max(1,(cap-o.s)/o.dur)) end
+        end
+      end
       if ratio ~= d.last_ratio or floor_qn ~= d.last_floor_qn then
         d.last_ratio, d.last_floor_qn = ratio, floor_qn
         local cnt = 0
