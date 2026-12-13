@@ -2383,7 +2383,7 @@ local function draw_grid_contents(opts)
   local npl, npr = state.note_pad_l or 0, state.note_pad_r or 0
   local n_round_frac = clamp(state.note_round_frac or 0.5, 0.0, 0.5)
   local glow_active_uid = (state.section_glow_held or now_t < state.section_glow_until) and state.section_glow_uid or nil
-  local outline_default, outline_sel = CONFIG.dark_mode and {0.96,0.96,0.98} or {0.99,0.98,0.97}, {1.0, 0.82, 0.22}
+  local outline_default, outline_sel = CONFIG.dark_mode and {0.96,0.96,0.98} or {0.99,0.98,0.97}, {0.3, 0.9, 0.7} -- Match N2N Arp's active section lock
 
   for _, n in ipairs(state.notes) do
     local cy = pitch_cy(n.pitch); local ny1, ny2 = math.max(top_area, cy - n_vis * 0.5), math.min(bot_y - 1, cy + n_vis * 0.5)
