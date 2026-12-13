@@ -49,6 +49,7 @@ local function inspect_track(tr)
     local _,managed=r.GetSetMediaTrackInfo_String(tr,"P_EXT:N2N_COMMIT_LANES","",false)
     if managed~="1" then reason="Existing custom lanes" end
   elseif r.GetMediaTrackInfo_Value(tr,"I_FREEMODE")==1 then reason="Free item positioning"
+  elseif r.GetMediaTrackInfo_Value(tr,"C_LANESCOLLAPSED")==2 then reason="Hidden fixed lanes"
   elseif active==0 then reason="Generator bypassed/offline"
   elseif active>1 then reason="Multiple active generators" end
   local label=kind:lower():gsub("[_%-]"," ")
@@ -115,6 +116,8 @@ local function performance_item(it)
   if not tk or not r.TakeIsMIDI(tk) then return false end
   local _,tag=r.GetSetMediaItemInfo_String(it,"P_EXT:N2N_COMMITTED_MIDI","",false)
   if tag=="1" then return true end
+  -- Do not delete alternate takes which may contain original cue material.
+  if r.CountTakes(it)~=1 then return false end
   local _,uid=r.GetSetMediaItemInfo_String(it,"P_EXT:N2N_COMMITTED_UID","",false)
   local _,top=r.GetSetMediaItemInfo_String(it,"P_EXT:N2N_TOPLINE_NOTES","",false)
   if uid~="" or top~="" then return false end
@@ -668,8 +671,15 @@ local function complete()
   need(#successes>0,"No musical notes captured on any checked track. Original tracks preserved.")
   for _,job in ipairs(jobs) do
     if job.notes<=job.cues then
-      for _,it in ipairs(new_source_items(job)) do
-        if valid_item(it) then r.DeleteTrackMediaItem(job.source,it) end
+      if job.lane_changed and job.rollback_chunk then
+        need(r.SetTrackStateChunk(job.source,job.rollback_chunk,false),"Could not restore layout on uncaptured track")
+        r.UpdateTimeline()
+        job.lane_changed=false
+        need(originals_intact(job),"Could not verify original items on uncaptured track")
+      else
+        for _,it in ipairs(new_source_items(job)) do
+          if valid_item(it) then r.DeleteTrackMediaItem(job.source,it) end
+        end
       end
     end
   end
@@ -686,6 +696,20 @@ local function complete()
       need(playing~=nil,"No original playing lane on "..job.name)
       for _,it in ipairs(job.items) do need(r.SetMediaItemInfo_Value(it,"I_FIXEDLANE",playing),"Cannot place muted item") end
       restore_lane_playback(job,nil)
+    end
+  end
+  -- Validate original item placement before deleting anything.
+  for _,job in ipairs(successes) do
+    need(originals_intact(job),"Original item structure changed during placement")
+    local v=job.lane_snapshot
+    if v then
+      for i=0,r.CountTrackMediaItems(job.source)-1 do
+        local it=r.GetTrackMediaItem(job.source,i)
+        local lane=v.items[item_guid(it)]
+        if lane~=nil then need(r.GetMediaItemInfo_Value(it,"I_FIXEDLANE")==lane,"Original lane assignment changed") end
+      end
+      track_set(job.source,"C_LANESETTINGS",v.settings)
+      if placement~="lane" then track_set(job.source,"C_LANESCOLLAPSED",v.collapsed) end
     end
   end
   -- Delete explicitly approved, fully contained performance items only
