@@ -1,5 +1,5 @@
 -- @description N2N Commit MIDI (direct output recording test)
--- @version 0.8.0
+-- @version 0.8.1
 -- @author Rock Kennedy
 -- @about Select N2N generator tracks in a checklist and record MIDI output
 --   directly on all chosen tracks in one pass with all FX enabled.
@@ -163,6 +163,7 @@ local function attempt(label,fn)
 end
 local capture_configured=false
 local overlap_old,overlap_new
+local lane_old
 local record_configured=false
 local repeat_configured=false
 local master=r.GetMasterTrack(project)
@@ -255,9 +256,18 @@ local function find_overlap_actions()
     local id,name=r.kbd_enumerateActions(section,i)
     if not id or id==0 then break end
     local n=(name or ""):lower()
-    if n:find("new recording",1,true) and (n:find("new media items",1,true) or n:find("splits existing items",1,true) or n:find("trims existing items",1,true) or n:find("new takes",1,true)) then
-      if n:find("new media items",1,true) and not n:find("splits existing",1,true) and not n:find("trims existing",1,true) then overlap_new=id end
-      if r.GetToggleCommandStateEx(0,id)==1 then overlap_old=id end
+    if n:match("^options:%s*new recording") then
+      -- REAPER 7 uses "adds media items in layers"; older versions use
+      -- "creates new media items". Do not confuse these with fixed lanes.
+      local layer=n:find("adds media items in layers",1,true) or n:find("creates new media items",1,true)
+      local split=n:find("splits existing items",1,true)
+      local trim=n:find("trims existing items",1,true)
+      if layer or split or trim then
+        if layer then overlap_new=id end
+        if r.GetToggleCommandStateEx(0,id)==1 then overlap_old=id end
+      elseif n:find("adds lanes",1,true) or n:find("does not add lanes",1,true) then
+        if r.GetToggleCommandStateEx(0,id)==1 then lane_old=id end
+      end
     end
   end
 end
@@ -315,11 +325,17 @@ local function restore_capture_settings()
     end)
   end
   for _,v in ipairs(track_states) do restore_track_state(v) end
-  if overlap_old and overlap_new and overlap_old~=overlap_new and capture_configured then
+  if overlap_old and overlap_new and capture_configured then
     attempt("Recording overlap mode",function()
-      r.Main_OnCommandEx(overlap_old,0,project)
+      if r.GetToggleCommandStateEx(0,overlap_old)~=1 then r.Main_OnCommandEx(overlap_old,0,project) end
       need(r.GetToggleCommandStateEx(0,overlap_old)==1,"Readback differs")
     end)
+    if lane_old then
+      attempt("Recording lane mode",function()
+        if r.GetToggleCommandStateEx(0,lane_old)~=1 then r.Main_OnCommandEx(lane_old,0,project) end
+        need(r.GetToggleCommandStateEx(0,lane_old)==1,"Readback differs")
+      end)
+    end
   end
   if repeat_configured then attempt("Repeat",function() r.GetSetRepeatEx(project,old_repeat); need(r.GetSetRepeatEx(project,-1)==old_repeat,"Readback differs") end) end
   if record_configured and old_record_action and old_record_action~=40252 then
@@ -586,7 +602,7 @@ local ok,err=xpcall(function()
   end
   find_overlap_actions()
   if has_items then
-    need(overlap_old and overlap_new,"Cannot identify the non-destructive recording overlap mode. No recording started; original items retained.")
+    need(overlap_old and overlap_new,"Cannot identify the current and layered recording modes. No recording started; original items retained.")
     capture_configured=true
     if overlap_old~=overlap_new then r.Main_OnCommandEx(overlap_new,0,project) end
     need(r.GetToggleCommandStateEx(0,overlap_new)==1,"Could not enable separate recorded items safely.")
