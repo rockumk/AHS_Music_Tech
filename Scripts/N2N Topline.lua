@@ -2511,7 +2511,7 @@ local function compute_bass_segments(guide_list, view_start_qn, view_end_qn)
   if not guide_list or #guide_list == 0 then return segs end
   local has_vel90 = false
   for _, g in ipairs(guide_list) do
-    if g.vel == 90 then
+    if g.vel == 90 and state.harmony_source ~= "track_pulled" then
       has_vel90 = true
       if g.end_qn > view_start_qn and g.start_qn < view_end_qn then
         table.insert(segs, { start_qn=g.start_qn, end_qn=g.end_qn, pitch=g.pitch })
@@ -3401,6 +3401,11 @@ function state.restore_record_route(r)
     end
   end
 end
+function state.record_repeat(value)
+  if reaper.GetSetRepeatEx then return reaper.GetSetRepeatEx(owner_project,value) end
+  if reaper.EnumProjects(-1,"")==owner_project then return reaper.GetSetRepeat(value) end
+  return 0
+end
 function state.start_live_record()
   if not reaper.MIDI_GetRecentInputEvent then state.status_msg="This REAPER version lacks MIDI input history."; return end
   if reaper.GetPlayState()~=0 then state.status_msg="Stop transport before recording into Topline."; return end
@@ -3418,7 +3423,7 @@ function state.start_live_record()
   local r={devices=allowed,channel=state.record_channel,mode=state.record_mode,quantize=state.record_quantize,
     grid=get_grid_qn(),pending={},pedal=false,changed=false,notes=0,cc=0,pc=0,
     last_qn=math.max(0,reaper.TimeMap2_timeToQN(owner_project,reaper.GetCursorPositionEx(owner_project))),
-    seq=reaper.MIDI_GetRecentInputEvent(0),repeat_state=reaper.GetSetRepeat(-1)}
+    seq=reaper.MIDI_GetRecentInputEvent(0),repeat_state=state.record_repeat(-1)}
   -- Monitor through the chosen instrument, but do not record its input to REAPER items.
   local tr=state.output_track
   if tr and reaper.ValidatePtr2(owner_project,tr,"MediaTrack*") then
@@ -3431,7 +3436,7 @@ function state.start_live_record()
     end
   end
   -- First version is one linear pass. Restore the user's repeat setting on exit.
-  if r.repeat_state==1 then reaper.GetSetRepeat(0) end
+  if r.repeat_state==1 then state.record_repeat(0) end
   state.live_record=r
   reaper.OnPlayButton()
   r.started_at=reaper.time_precise()
@@ -3475,6 +3480,7 @@ function state.poll_live_record()
       events[#events+1]={msg=msg,dev=dev,pos=pos}
       i=i+1; seq,msg,ts,dev,pos=reaper.MIDI_GetRecentInputEvent(i)
     end
+    if r.seq~=0 and seq~=r.seq then r.history_gap=true end
     for j=#events,1,-1 do local e=events[j]; state.capture_live_event(r,e.msg,e.dev,e.pos) end
     r.seq=newest
   end
@@ -3482,7 +3488,7 @@ function state.poll_live_record()
   if playing then
     r.last_qn=state.record_qn(r,reaper.GetPlayPosition())
     for _,n in pairs(r.pending) do n.end_qn=math.max(n.start_qn+0.001,r.last_qn) end
-    state.status_msg=string.format("Recording MIDI: %d notes | %d CC | %d PC",r.notes,r.cc,r.pc)
+    state.status_msg=string.format("Recording MIDI: %d notes | %d CC | %d PC%s",r.notes,r.cc,r.pc,r.history_gap and " | HISTORY GAP" or "")
   elseif reaper.time_precise()-r.started_at>0.25 then state.finish_live_record() end
 end
 function state.finish_live_record()
@@ -3493,7 +3499,15 @@ function state.finish_live_record()
   if r.changed and r.pedal then state.upsert_cc_event(64,r.last_qn,0,1e-7) end
   state.restore_record_route(r)
   local active=reaper.EnumProjects(-1,"")==owner_project
-  if active and r.repeat_state==1 then reaper.GetSetRepeat(1) end
+  if r.repeat_state==1 then
+    local i=0
+    while true do
+      local p=reaper.EnumProjects(i,"")
+      if not p then break end
+      if p==owner_project then state.record_repeat(1); break end
+      i=i+1
+    end
+  end
   if r.changed then
     if active then compute_section_overflows(); sync_section_clips()
     else
@@ -3501,7 +3515,7 @@ function state.finish_live_record()
       -- on_script_exit saves only if the owning project is still open.
     end
   end
-  state.status_msg=string.format("Captured %d notes, %d CC, %d PC",r.notes,r.cc,r.pc)
+  state.status_msg=string.format("Captured %d notes, %d CC, %d PC%s",r.notes,r.cc,r.pc,r.history_gap and " (MIDI history gap: check take)" or "")
 end
 function state.transport_action(i)
   local cmds={40345,1013,1007,1016,1008,0,40042,40172,40173,40043}
