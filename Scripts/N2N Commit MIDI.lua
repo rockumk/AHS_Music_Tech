@@ -1,8 +1,9 @@
 -- @description N2N Commit MIDI (direct output recording test)
--- @version 0.4.0
+-- @version 0.5.0
 -- @author Rock Kennedy
 -- @about Select N2N generator tracks in a checklist and record MIDI output
 --   directly on all chosen tracks in one pass with all FX enabled.
+--   Choose the full song, time selection, or one project region.
 --   Move each recording to its own clean instrument-track copy.
 --   Existing items and generator patterns are retained.
 --   TEST ONLY; do not distribute to classrooms before validation.
@@ -59,12 +60,50 @@ for i=0,r.CountTracks(project)-1 do
 end
 local eligible=0
 for _,row in ipairs(rows) do if not row.reason then eligible=eligible+1 end end
-local a,b=r.GetSet_LoopTimeRange2(project,false,false,0,0,false)
-local selected_range=b>a+0.0001
-if not selected_range then a,b=0,r.GetProjectLength(project) end
-if b<=a+0.0001 then message("Set a time selection covering the desired song or section."); return end
+local function list_regions()
+  local regions={}
+  local i=0
+  while true do
+    local ok,isrgn,pos,ending,name,id=r.EnumProjectMarkers3(project,i)
+    if not ok or ok==0 then break end
+    if isrgn and ending>pos+0.0001 then
+      regions[#regions+1]={id=id,a=pos,b=ending,name=name~="" and name or ("Region "..id)}
+    end
+    i=i+1
+  end
+  table.sort(regions,function(x,y) if x.a==y.a then return x.id<y.id end; return x.a<y.a end)
+  return regions
+end
+local function full_song_end(regions)
+  local ending=r.GetProjectLength(project)
+  for _,reg in ipairs(regions) do ending=math.max(ending,reg.b) end
+  return ending
+end
+local function format_pos(t)
+  return r.format_timestr_pos(t,"",2)
+end
+local time_a,time_b=r.GetSet_LoopTimeRange2(project,false,false,0,0,false)
+local regions=list_regions()
+local range_mode=(time_b>time_a+0.0001) and "selection" or "song"
+local region_id=nil
 
-local function run_capture(jobs)
+local function resolve_range()
+  if range_mode=="section" then
+    for _,reg in ipairs(list_regions()) do
+      if reg.id==region_id then return reg.a,reg.b,"Section: "..reg.name,true end
+    end
+    return nil,nil,"Choose a region",true
+  elseif range_mode=="selection" then
+    local a,b=r.GetSet_LoopTimeRange2(project,false,false,0,0,false)
+    if b>a+0.0001 then return a,b,"Time selection",true end
+    return nil,nil,"No time selection",true
+  end
+  local ending=full_song_end(list_regions())
+  if ending>0.0001 then return 0,ending,"Full song",false end
+  return nil,nil,"Project has no duration",false
+end
+
+local function run_capture(jobs,a,b,range_label,selected_range)
 if #jobs==0 then return end
 if r.EnumProjects(-1,"")~=project or r.GetPlayState()~=0 then message("Project changed or transport running. Reopen Commit MIDI."); return end
 local chosen={}
@@ -343,7 +382,7 @@ local function prepare_recording(job)
       local ending=pos+r.GetMediaItemInfo_Value(it,"D_LENGTH")
       if ending>b then r.SetMediaItemInfo_Value(it,"D_LENGTH",math.max(0.0001,b-pos)) end
       r.SetMediaItemInfo_Value(it,"B_LOOPSRC",0)
-      r.GetSetMediaItemTakeInfo_String(take,"P_NAME",trackname(source).." — committed MIDI",true)
+      r.GetSetMediaItemTakeInfo_String(take,"P_NAME",trackname(source).." — "..range_label.." — MIDI",true)
       items[#items+1]=it
     else error("Unexpected non-MIDI recording; cancelling.",0)
     end
@@ -385,7 +424,7 @@ local function complete()
       end
     end
   end
-  local result=string.format("Created %d MIDI track(s).\n\n",#successes)..table.concat(report,"\n").."\n\n"
+  local result=string.format("Created %d MIDI track(s).\n%s\n\n",#successes,range_label)..table.concat(report,"\n").."\n\n"
   if selected_range then result=result.."Switching mutes the successful original tracks for the ENTIRE song, including outside the captured range.\n\n" end
   result=result.."Switch to the MIDI copies?\nYes = mute successful originals, activate copies.\nNo = keep originals audible, copies muted."
   if r.MB(result,title,4)==6 then
@@ -494,7 +533,7 @@ end
 local offset=0
 local last_down=false
 local w=680
-local h=math.min(580,math.max(276,166+#rows*32))
+local h=math.min(650,math.max(340,230+#rows*32))
 gfx.init("N2N Commit MIDI",w,h)
 local function text_at(x,y,label,rr,gg,bb)
   gfx.set(rr or .90,gg or .92,bb or .95,1); gfx.x=x; gfx.y=y; gfx.drawstr(label)
@@ -518,7 +557,7 @@ local function picker()
   local W,H=gfx.w,gfx.h
   local count=0
   for _,row in ipairs(rows) do if row.checked then count=count+1 end end
-  local visible=math.max(1,math.floor((H-155)/32))
+  local visible=math.max(0,math.floor((H-219)/32))
   if gfx.mouse_wheel~=0 then
     offset=math.max(0,math.min(math.max(0,#rows-visible),offset-(gfx.mouse_wheel>0 and 3 or -3)))
     gfx.mouse_wheel=0
@@ -528,21 +567,49 @@ local function picker()
   gfx.setfont(1,"Arial",19)
   text_at(16,12,"Commit MIDI — Select generator tracks")
   gfx.setfont(1,"Arial",14)
-  text_at(16,39,selected_range and string.format("Time selection: %.2f – %.2f sec",a,b) or string.format("Entire project: %.2f sec",b-a),.66,.73,.80)
-  if button(16,65,92,27,count==eligible and "None" or "All",true,pressed) then
+  text_at(16,41,"Capture range",.66,.73,.80)
+  local function range_button(x,bw,label,mode,enabled)
+    local active=range_mode==mode
+    local hit=button(x,62,bw,28,label,enabled,pressed)
+    if active then
+      gfx.set(.30,.90,.70,1); gfx.rect(x,62,bw,28,0); gfx.rect(x+1,63,bw-2,26,0)
+    end
+    return hit
+  end
+  time_a,time_b=r.GetSet_LoopTimeRange2(project,false,false,0,0,false)
+  regions=list_regions()
+  if range_button(16,112,"Full song","song",true) then range_mode="song" end
+  if range_button(136,134,"Time selection","selection",time_b>time_a+0.0001) then range_mode="selection" end
+  if range_button(278,math.max(120,W-294),"Section (choose region)","section",#regions>0) then
+    local entries={}
+    for _,reg in ipairs(regions) do
+      -- Region names are user text, not gfx menu control syntax.
+      local name=reg.name:gsub("[|!#<>]"," "):gsub("[%c]"," ")
+      entries[#entries+1]=(region_id==reg.id and range_mode=="section" and "!" or "")..
+        string.format("%d. %s  [%s - %s]",reg.id,name,format_pos(reg.a),format_pos(reg.b))
+    end
+    gfx.x,gfx.y=278,90
+    local c=gfx.showmenu(table.concat(entries,"|"))
+    if c>0 and regions[c] then range_mode="section"; region_id=regions[c].id end
+  end
+  local a,b,range_label,selected_range=resolve_range()
+  local range_text=a and (range_label.."  |  "..format_pos(a).." - "..format_pos(b)..string.format("  (%.1f sec)",b-a)) or range_label
+  while #range_text>4 and gfx.measurestr(range_text)>W-34 do range_text=range_text:sub(1,-2) end
+  text_at(16,99,range_text,.66,.80,.84)
+  if button(16,129,92,27,count==eligible and "None" or "All",true,pressed) then
     local value=count~=eligible
     for _,row in ipairs(rows) do row.checked=value and not row.reason end
     count=value and eligible or 0
   end
-  text_at(120,71,string.format("%d of %d eligible selected",count,eligible),.76,.86,.88)
-  if #rows>visible then
-    if button(W-106,65,40,27,"Up",offset>0,pressed) then offset=math.max(0,offset-visible) end
-    if button(W-60,65,44,27,"Down",offset+visible<#rows,pressed) then offset=math.min(#rows-visible,offset+visible) end
+  text_at(120,135,string.format("%d of %d eligible selected",count,eligible),.76,.86,.88)
+  if #rows>visible and visible>0 then
+    if button(W-106,129,40,27,"Up",offset>0,pressed) then offset=math.max(0,offset-visible) end
+    if button(W-60,129,44,27,"Down",offset+visible<#rows,pressed) then offset=math.min(#rows-visible,offset+visible) end
   end
   for slot=1,visible do
     local row=rows[offset+slot]
     if not row then break end
-    local y=101+(slot-1)*32
+    local y=165+(slot-1)*32
     local hot=gfx.mouse_x>=16 and gfx.mouse_x<W-16 and gfx.mouse_y>=y and gfx.mouse_y<y+30
     gfx.set(hot and .20 or .15,hot and .24 or .18,hot and .27 or .21,1); gfx.rect(16,y,W-32,30,1)
     if hot and pressed and not row.reason then row.checked=not row.checked; count=count+(row.checked and 1 or -1) end
@@ -560,14 +627,14 @@ local function picker()
   end
   local by=H-43
   text_at(16,by+7,"One real-time pass",.65,.72,.78)
-  local go=button(W-245,by,144,30,"Commit ("..count..")",count>0,pressed)
+  local go=button(W-245,by,144,30,"Commit ("..count..")",count>0 and a~=nil,pressed)
   if button(W-91,by,75,30,"Cancel",true,pressed) then gfx.quit(); return end
   gfx.update()
-  if go or (key==13 and count>0) then
+  if go or (key==13 and count>0 and a~=nil) then
     local jobs={}
     for _,row in ipairs(rows) do if row.checked and not row.reason then jobs[#jobs+1]=row end end
     gfx.quit()
-    run_capture(jobs)
+    run_capture(jobs,a,b,range_label,selected_range)
     return
   end
   r.defer(picker)
