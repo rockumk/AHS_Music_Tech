@@ -3853,6 +3853,21 @@ function state.draw_note_edit_hover(left_x,right_x,top_y,bot_y,qn_to_x,pitch_cy)
       if r>1 then gfx.roundrect(a+1,y1+1,b-a-2,y2-y1-2,math.max(1,r-1),1)
       else gfx.rect(a+1,y1+1,b-a-2,y2-y1-2,0) end
     end
+    -- Outward-facing chevrons identify whole-note movement. Position them
+    -- alongside the upper half, distinct from the lower resize indicators.
+    local ay=clamp(y1+(y2-y1)*0.25,top_y+5,bot_y-6)
+    local function move_chevron(ax,dir)
+      if ax-6<left_x or ax+6>=right_x then return end
+      set_col({0.08,0.09,0.11},0.96)
+      draw_filled_roundrect(ax-6,ay-6,12,12,3)
+      set_col(col)
+      gfx.line(ax-dir*2,ay-4,ax+dir*2,ay,1)
+      gfx.line(ax+dir*2,ay,ax-dir*2,ay+4,1)
+    end
+    if bot_y-top_y>=12 then
+      move_chevron(x1-8,-1)
+      move_chevron(x2+8,1)
+    end
     return
   end
   local function bottom_tab(x)
