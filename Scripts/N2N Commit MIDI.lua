@@ -1,5 +1,5 @@
 -- @description N2N Commit MIDI (direct output recording test)
--- @version 0.9.0
+-- @version 0.9.1
 -- @author Rock Kennedy
 -- @about Select N2N generator tracks in a checklist and record MIDI output
 --   directly on all chosen tracks in one pass with all FX enabled.
@@ -192,7 +192,6 @@ local function attempt(label,fn)
 end
 local capture_configured=false
 local overlap_old,overlap_new
-local lane_old,lane_new
 local record_configured=false
 local repeat_configured=false
 local master=r.GetMasterTrack(project)
@@ -281,25 +280,23 @@ end
 local function find_overlap_actions()
   local section=r.SectionFromUniqueID(0)
   if not section then return end
+  local active={}
   for i=0,100000 do
     local id,name=r.kbd_enumerateActions(section,i)
     if not id or id==0 then break end
     local n=(name or ""):lower()
     if n:match("^options:%s*new recording") then
-      -- REAPER 7 uses "adds media items in layers"; older versions use
-      -- "creates new media items". Do not confuse these with fixed lanes.
       local layer=n:find("adds media items in layers",1,true) or n:find("creates new media items",1,true)
-      local split=n:find("splits existing items",1,true)
-      local trim=n:find("trims existing items",1,true)
-      if layer or split or trim then
+      if layer or n:find("splits existing items",1,true) or n:find("trims existing items",1,true)
+        or n:find("adds lanes",1,true) or n:find("does not add lanes",1,true) then
         if layer then overlap_new=id end
-        if r.GetToggleCommandStateEx(0,id)==1 then overlap_old=id end
-      elseif n:find("adds lanes",1,true) or n:find("does not add lanes",1,true) then
-        if n:find("adds lanes in layers",1,true) then lane_new=id end
-        if r.GetToggleCommandStateEx(0,id)==1 then lane_old=id end
+        if r.GetToggleCommandStateEx(0,id)==1 then active[#active+1]=id end
       end
     end
   end
+  -- These are alternatives in the same overlapping recording menu.
+  -- Never separately enable the "adds lanes" mode after selecting layers.
+  if #active==1 then overlap_old=active[1] end
 end
 local function restore_track_state(v)
   if not valid_track(v.track) then
@@ -375,9 +372,29 @@ local function place_silent_lane(job)
     r.GetSetMediaTrackInfo_String(tr,"P_LANENAME:0","Original",true)
     r.GetSetMediaTrackInfo_String(tr,"P_EXT:N2N_COMMIT_LANES","1",true)
   else
-    lane=v.count
+    -- Replace reuses a previously committed, non-playing lane when
+    -- the approved old clips identify one. Add gets a fresh lane.
+    if replacements then
+      for k=1,v.count-1 do
+        if v.plays[k]==0 then
+          local _,name=r.GetSetMediaTrackInfo_String(tr,"P_LANENAME:"..k,"",false)
+          local has_replacement,other=false,false
+          for n=0,r.CountTrackMediaItems(tr)-1 do
+            local it=r.GetTrackMediaItem(tr,n)
+            local guid=item_guid(it)
+            if v.items[guid]==k then
+              if replacements[guid] then has_replacement=true
+              elseif not performance_item(it) then other=true end
+            end
+          end
+          if not other and (has_replacement or name=="Committed MIDI") then lane=k; break end
+        end
+      end
+    end
+    lane=lane or v.count
     if r.GetMediaTrackInfo_Value(tr,"I_NUMFIXEDLANES")<=lane then track_set(tr,"I_NUMFIXEDLANES",lane+1) end
   end
+  job.final_lane_count=math.max(v and v.count or 1,lane+1)
   for _,it in ipairs(job.items) do
     need(r.SetMediaItemInfo_Value(it,"I_FIXEDLANE",lane),"Could not move MIDI to silent lane")
   end
@@ -482,12 +499,6 @@ local function restore_capture_settings()
       if r.GetToggleCommandStateEx(0,overlap_old)~=1 then r.Main_OnCommandEx(overlap_old,0,project) end
       need(r.GetToggleCommandStateEx(0,overlap_old)==1,"Readback differs")
     end) end
-    if lane_old then
-      attempt("Recording lane mode",function()
-        if r.GetToggleCommandStateEx(0,lane_old)~=1 then r.Main_OnCommandEx(lane_old,0,project) end
-        need(r.GetToggleCommandStateEx(0,lane_old)==1,"Readback differs")
-      end)
-    end
   end
   if repeat_configured then attempt("Repeat",function() r.GetSetRepeatEx(project,old_repeat); need(r.GetSetRepeatEx(project,-1)==old_repeat,"Readback differs") end) end
   if record_configured and old_record_action and old_record_action~=40252 then
@@ -546,7 +557,7 @@ local function cleanup(success)
             r.DeleteTrack(job.dest); job.dest=nil
             if valid_track(source) and job.old_folder_depth~=nil then track_set(source,"I_FOLDERDEPTH",job.old_folder_depth) end
           end
-          if job.lane_changed and job.rollback_chunk and valid_track(source) then
+          if job.rollback_chunk and valid_track(source) and (job.lane_changed or r.GetMediaTrackInfo_Value(source,"I_FREEMODE")~=job.original_mode) then
             need(r.SetTrackStateChunk(source,job.rollback_chunk,false),"Could not restore original lane layout")
             r.UpdateTimeline()
           end
@@ -671,7 +682,7 @@ local function complete()
   need(#successes>0,"No musical notes captured on any checked track. Original tracks preserved.")
   for _,job in ipairs(jobs) do
     if job.notes<=job.cues then
-      if job.lane_changed and job.rollback_chunk then
+      if job.rollback_chunk and (job.lane_changed or r.GetMediaTrackInfo_Value(job.source,"I_FREEMODE")~=job.original_mode) then
         need(r.SetTrackStateChunk(job.source,job.rollback_chunk,false),"Could not restore layout on uncaptured track")
         r.UpdateTimeline()
         job.lane_changed=false
@@ -696,6 +707,35 @@ local function complete()
       need(playing~=nil,"No original playing lane on "..job.name)
       for _,it in ipairs(job.items) do need(r.SetMediaItemInfo_Value(it,"I_FIXEDLANE",playing),"Cannot place muted item") end
       restore_lane_playback(job,nil)
+    end
+  end
+  -- Restore lane structure for the requested placement. Native recording
+  -- may create temporary fixed lanes: they must not escape into the result.
+  for _,job in ipairs(successes) do
+    local tr,v=job.source,job.lane_snapshot
+    if placement~="lane" and not v and r.GetMediaTrackInfo_Value(tr,"I_FREEMODE")==2 then
+      job.lane_changed=true
+      for n=0,r.CountTrackMediaItems(tr)-1 do
+        local it=r.GetTrackMediaItem(tr,n)
+        need(r.SetMediaItemInfo_Value(it,"I_FIXEDLANE",0),"Could not restore original single-lane layout")
+      end
+      track_set(tr,"C_ALLLANESPLAY",1)
+      track_set(tr,"I_NUMFIXEDLANES",1)
+      track_set(tr,"I_FREEMODE",job.original_mode)
+      r.UpdateTimeline()
+      need(r.GetMediaTrackInfo_Value(tr,"I_FREEMODE")==job.original_mode,"Unexpected fixed-lane layout remains")
+    elseif v or placement=="lane" then
+      local desired=job.final_lane_count or v.count
+      local current=math.floor(r.GetMediaTrackInfo_Value(tr,"I_NUMFIXEDLANES"))
+      if current>desired then
+        for n=0,r.CountTrackMediaItems(tr)-1 do
+          local it=r.GetTrackMediaItem(tr,n)
+          need(r.GetMediaItemInfo_Value(it,"I_FIXEDLANE")<desired,"Cannot remove a nonempty temporary lane")
+        end
+        track_set(tr,"I_NUMFIXEDLANES",desired)
+        r.UpdateTimeline()
+        need(r.GetMediaTrackInfo_Value(tr,"I_NUMFIXEDLANES")==desired,"Temporary lane could not be removed")
+      end
     end
   end
   -- Validate original item placement before deleting anything.
@@ -723,6 +763,14 @@ local function complete()
         local e=p+r.GetMediaItemInfo_Value(it,"D_LENGTH")
         need(performance_item(it) and p>=a-1e-8 and e<=b+1e-8,"Replacement item changed during capture")
         need(r.DeleteTrackMediaItem(job.source,it),"Could not replace previous MIDI item")
+      end
+    end
+  end
+  for _,job in ipairs(successes) do
+    if replacements then
+      for n=0,r.CountTrackMediaItems(job.source)-1 do
+        local it=r.GetTrackMediaItem(job.source,n)
+        need(not replacements[item_guid(it)],"An approved replacement clip remains")
       end
     end
   end
@@ -776,12 +824,11 @@ local ok,err=xpcall(function()
   local has_items=false
   for _,job in ipairs(jobs) do
     local source=job.source
-    if placement=="lane" or r.GetMediaTrackInfo_Value(source,"I_FREEMODE")==2 then
-      local ok,chunk=r.GetTrackStateChunk(source,"",false)
-      need(ok,"Cannot snapshot lane layout")
-      job.rollback_chunk=chunk
-      snapshot_lanes(job)
-    end
+    local ok,chunk=r.GetTrackStateChunk(source,"",false)
+    need(ok,"Cannot snapshot source track for safe recovery")
+    job.rollback_chunk=chunk
+    job.original_mode=r.GetMediaTrackInfo_Value(source,"I_FREEMODE")
+    snapshot_lanes(job)
     for i=0,r.CountTrackMediaItems(source)-1 do
       local it=r.GetTrackMediaItem(source,i)
       local g=item_guid(it)
@@ -810,7 +857,7 @@ local ok,err=xpcall(function()
     end
   end
   find_overlap_actions()
-  if has_items then
+  if has_items or overlap_old~=nil then
     need(overlap_old and overlap_new,"Cannot identify the current and layered recording modes. No recording started; original items retained.")
     capture_configured=true
     if overlap_old~=overlap_new then r.Main_OnCommandEx(overlap_new,0,project) end
@@ -818,12 +865,8 @@ local ok,err=xpcall(function()
   end
   for _,job in ipairs(jobs) do
     if job.lane_snapshot then
-      need(lane_old and lane_new,"Cannot identify the non-destructive fixed-lane recording mode")
-      capture_configured=true
       job.lane_changed=true
       track_set(job.source,"C_LANESETTINGS",(job.lane_snapshot.settings & ~5)|18)
-      if r.GetToggleCommandStateEx(0,lane_new)~=1 then r.Main_OnCommandEx(lane_new,0,project) end
-      need(r.GetToggleCommandStateEx(0,lane_new)==1,"Cannot enable layered lane recording")
     end
   end
   -- Protect all other tracks from recording, without disarming input monitors.
