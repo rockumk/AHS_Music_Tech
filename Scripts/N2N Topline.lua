@@ -1,6 +1,11 @@
 -- @description N2N Topline
--- @version 6.0
+-- @version 6.1
 -- @author Rock Kennedy and Gemini 4 Hydrogen (which did an absolutely fabulous job of transforming the vision into solid Lua code)
+-- @changelog
+--   + Fix MIDI import calling the section overflow helper before its local declaration.
+--   + Faster note-link lookups, controller lanes, harmony guides and snapped drags.
+--   + Wider centered Nudge (-100 to +100 ms), with Earlier/Later labels; Diatonic for new projects.
+--   + Section click highlights without scrolling, double-click cues playback, and right-click zooms.
 -- @about
 --   Numbers2Notes Topline Melody Editor (1200x640 minimum):
 --   - Cross-platform Windows & macOS dark frameless window move/resize + minimum size enforcement
@@ -157,35 +162,36 @@ local state = {
   commit_state="none", audition_mode="draft",
 
   sections={}, next_section_seq=1, selected_section_uid=nil, selected_phrase=nil,
-  phrase_paste_mode="replace", section_clipboard={}, phrase_clipboard={},
+  phrase_paste_mode="merge", section_clipboard={}, phrase_clipboard={},
   section_glow_uid=nil, section_glow_until=0, section_glow_held=false, last_region_poll=0,
 
   nns_chart_items={}, letter_chart_items={}, has_nns_chart=false, has_letter_chart=false, chord_lane_h=24, last_chart_poll=0,
   view_mode="diatonic", tonic_pc=0, mode_idx=1, sync_key_from_gmem=true,
   gmem_tonic_pc=0, gmem_modal_center=0, gmem_has_key=false,
-  in_scale_h=34, harmony_border_style="dotted",
-  harm_h_frac=0.98, harm_pad_l=2, harm_pad_r=0, harm_round=4,
-  note_h_frac=0.74, note_pad_l=1, note_pad_r=2, note_round_frac=0,
+  in_scale_h=39, harmony_border_style="dotted",
+  harm_h_frac=0.98, harm_pad_l=0, harm_pad_r=0, harm_round=4,
+  note_h_frac=0.74, note_pad_l=0, note_pad_r=-1, note_round_frac=0,
 
   notes={}, next_note_id=1, clipboard={}, undo_stack={}, redo_stack={},
   cc_events={}, next_cc_id=1, pc_events={}, next_pc_id=1,
-  lane_mode="velocity", lane_cc_num=1, lane_hover_text=nil,
-  harmony_source="gmem", gmem_guides={}, gmem_song_end_qn=0, clip_guides={},
-  manual_harmony_notes={}, next_harm_id=1, gmem_sig="", last_gmem_poll=0,
+  lane_mode="velocity", lane_cc_num=11, lane_hover_text=nil,
+  harmony_source="gmem", harmony_track_guid="", gmem_guides={}, gmem_song_end_qn=0, clip_guides={},
+  manual_harmony_notes={}, harmony_exclusions={}, next_harm_id=1, gmem_sig="", last_gmem_poll=0,
 
-  performance_nudge_ms=0, groove_enabled=true, groove_data={}, groove_unit="auto", swing_from_gmem=true, swing_pct=0, swing_div=0.5,
-  grid_idx=3, triplet=false, snap=true, auto_scroll=true, tool="draw", default_vel=100,
-  wheel_mods={ v_scroll="None", h_scroll="Shift", h_zoom="Ctrl", v_zoom="Alt" },
+  performance_nudge_ms=-25, groove_enabled=true, groove_data={}, groove_unit="auto", swing_from_gmem=true, swing_pct=0, swing_div=0.5,
+  grid_idx=5, triplet=false, snap=true, auto_scroll=true, tool="draw", default_vel=100,
+  wheel_mods={ v_scroll="Shift", h_scroll="None", h_zoom="Alt", v_zoom="Ctrl" },
 
+  record_device="", record_channel=0, record_mode="overdub", record_quantize=false,
   midi_output_chan=0, -- REAPER MIDI channels are zero-based; default channel 1
   mpe_enabled=true, mpe_bend_range=48, instrument_bend_verified=false,
-  mpe_release_tail_ms=500, mpe_chan_min=1, mpe_chan_max=15,
+  mpe_release_tail_ms=1070, mpe_chan_min=1, mpe_chan_max=15,
 
   toolbar_h=50, regions_h=56, reserved_h=14, ruler_h=24, keyboard_w=152, hscroll_h=18, vscroll_w=18,
   pedal_lane_h=14, vel_lane_h=68, param_bar_h=38, transport_h=52,
   show_vel_lane=true, show_drawer=false, drawer_w=340, loupe_size_pct=100,
 
-  scroll_x_qn=0, scroll_y_px=0, px_per_qn=110, v_scale=1.0, has_saved_view=false,
+  scroll_x_qn=0, scroll_y_px=0, px_per_qn=93.047827921282, v_scale=1.2839025177495, has_saved_view=false,
   row_y={}, row_h={}, total_h=0,
   drag=nil, marquee=nil, hover_pitch=nil, hover_alt_seam=nil, last_mouse_cap=0,
   ui_controls={}, active_slider=nil, hscroll_geom=nil, vscroll_geom=nil, curve_handles={},
@@ -222,6 +228,7 @@ function state.load_session_view()
 end
 local function save_global_prefs()
   local s = function(k, v) reaper.SetExtState(EXT_GLOBAL_SEC, k, tostring(v), true) end
+  s("record_device",state.record_device); s("record_channel",state.record_channel); s("record_mode",state.record_mode); s("record_quantize",state.record_quantize and "1" or "0")
   s("dark_mode", CONFIG.dark_mode and "1" or "0"); s("auto_scroll", state.auto_scroll and "1" or "0")
   s("use_frameless", state.use_frameless and "1" or "0"); s("phrase_paste_mode", state.phrase_paste_mode)
   s("loupe_size_pct_v2", state.loupe_size_pct); s("show_vel_lane", state.show_vel_lane and "1" or "0"); s("show_drawer", state.show_drawer and "1" or "0")
@@ -244,6 +251,8 @@ end
 
 local function load_global_prefs()
   local g = function(k) return reaper.GetExtState(EXT_GLOBAL_SEC, k) end
+  state.record_device=g("record_device") or ""; state.record_channel=clamp(math.floor(tonumber(g("record_channel")) or 0),0,16)
+  state.record_mode=g("record_mode")=="replace" and "replace" or "overdub"; state.record_quantize=g("record_quantize")=="1"
   if g("dark_mode")=="0" then CONFIG.dark_mode=false elseif g("dark_mode")=="1" then CONFIG.dark_mode=true end
   if g("auto_scroll")=="0" then state.auto_scroll=false elseif g("auto_scroll")=="1" then state.auto_scroll=true end
   if g("use_frameless")=="0" then state.use_frameless=false elseif g("use_frameless")=="1" then state.use_frameless=true end
@@ -260,14 +269,15 @@ local function load_global_prefs()
   local function rn(k, lo, hi, d) local v=tonumber(g(k)); return v and clamp(v, lo, hi) or d end
   state.loupe_size_pct = rn("loupe_size_pct_v2", 55, 145, 100)
   state.harm_h_frac = rn("harm_h_frac", 0.25, 1.0, 0.98)
-  state.harm_pad_l  = rn("harm_pad_l",  -4,   12,  2)
+  state.harm_pad_l  = rn("harm_pad_l",  -4,   12,  0)
   state.harm_pad_r  = rn("harm_pad_r",  -4,   12,  0)
   state.harm_round  = rn("harm_round",  0,    12,  4)
   state.note_h_frac = rn("note_h_frac", 0.25, 1.0, 0.74)
-  state.note_pad_l  = rn("note_pad_l",  -4,   12,  1)
-  state.note_pad_r  = rn("note_pad_r",  -4,   12,  2)
+  state.note_pad_l  = rn("note_pad_l",  -4,   12,  0)
+  state.note_pad_r  = rn("note_pad_r",  -4,   12, -1)
   state.note_round_frac = rn("note_round_frac", 0.0, 0.50, 0)
-  if g("view_mode")=="diatonic" or g("view_mode")=="chromatic" then state.view_mode=g("view_mode") end
+  -- Diatonic on a fresh installation; remember the last mode for new projects.
+  local vm=g("view_mode"); if vm=="diatonic" or vm=="chromatic" then state.view_mode=vm end
   if g("mpe_enabled")=="0" then state.mpe_enabled=false elseif g("mpe_enabled")=="1" then state.mpe_enabled=true end
   local mbr=tonumber(g("mpe_bend_range")); if mbr and (mbr==2 or mbr==12 or mbr==24 or mbr==48) then state.mpe_bend_range=mbr end
   local wx, wy, ww, wh = tonumber(g("win_x")), tonumber(g("win_y")), tonumber(g("win_w")), tonumber(g("win_h"))
@@ -276,8 +286,8 @@ local function load_global_prefs()
   state.px_per_qn=clamp(tonumber(g("px_per_qn")) or state.px_per_qn,20,480)
   state.v_scale=clamp(tonumber(g("v_scale")) or state.v_scale,0.45,3.0)
   local function rm(k, d) local v=g(k); return (v and v~="") and v or d end
-  state.wheel_mods.v_scroll=rm("mod_vscroll","None"); state.wheel_mods.h_scroll=rm("mod_hscroll","Shift")
-  state.wheel_mods.h_zoom=rm("mod_hzoom","Ctrl"); state.wheel_mods.v_zoom=rm("mod_vzoom","Alt")
+  state.wheel_mods.v_scroll=rm("mod_vscroll","Shift"); state.wheel_mods.h_scroll=rm("mod_hscroll","None")
+  state.wheel_mods.h_zoom=rm("mod_hzoom","Alt"); state.wheel_mods.v_zoom=rm("mod_vzoom","Ctrl")
 end
 
 local function make_default_note(args)
@@ -317,9 +327,9 @@ local function save_project_state()
     view_mode=state.view_mode, tonic_pc=state.tonic_pc, mode_idx=state.mode_idx, sync_key_from_gmem=state.sync_key_from_gmem,
     performance_nudge_ms=state.performance_nudge_ms, in_scale_h=state.in_scale_h, groove_enabled=state.groove_enabled, groove_unit=state.groove_unit,
     swing_from_gmem=state.swing_from_gmem, swing_pct=state.swing_pct, swing_div=state.swing_div,
-    harmony_source=state.harmony_source, clip_guides=state.clip_guides,
+    harmony_source=state.harmony_source, clip_guides=state.clip_guides, harmony_track_guid=state.harmony_track_guid,
     scroll_x_qn=state.scroll_x_qn, scroll_y_px=state.scroll_y_px, px_per_qn=state.px_per_qn, v_scale=state.v_scale,
-    sections=sec_data, notes=note_data, cc_events=state.cc_events, pc_events=state.pc_events, manual_harmony_notes=state.manual_harmony_notes,
+    sections=sec_data, notes=note_data, cc_events=state.cc_events, pc_events=state.pc_events, manual_harmony_notes=state.manual_harmony_notes, harmony_exclusions=state.harmony_exclusions,
   }))
 end
 
@@ -330,21 +340,21 @@ local function load_project_state()
   state.next_note_id=data.next_note_id or 1; state.next_section_seq=data.next_section_seq or 1
   state.next_cc_id=data.next_cc_id or 1; state.next_pc_id=data.next_pc_id or 1
   if data.lane_mode=="velocity" or data.lane_mode=="cc" or data.lane_mode=="pc" then state.lane_mode=data.lane_mode end
-  if data.lane_cc_num~=nil then state.lane_cc_num=clamp(math.floor(tonumber(data.lane_cc_num) or 1),0,127) end
+  if data.lane_cc_num~=nil then state.lane_cc_num=clamp(math.floor(tonumber(data.lane_cc_num) or state.lane_cc_num),0,127) end
   state.selected_section_uid=data.selected_section_uid; state.output_track_guid=data.output_track_guid or ""
   state.auto_arm_preview=(data.auto_arm_preview==true)
   if data.commit_state then state.commit_state=data.commit_state end; if data.audition_mode then state.audition_mode=data.audition_mode end
   if data.mpe_enabled~=nil then state.mpe_enabled=data.mpe_enabled end; if data.mpe_bend_range then state.mpe_bend_range=data.mpe_bend_range end
   state.midi_output_chan=clamp(math.floor(tonumber(data.midi_output_chan) or 0),0,15)
   state.instrument_bend_verified=(data.instrument_bend_verified==true)
-  if data.view_mode then state.view_mode=data.view_mode end; if data.tonic_pc~=nil then state.tonic_pc=data.tonic_pc end
+  if data.view_mode=="diatonic" or data.view_mode=="chromatic" then state.view_mode=data.view_mode end; if data.tonic_pc~=nil then state.tonic_pc=data.tonic_pc end
   if data.mode_idx~=nil then state.mode_idx=data.mode_idx end; if data.sync_key_from_gmem~=nil then state.sync_key_from_gmem=data.sync_key_from_gmem end
   if data.in_scale_h then state.in_scale_h=data.in_scale_h end
-  state.performance_nudge_ms=clamp(tonumber(data.performance_nudge_ms) or 0,-50,50)
+  state.performance_nudge_ms=clamp(tonumber(data.performance_nudge_ms) or state.performance_nudge_ms,-100,100)
   if data.groove_enabled~=nil then state.groove_enabled=data.groove_enabled end; if data.groove_unit then state.groove_unit=data.groove_unit end
   if data.swing_from_gmem~=nil then state.swing_from_gmem=data.swing_from_gmem end
   if data.swing_pct~=nil then state.swing_pct=data.swing_pct end; if data.swing_div~=nil then state.swing_div=data.swing_div end
-  if data.harmony_source then state.harmony_source=data.harmony_source end; if data.clip_guides then state.clip_guides=data.clip_guides end
+  if data.harmony_source then state.harmony_source=data.harmony_source end; if data.clip_guides then state.clip_guides=data.clip_guides end; state.harmony_track_guid=data.harmony_track_guid or ""
   if data.scroll_x_qn then state.scroll_x_qn=data.scroll_x_qn; state.has_saved_view=true end
   if data.scroll_y_px then state.scroll_y_px=data.scroll_y_px; state.has_saved_view=true end
   if data.px_per_qn then state.px_per_qn=clamp(data.px_per_qn,20,480) end; if data.v_scale then state.v_scale=clamp(data.v_scale,0.45,3.0) end
@@ -353,7 +363,7 @@ local function load_project_state()
     table.insert(state.sections,{uid=s.uid,markrgn_num=s.markrgn_num,name=s.name or "Section",start_qn=s.start_qn or 0,end_qn=s.end_qn or 16,
       prev_start_qn=s.start_qn or 0,prev_end_qn=s.end_qn or 16,pos_sec=reaper.TimeMap2_QNToTime(0,s.start_qn or 0),bar_qn=s.bar_qn or 4.0,rgb=s.rgb or {0.45,0.52,0.62},deleted=s.deleted or false,overflow_cnt=0})
   end end
-  state.notes={}
+  state.notes={}; state.invalidate_note_index()
   if data.notes then for _, n in ipairs(data.notes) do
     local out_st = n.out_st or ((n.bend_st or 0) + (n.bend_cents or 0)/100.0)
     table.insert(state.notes, make_default_note({id=n.id,muted=n.muted,start_qn=n.start_qn,end_qn=n.end_qn,pitch=n.pitch,vel=n.vel,chan=n.chan,
@@ -373,7 +383,9 @@ local function load_project_state()
     table.insert(state.pc_events, { id=id, qn=math.max(0, tonumber(e.qn) or 0), prog=clamp(math.floor(tonumber(e.prog) or 0),0,127), section_uid=e.section_uid, section_override=e.section_override or false })
     if id >= state.next_pc_id then state.next_pc_id = id + 1 end
   end end
+  state.sort_cc_events(); state.sort_pc_events()
   if data.manual_harmony_notes then state.manual_harmony_notes = data.manual_harmony_notes end
+  state.harmony_exclusions=type(data.harmony_exclusions)=="table" and data.harmony_exclusions or {}
   return true
 end
 
@@ -468,8 +480,34 @@ local function find_section_at_qn(qn) for _, s in ipairs(state.sections) do if n
 --------------------------------------------------------------------------------
 -- 6. MPE MODEL, VIBRATO PATTERNS (<, >, <>), CHAINS & GROOVE/SWING
 --------------------------------------------------------------------------------
-local function get_note_by_id(id) if not id then return nil end; for _, n in ipairs(state.notes) do if n.id == id then return n end end; return nil end
-local function get_incoming_note(note_id) if not note_id then return nil end; for _, n in ipairs(state.notes) do if n.connect_to_id == note_id then return n end end; return nil end
+-- Cache the note graph until its structure changes. Preserve first-match semantics.
+function state.invalidate_note_index()
+  state.note_by_id, state.note_inc_by_id, state.note_index_source = nil, nil, nil
+end
+function state.rebuild_note_index()
+  local by_id, incoming = {}, {}
+  for _, n in ipairs(state.notes) do
+    if n.id ~= nil and by_id[n.id] == nil then by_id[n.id] = n end
+    if n.connect_to_id and incoming[n.connect_to_id] == nil then incoming[n.connect_to_id] = n end
+  end
+  state.note_by_id, state.note_inc_by_id = by_id, incoming
+  state.note_index_source, state.note_index_count = state.notes, #state.notes
+end
+function state.ensure_note_index()
+  if not state.note_by_id or state.note_index_source ~= state.notes or state.note_index_count ~= #state.notes then
+    state.rebuild_note_index()
+  end
+end
+local function get_note_by_id(id)
+  if not id then return nil end
+  state.ensure_note_index()
+  return state.note_by_id[id]
+end
+local function get_incoming_note(note_id)
+  if not note_id then return nil end
+  state.ensure_note_index()
+  return state.note_inc_by_id[note_id]
+end
 local function get_chain_root(note) local c,g=note,0; while c and g<64 do local i=get_incoming_note(c.id); if not i then return c end; c=i; g=g+1 end; return note end
 local function get_chain_nodes(root) local ns,s,c={},{},root; while c and not s[c.id] do s[c.id]=true; table.insert(ns,c); c=get_note_by_id(c.connect_to_id) end; return ns end
 local function is_green_positioned(n) return math.abs(n.pre_st or 0.0) > 0.01 or math.abs((n.t1 or 0.05) - 0.05) > 0.005 end
@@ -501,10 +539,11 @@ local function can_connect_notes(src, dst)
   return true, nil
 end
 
-local function connect_notes(src, dst) src.connect_to_id = dst.id; src.out_st = 0.0; dst.pre_st = 0.0; dst.t2 = 0.0 end
+local function connect_notes(src, dst) src.connect_to_id = dst.id; src.out_st = 0.0; dst.pre_st = 0.0; dst.t2 = 0.0; state.invalidate_note_index() end
 local function disconnect_note_outgoing(src)
   local dst = get_note_by_id(src.connect_to_id); src.connect_to_id = nil; src.t4 = 0.95; src.out_st = 0.0
   if dst then dst.t1 = 0.05; dst.pre_st = 0.0; if (dst.t2 or 0) < 0.15 then dst.t2 = math.min(0.35, (dst.t3 or 0.65) - 0.06) end end
+  state.invalidate_note_index()
 end
 local function get_chain_span_qn(root) local ns = get_chain_nodes(root); return root.start_qn, math.max(root.end_qn, ns[#ns].end_qn) end
 
@@ -648,7 +687,7 @@ end
 
 function state.sort_cc_events()
   table.sort(state.cc_events, function(a, b)
-    if math.abs(a.qn - b.qn) > 1e-6 then return a.qn < b.qn end
+    if a.qn ~= b.qn then return a.qn < b.qn end
     if a.cc ~= b.cc then return a.cc < b.cc end
     return a.id < b.id
   end)
@@ -656,7 +695,7 @@ end
 
 function state.sort_pc_events()
   table.sort(state.pc_events, function(a, b)
-    if math.abs(a.qn - b.qn) > 1e-6 then return a.qn < b.qn end
+    if a.qn ~= b.qn then return a.qn < b.qn end
     return a.id < b.id
   end)
 end
@@ -759,7 +798,6 @@ function state.upsert_pc_event(qn, prog, merge_tol_qn)
 end
 
 function state.get_pedal_state_at(qn, inclusive)
-  state.sort_cc_events()
   local v = 0
   for _, e in ipairs(state.cc_events) do
     if e.cc == 64 then
@@ -790,7 +828,6 @@ function state.set_pedal_range(s_qn, e_qn, is_down)
 end
 
 function state.get_pedal_segments(view_start_qn, view_end_qn)
-  state.sort_cc_events()
   local segs, cur_down, cur_start = {}, false, 0
   for _, e in ipairs(state.cc_events) do
     if e.cc == 64 then
@@ -808,10 +845,33 @@ function state.get_pedal_segments(view_start_qn, view_end_qn)
   if cur_down then
     local tail_end = math.max(view_end_qn, get_max_timeline_qn())
     if tail_end > view_start_qn and cur_start < view_end_qn then
-      segs[#segs+1] = { start_qn=cur_start, end_qn=tail_end }
+      segs[#segs+1] = { start_qn=cur_start, end_qn=tail_end, open_end=true }
     end
   end
   return segs
+end
+
+function state.find_pedal_edge(mx, left_x, right_x)
+  local best, best_edge, best_dist = nil, nil, math.huge
+  local segs = state.get_pedal_segments(0,math.max(get_max_timeline_qn(),screen_x_to_qn(right_x)))
+  for i,seg in ipairs(segs) do
+    local sx,ex=qn_to_screen_x(seg.start_qn),qn_to_screen_x(seg.end_qn)
+    local edge_w=math.min(6,(ex-sx)/3)
+    local edge,dist
+    if sx>=left_x and sx<=right_x and math.abs(mx-sx)<=edge_w then
+      edge,dist="start",math.abs(mx-sx)
+    elseif not seg.open_end and ex>=left_x and ex<=right_x and math.abs(mx-ex)<=edge_w then
+      edge,dist="end",math.abs(mx-ex)
+    elseif mx>=sx and mx<ex then
+      edge,dist="body",7
+    end
+    if edge and dist<best_dist then
+      best,best_edge,best_dist=seg,edge,dist
+      best.prev_end=segs[i-1] and segs[i-1].end_qn or nil
+      best.next_start=segs[i+1] and segs[i+1].start_qn or nil
+    end
+  end
+  return best,best_edge
 end
 
 function state.clear_pedal_span_at(qn)
@@ -936,7 +996,8 @@ local function write_section_clips_to_track(target_track, ext_key, store_lossles
       local min_sec, max_sec, root_timings = sec and sec.pos_sec or math.huge, sec and reaper.TimeMap2_QNToTime(0, sec.end_qn) or 0, {}
       for _, r in ipairs(roots) do
         local rs, re = get_chain_span_qn(r); local off = compute_groove_swing_offset_qn(rs)
-        local osq, oeq = math.max(0, rs + off), math.max(0.05, re + off)
+        local osq = math.max(0, rs + off)
+        local oeq = math.max(osq + math.min(0.001, math.max(1e-6,re-rs)), re + off)
         local oss, oes = reaper.TimeMap2_QNToTime(0, osq), reaper.TimeMap2_QNToTime(0, oeq); local reset_sec = oes
         if note_or_chain_has_bend(r) then
           local nxt_s = find_next_start_sec(r.chan, oes - 0.005)
@@ -975,6 +1036,8 @@ local function write_section_clips_to_track(target_track, ext_key, store_lossles
         for i = cc - 1, 0, -1 do reaper.MIDI_DeleteCC(tk, i) end
         for _, root in ipairs(roots) do
           local rt = root_timings[root.id]; local sp, ep = reaper.MIDI_GetPPQPosFromProjQN(tk, rt.out_s_qn), reaper.MIDI_GetPPQPosFromProjQN(tk, rt.out_e_qn)
+          -- Very short free-time notes must still occupy at least one MIDI tick.
+          ep=math.max(sp+1,ep)
           reaper.MIDI_InsertNote(tk, false, root.muted, sp, ep, root.chan, root.pitch, clamp(root.vel, 1, 127), true)
           if note_or_chain_has_bend(root) then
             local steps = clamp(math.floor(math.max(0.02, rt.out_e_sec - rt.out_s_sec) * 80), 24, 240)
@@ -1032,11 +1095,16 @@ local function clear_committed_clips_from_output_track()
   reaper.Undo_EndBlock("N2N Topline: Clear Committed Clips", -1); state.status_msg = string.format("Cleared %d N2N committed clip(s)", rem)
 end
 
-local function load_midi_from_track(tr, mode)
-  if not tr or not reaper.ValidatePtr2(0, tr, "MediaTrack*") then return end
+-- Declare before import so Lua resolves the local helper rather than a nil global.
+local function compute_section_overflows()
+  for _, sec in ipairs(state.sections) do local ov = 0; for _, n in ipairs(state.notes) do if n.section_uid == sec.uid and n.end_qn > sec.end_qn + 1e-4 then ov = ov + 1 end end; sec.overflow_cnt = ov end
+end
+
+local function load_midi_from_track(tr, mode, items)
+  if not items and (not tr or not reaper.ValidatePtr2(0,tr,"MediaTrack*")) then return end
   local imported, imp_cc, imp_pc, lossless_cnt = {}, {}, {}, 0
-  for i = 0, reaper.CountTrackMediaItems(tr) - 1 do
-    local it = reaper.GetTrackMediaItem(tr, i); local ok_m, m_str = reaper.GetSetMediaItemInfo_String(it, "P_EXT:N2N_TOPLINE_NOTES", "", false)
+  for i=0,(items and #items or reaper.CountTrackMediaItems(tr))-1 do
+    local it=items and items[i+1] or reaper.GetTrackMediaItem(tr,i); local ok_m, m_str = reaper.GetSetMediaItemInfo_String(it, "P_EXT:N2N_TOPLINE_NOTES", "", false)
     local ok_cp, cp_str = reaper.GetSetMediaItemInfo_String(it, "P_EXT:N2N_TOPLINE_CC_PC", "", false)
     local m_tbl = (ok_m and m_str ~= "") and deserialize_table(m_str) or nil
     local cp_tbl = (ok_cp and cp_str ~= "") and deserialize_table(cp_str) or nil
@@ -1087,7 +1155,8 @@ local function load_midi_from_track(tr, mode)
           for ni = 0, nc - 1 do
             local nok, _, muted, sp, ep, chan, pitch, vel = reaper.MIDI_GetNote(tk, ni)
             if nok then
-              local sq = reaper.MIDI_GetProjQNFromPPQPos(tk, sp); local eq = math.max(sq + 0.0625, reaper.MIDI_GetProjQNFromPPQPos(tk, ep))
+              local sq = reaper.MIDI_GetProjQNFromPPQPos(tk, sp); local eq = reaper.MIDI_GetProjQNFromPPQPos(tk, ep)
+              if eq<=sq then eq=sq+0.001 end
               local sec = (ok_c and cuid ~= "" and get_section_by_uid(cuid)) or find_section_at_qn(sq); local ps, os = 0.0, 0.0
               for _, pb in ipairs(pb_ev) do if pb.ch == chan then if math.abs(pb.qn - sq) < 0.05 then ps = pb.st end; if math.abs(pb.qn - eq) < 0.05 then os = pb.st end end end
               table.insert(imported, make_default_note({ id=state.next_note_id, selected=true, muted=muted, start_qn=sq, end_qn=eq, pitch=pitch, vel=clamp(vel,1,127), chan=chan,
@@ -1107,9 +1176,10 @@ local function load_midi_from_track(tr, mode)
     for _, ce in ipairs(imp_cc) do table.insert(state.cc_events, ce) end
     for _, pe in ipairs(imp_pc) do table.insert(state.pc_events, pe) end
   end
-  state.sort_cc_events(); state.sort_pc_events()
-  local _, tn = reaper.GetTrackName(tr); compute_section_overflows(); sync_section_clips()
+  state.invalidate_note_index(); state.sort_cc_events(); state.sort_pc_events()
+  local tn="Selected MIDI clips"; if tr then local _,name=reaper.GetTrackName(tr); tn=name end; compute_section_overflows(); sync_section_clips()
   state.status_msg = string.format("Loaded %d note(s), %d CC, %d PC (%s%s) from [%s]", #imported, #imp_cc, #imp_pc, mode, lossless_cnt > 0 and ", lossless MPE" or "", tn)
+  return true
 end
 
 local function write_vlq(val)
@@ -1198,16 +1268,12 @@ local function migrate_legacy_hidden_clip_if_needed()
       reaper.DeleteTrackMediaItem(htr, it); migrated = true
     end
   end
-  if migrated then sync_section_clips() end
+  if migrated then state.invalidate_note_index(); sync_section_clips() end
 end
 
 --------------------------------------------------------------------------------
 -- 8. SECTIONS, CHORD CHARTS & OUTPUT TRACK
 --------------------------------------------------------------------------------
-local function compute_section_overflows()
-  for _, sec in ipairs(state.sections) do local ov = 0; for _, n in ipairs(state.notes) do if n.section_uid == sec.uid and n.end_qn > sec.end_qn + 1e-4 then ov = ov + 1 end end; sec.overflow_cnt = ov end
-end
-
 local function refresh_regions_and_sections()
   local reaper_regs, idx = {}, 0
   while true do
@@ -1230,7 +1296,7 @@ local function refresh_regions_and_sections()
     if found_s then
       matched_sec[found_s.uid] = true; local delta = rr.start_qn - (found_s.prev_start_qn or found_s.start_qn)
       if math.abs(delta) > 1e-4 then
-        for _, n in ipairs(state.notes) do if n.section_uid == found_s.uid then n.start_qn = math.max(0, n.start_qn + delta); n.end_qn = math.max(n.start_qn + 0.0625, n.end_qn + delta) end end
+        for _, n in ipairs(state.notes) do if n.section_uid == found_s.uid then local dur=n.end_qn-n.start_qn; n.start_qn = math.max(0, n.start_qn + delta); n.end_qn = n.start_qn+math.max(1e-6,dur) end end
         for _, ce in ipairs(state.cc_events) do if ce.section_uid == found_s.uid then ce.qn = math.max(0, ce.qn + delta) end end
         for _, pe in ipairs(state.pc_events) do if pe.section_uid == found_s.uid then pe.qn = math.max(0, pe.qn + delta) end end
         notes_shifted = true
@@ -1256,7 +1322,7 @@ local function refresh_regions_and_sections()
   end
   table.sort(state.sections, function(a, b) return a.start_qn < b.start_qn end); compute_section_overflows()
   if shortened_warn and shortened_warn.overflow_cnt > 0 then state.status_msg = string.format("Warning: '%s' shortened; %d note(s) overflow", shortened_warn.name, shortened_warn.overflow_cnt) end
-  if notes_shifted then sync_section_clips() end
+  if notes_shifted then state.sort_cc_events(); state.sort_pc_events(); sync_section_clips() end
   local ok_sel = false; for _, s in ipairs(state.sections) do if not s.deleted and s.uid == state.selected_section_uid then ok_sel = true break end end
   if not ok_sel then state.selected_section_uid = nil; for _, s in ipairs(state.sections) do if not s.deleted then state.selected_section_uid = s.uid break end end end
 end
@@ -1437,7 +1503,7 @@ end
 local function check_preview_arm_hint()
   if state.output_track and reaper.ValidatePtr2(0, state.output_track, "MediaTrack*") and not state.auto_arm_preview then
     if reaper.GetMediaTrackInfo_Value(state.output_track, "I_RECARM") == 0 or reaper.GetMediaTrackInfo_Value(state.output_track, "I_RECMON") == 0 then
-      state.status_msg = "Hint: Arm & Monitor output track (or enable Auto-Arm in Out:) for click sound"
+      state.status_msg = "Hint: Arm & Monitor output track (or enable Auto-Arm in Outputs) for click sound"
     end
   end
 end
@@ -1458,6 +1524,10 @@ end
 local function on_script_exit()
   if hub_exited then return end
   hub_exited=true
+  if state.live_record and state.finish_live_record then
+    if reaper.EnumProjects(-1,"")==owner_project then reaper.OnStopButton() end
+    state.finish_live_record()
+  end
   if reaper.GetExtState(HUB_EXT_SEC,"owner")==hub_token then
     reaper.DeleteExtState(HUB_EXT_SEC,"owner",false)
     reaper.DeleteExtState(HUB_EXT_SEC,"heartbeat",false)
@@ -1555,16 +1625,74 @@ local function read_gmem_harmony(force_report)
   if count > 0 then state.status_msg = string.format("N2N Pref: %d harmony guides (1=%s)", #guides, CONFIG.note_names[state.gmem_tonic_pc+1]) end; return true
 end
 
-local function pull_clip_as_harmony_guides()
-  local item = reaper.GetSelectedMediaItem(0, 0); local tk = item and reaper.GetActiveTake(item)
-  if not tk or not reaper.TakeIsMIDI(tk) then local ed = reaper.MIDIEditor_GetActive(); tk = ed and reaper.MIDIEditor_GetTake(ed) end
-  if not tk or not reaper.TakeIsMIDI(tk) then state.status_msg = "No MIDI clip selected" return false end
-  local guides, _, nc = {}, reaper.MIDI_CountEvts(tk)
-  for i = 0, nc - 1 do
-    local ok, _, muted, sp, ep, _, pitch, vel = reaper.MIDI_GetNote(tk, i)
-    if ok and not muted then local rs, re = reaper.MIDI_GetProjQNFromPPQPos(tk, sp), reaper.MIDI_GetProjQNFromPPQPos(tk, ep); if re > rs then local sq = round_guide_start_to_32nd(rs); table.insert(guides, {pitch=pitch,pc=pitch%12,vel=vel,start_qn=sq,end_qn=math.max(sq+0.125, re)}) end end
+function state.selected_midi_items()
+  local items={}
+  for i=0,reaper.CountSelectedMediaItems(owner_project)-1 do
+    local it=reaper.GetSelectedMediaItem(owner_project,i)
+    local tk=it and reaper.GetActiveTake(it)
+    if tk and reaper.TakeIsMIDI(tk) and reaper.GetMediaItemTrack(it)~=state.hidden_track then items[#items+1]=it end
   end
-  state.clip_guides, state.harmony_source = guides, "clip_pulled"; save_project_state(); state.status_msg = string.format("Pulled %d Mid-Layer harmony guides", #guides); return true
+  if #items==0 then
+    local ed=reaper.MIDIEditor_GetActive(); local tk=ed and reaper.MIDIEditor_GetTake(ed)
+    local it=tk and reaper.GetMediaItemTake_Item(tk)
+    if it and reaper.TakeIsMIDI(tk) and reaper.GetMediaItemTrack(it)~=state.hidden_track then items[1]=it end
+  end
+  return items
+end
+function state.pull_harmony_items(items,tr)
+  local guides={}
+  for _,it in ipairs(items) do
+    local tk=reaper.GetActiveTake(it)
+    if tk and reaper.TakeIsMIDI(tk) and reaper.GetMediaItemInfo_Value(it,"B_MUTE")==0 then
+      local start_sec=reaper.GetMediaItemInfo_Value(it,"D_POSITION")
+      local a=reaper.TimeMap2_timeToQN(owner_project,start_sec)
+      local b=reaper.TimeMap2_timeToQN(owner_project,start_sec+reaper.GetMediaItemInfo_Value(it,"D_LENGTH"))
+      local _,nc=reaper.MIDI_CountEvts(tk)
+      local loop=reaper.GetMediaItemInfo_Value(it,"B_LOOPSRC")~=0
+      local src=reaper.GetMediaItemTake_Source(tk)
+      local slen,isqn=reaper.GetMediaSourceLength(src)
+      -- MIDI source length is in quarter notes when isqn is true.
+      local period=loop and isqn and slen/math.max(0.001,reaper.GetMediaItemTakeInfo_Value(tk,"D_PLAYRATE")) or 0
+      for i=0,nc-1 do
+        local ok,_,muted,sp,ep,_,pitch,vel=reaper.MIDI_GetNote(tk,i)
+        if ok and not muted then
+          local rs,re=reaper.MIDI_GetProjQNFromPPQPos(tk,sp),reaper.MIDI_GetProjQNFromPPQPos(tk,ep)
+          local function add(x,y)
+            x,y=math.max(a,x),math.min(b,y)
+            if y>x then guides[#guides+1]={pitch=pitch,pc=pitch%12,vel=vel,start_qn=x,end_qn=y} end
+          end
+          if period>1e-6 then
+            local first=math.floor((a-re)/period)+1
+            local last=math.ceil((b-rs)/period)-1
+            for k=first,last do add(rs+k*period,re+k*period) end
+          else add(rs,re) end
+        end
+      end
+    end
+  end
+  if #guides==0 then state.status_msg="No unmuted MIDI harmony found; previous guides retained."; return false end
+  state.clip_guides=guides
+  state.harmony_source=tr and "track_pulled" or "clip_pulled"
+  state.harmony_track_guid=tr and reaper.GetTrackGUID(tr) or ""
+  save_project_state()
+  state.status_msg=string.format("Loaded %d harmony guides",#guides)
+  return true
+end
+local function pull_clip_as_harmony_guides()
+  return state.pull_harmony_items(state.selected_midi_items())
+end
+function state.pull_track_as_harmony_guides(tr)
+  if not tr or not reaper.ValidatePtr2(owner_project,tr,"MediaTrack*") or tr==state.hidden_track then return false end
+  local items={}
+  for i=0,reaper.CountTrackMediaItems(tr)-1 do items[#items+1]=reaper.GetTrackMediaItem(tr,i) end
+  return state.pull_harmony_items(items,tr)
+end
+function state.refresh_track_harmony()
+  for i=0,reaper.CountTracks(owner_project)-1 do
+    local tr=reaper.GetTrack(owner_project,i)
+    if reaper.GetTrackGUID(tr)==state.harmony_track_guid then return state.pull_track_as_harmony_guides(tr) end
+  end
+  state.status_msg="Harmony source track no longer exists; previous guides retained."
 end
 
 --------------------------------------------------------------------------------
@@ -1581,25 +1709,74 @@ local function clone_notes_list(list)
   return out
 end
 
+-- Planning ranges are separate from the source harmony and never modify it.
+function state.clone_harmony_ranges(list)
+  local out={}
+  for _,g in ipairs(list or {}) do
+    local c={}; for k,v in pairs(g) do c[k]=v end
+    out[#out+1]=c
+  end
+  return out
+end
+function state.subtract_harmony_range(list,pc,s,e)
+  local out={}
+  for _,g in ipairs(list) do
+    if g.pc~=pc or g.end_qn<=s or g.start_qn>=e then out[#out+1]=g
+    else
+      if g.start_qn<s then local c={}; for k,v in pairs(g) do c[k]=v end; c.end_qn=s; out[#out+1]=c end
+      if g.end_qn>e then local c={}; for k,v in pairs(g) do c[k]=v end; c.start_qn=e; out[#out+1]=c end
+    end
+  end
+  return out
+end
+function state.add_harmony_range(list,p,s,e)
+  local pc=p%12
+  local out={}
+  -- Sort only on editing, and merge touching spans of the same pitch class.
+  local sorted=state.clone_harmony_ranges(list)
+  sorted[#sorted+1]={pc=pc,pitch=p,start_qn=s,end_qn=e}
+  table.sort(sorted,function(a,b) if a.pc~=b.pc then return a.pc<b.pc end return a.start_qn<b.start_qn end)
+  for _,g in ipairs(sorted) do
+    local last=out[#out]
+    if last and last.pc==g.pc and g.start_qn<=last.end_qn+1e-7 then last.end_qn=math.max(last.end_qn,g.end_qn)
+    else out[#out+1]=g end
+  end
+  return out
+end
+function state.paint_harmony_range(d,s,e)
+  local pc=d.pitch%12
+  if d.erase then
+    state.manual_harmony_notes=state.subtract_harmony_range(d.orig_add,pc,s,e)
+    state.harmony_exclusions=state.add_harmony_range(d.orig_exclude,d.pitch,s,e)
+  else
+    state.harmony_exclusions=state.subtract_harmony_range(d.orig_exclude,pc,s,e)
+    state.manual_harmony_notes=state.add_harmony_range(d.orig_add,d.pitch,s,e)
+  end
+end
+
 local function push_undo()
-  table.insert(state.undo_stack, { notes=clone_notes_list(state.notes), cc_events=state.clone_cc_list(), pc_events=state.clone_pc_list() })
+  table.insert(state.undo_stack, { notes=clone_notes_list(state.notes), cc_events=state.clone_cc_list(), pc_events=state.clone_pc_list(), manual_harmony_notes=state.clone_harmony_ranges(state.manual_harmony_notes), harmony_exclusions=state.clone_harmony_ranges(state.harmony_exclusions) })
   if #state.undo_stack > 60 then table.remove(state.undo_stack, 1) end
   state.redo_stack = {}
 end
 local function pop_undo()
   if #state.undo_stack == 0 then return end
-  table.insert(state.redo_stack, { notes=clone_notes_list(state.notes), cc_events=state.clone_cc_list(), pc_events=state.clone_pc_list() })
+  table.insert(state.redo_stack, { notes=clone_notes_list(state.notes), cc_events=state.clone_cc_list(), pc_events=state.clone_pc_list(), manual_harmony_notes=state.clone_harmony_ranges(state.manual_harmony_notes), harmony_exclusions=state.clone_harmony_ranges(state.harmony_exclusions) })
   local snap = table.remove(state.undo_stack)
   if snap.notes then state.notes = snap.notes; state.cc_events = snap.cc_events or {}; state.pc_events = snap.pc_events or {}
+    state.manual_harmony_notes=snap.manual_harmony_notes or {}; state.harmony_exclusions=snap.harmony_exclusions or {}
   else state.notes = snap end
+  state.invalidate_note_index(); state.sort_cc_events(); state.sort_pc_events()
   compute_section_overflows(); sync_section_clips(); state.status_msg = "Undo"
 end
 local function pop_redo()
   if #state.redo_stack == 0 then return end
-  table.insert(state.undo_stack, { notes=clone_notes_list(state.notes), cc_events=state.clone_cc_list(), pc_events=state.clone_pc_list() })
+  table.insert(state.undo_stack, { notes=clone_notes_list(state.notes), cc_events=state.clone_cc_list(), pc_events=state.clone_pc_list(), manual_harmony_notes=state.clone_harmony_ranges(state.manual_harmony_notes), harmony_exclusions=state.clone_harmony_ranges(state.harmony_exclusions) })
   local snap = table.remove(state.redo_stack)
   if snap.notes then state.notes = snap.notes; state.cc_events = snap.cc_events or {}; state.pc_events = snap.pc_events or {}
+    state.manual_harmony_notes=snap.manual_harmony_notes or {}; state.harmony_exclusions=snap.harmony_exclusions or {}
   else state.notes = snap end
+  state.invalidate_note_index(); state.sort_cc_events(); state.sort_pc_events()
   compute_section_overflows(); sync_section_clips(); state.status_msg = "Redo"
 end
 local function get_selected_notes() local r = {}; for _, n in ipairs(state.notes) do if n.selected then table.insert(r, n) end end; return r end
@@ -1615,7 +1792,7 @@ end
 
 local function remove_note_by_index(idx)
   local v = state.notes[idx]; if not v then return end
-  if v.connect_to_id then disconnect_note_outgoing(v) end; local inc = get_incoming_note(v.id); if inc then disconnect_note_outgoing(inc) end; table.remove(state.notes, idx)
+  if v.connect_to_id then disconnect_note_outgoing(v) end; local inc = get_incoming_note(v.id); if inc then disconnect_note_outgoing(inc) end; table.remove(state.notes, idx); state.invalidate_note_index()
 end
 
 local function get_repetition_start_qns(base_qn, sec, use_shift, use_ctrl)
@@ -1636,7 +1813,7 @@ end
 
 local function clear_all_content()
   if reaper.ShowMessageBox("Clear all notes, CCs, Pedal, Program Changes, and manual harmony guides in N2N Topline?\n\n(You can undo this with Ctrl+Z.)", "N2N Topline — Confirm Clear All", 4) ~= 6 then return end
-  push_undo(); state.notes = {}; state.cc_events = {}; state.pc_events = {}; state.manual_harmony_notes = {}; compute_section_overflows(); sync_section_clips(); state.status_msg = "Cleared all content"
+  push_undo(); state.notes = {}; state.invalidate_note_index(); state.cc_events = {}; state.pc_events = {}; state.manual_harmony_notes = {}; state.harmony_exclusions={}; compute_section_overflows(); sync_section_clips(); state.status_msg = "Cleared all content"
 end
 
 local function copy_notes_to_buf(src_notes, ref_qn)
@@ -1667,6 +1844,7 @@ local function paste_items_at_base(items, base_qn, target_sec_uid, sec_bounds)
     state.next_note_id = state.next_note_id + 1; table.insert(state.notes, n); created[i] = n
   end
   for i, c in ipairs(items) do if c.connect_to_idx and created[c.connect_to_idx] then created[i].connect_to_id = created[c.connect_to_idx].id end end
+  state.invalidate_note_index()
   return #created
 end
 
@@ -1700,7 +1878,7 @@ function state.capture_piano(pitch)
     local sec=find_section_at_qn(old.qn)
     push_undo()
     state.notes[#state.notes+1]=make_default_note({id=state.next_note_id,start_qn=old.qn,end_qn=math.max(old.qn+0.015625,q),pitch=old.pitch,vel=old.vel,section_uid=sec and sec.uid or state.selected_section_uid})
-    state.next_note_id=state.next_note_id+1; state.piano_capture=nil
+    state.invalidate_note_index(); state.next_note_id=state.next_note_id+1; state.piano_capture=nil
     compute_section_overflows()
     if rec then state.piano_capture_dirty=true; save_project_state()
     else state.piano_capture_dirty=nil; sync_section_clips() end
@@ -1869,9 +2047,61 @@ local function draw_slider(id, x, y, w, h, val, min_v, max_v, label, fmt, on_cha
   table.insert(state.ui_controls, { id=id, x=x, y=y, w=w, h=h, is_slider=true, min_v=min_v, max_v=max_v, on_change=on_change })
   local t = clamp((val - min_v) / (max_v - min_v), 0, 1)
   set_col(CONFIG.dark_mode and {0.22,0.24,0.29} or {0.88,0.90,0.93}); draw_filled_roundrect(x, y, w, h, 5)
-  set_col({0.26,0.52,0.85}, 0.85); draw_filled_roundrect(x, y, math.max(6, w*t), h, 5)
+  if id == "performance_nudge" then
+    local mid, pos = x + w * 0.5, x + w * t
+    if val ~= 0 then
+      set_col({0.26,0.52,0.85}, 0.85)
+      draw_filled_roundrect(math.min(mid, pos), y, math.abs(pos-mid), h, 3)
+    end
+    set_col(CONFIG.dark_mode and {0.75,0.78,0.84} or {0.38,0.40,0.44}, 0.9)
+    gfx.line(mid, y+1, mid, y+4); gfx.line(mid, y+h-5, mid, y+h-2)
+  else
+    set_col({0.26,0.52,0.85}, 0.85); draw_filled_roundrect(x, y, math.max(6, w*t), h, 5)
+  end
   set_col(CONFIG.dark_mode and {0.92,0.94,0.97} or {0.16,0.18,0.22}); gfx.setfont(1, "Segoe UI", 13)
-  draw_text_left(string.format(fmt or "%s: %.2f", label, val), x+7, y, w-14, h)
+  if id == "performance_nudge" then
+    draw_text_centered(string.format(fmt or "%s: %.2f", label, val), x+7, y, w-14, h)
+  else
+    draw_text_left(string.format(fmt or "%s: %.2f", label, val), x+7, y, w-14, h)
+  end
+end
+
+-- One visual width control with independently movable left and right edges.
+-- Each side has a centered factory-default mark, while retaining the old
+-- signed pixel-padding values and persisted preferences underneath.
+function state.draw_size_control(id,label,x,y,w,h,left_key,right_key,left_default,right_default)
+  local min_pad,max_pad = -4,12
+  local half = (w-106)*0.5
+  local lx,rx = x+6,x+w-half-6
+  local span = half-6
+  local function pad_to_t(p,d)
+    p=clamp(p,min_pad,max_pad)
+    if p<=d then return 0.5*(p-min_pad)/(d-min_pad) end
+    return 0.5+0.5*(p-d)/(max_pad-d)
+  end
+  local function t_to_pad(t,d)
+    return math.floor((t<=0.5 and lerp(min_pad,d,t*2) or lerp(d,max_pad,(t-0.5)*2))+0.5)
+  end
+  local lp=lx+span*pad_to_t(state[left_key],left_default)
+  local rp=rx+span*(1-pad_to_t(state[right_key],right_default))
+  set_col(CONFIG.dark_mode and {0.22,0.24,0.29} or {0.88,0.90,0.93})
+  draw_filled_roundrect(x,y,w,h,5)
+  set_col({0.26,0.52,0.85},0.85)
+  draw_filled_roundrect(lp,y+3,rp-lp,h-6,3)
+  -- Mark the normative start/end positions, not the mathematical zero padding.
+  set_col(CONFIG.dark_mode and {0.84,0.87,0.92} or {0.34,0.37,0.43})
+  for _,p in ipairs({lx+span*0.5,rx+span*0.5}) do
+    gfx.line(p,y+1,p,y+4); gfx.line(p,y+h-5,p,y+h-2)
+  end
+  set_col({0.3,0.9,0.7})
+  draw_filled_roundrect(lp-3,y+2,6,h-4,2)
+  draw_filled_roundrect(rp-3,y+2,6,h-4,2)
+  gfx.setfont(1,"Segoe UI",12); set_col({0.98,0.98,1.0})
+  draw_text_centered(label,x+half,y,w-half*2,h)
+  table.insert(state.ui_controls,{id=id.."_start",x=lx,y=y,w=span,h=h,is_slider=true,min_v=0,max_v=1,
+    on_change=function(t) state[left_key]=t_to_pad(t,left_default) end})
+  table.insert(state.ui_controls,{id=id.."_end",x=rx,y=y,w=span,h=h,is_slider=true,min_v=0,max_v=1,
+    on_change=function(t) state[right_key]=t_to_pad(1-t,right_default) end})
 end
 
 --------------------------------------------------------------------------------
@@ -1914,31 +2144,122 @@ function state.open_instrument()
     state.status_msg="Select an output track with an instrument first."
 end
 
+function state.menu_track_picker(title)
+  local tracks,labels={},{}
+  for i=0,reaper.CountTracks(owner_project)-1 do
+    local tr=reaper.GetTrack(owner_project,i); local _,tn=reaper.GetTrackName(tr)
+    if tn~=HIDDEN_TRACK_NAME then tracks[#tracks+1]=tr; labels[#labels+1]=string.format("%d: %s",i+1,(tn or ""):gsub("|","/")) end
+  end
+  if #tracks==0 then state.status_msg="No eligible tracks."; return nil end
+  local choice=gfx.showmenu(table.concat(labels,"|"))
+  return tracks[choice]
+end
+function state.import_input(tr,mode,items)
+  if mode=="replace" and (#state.notes>0 or #state.cc_events>0 or #state.pc_events>0) then
+    if reaper.ShowMessageBox("Replace editable Topline notes and controller data?\n\nThe source MIDI is not changed. Ctrl+Z can undo the import.","N2N Topline",4)~=6 then return end
+  end
+  if items and #items==0 then state.status_msg="Select MIDI clips first."; return end
+  push_undo(); load_midi_from_track(tr,mode,items)
+end
+function state.list_record_devices()
+  local devices={}
+  for i=0,reaper.GetNumMIDIInputs()-1 do
+    local ok,name=reaper.GetMIDIInputName(i,"")
+    if i<62 and ok and name and name~="" then devices[#devices+1]={id=i,name=name} end
+  end
+  return devices
+end
+function state.open_inputs_menu(bx,by,bw,bh)
+  if state.live_record then return end
+  gfx.x,gfx.y=bx,by+bh
+  local menu,actions={},{}
+  local function add(label,fn) menu[#menu+1]=label; actions[#actions+1]=fn end
+  local function choose_track(mode) local tr=state.menu_track_picker(); if tr then state.import_input(tr,mode) end end
+  add("Load MIDI from Track (Replace)...",function() choose_track("replace") end)
+  add("Load MIDI from Track (Merge)...",function() choose_track("merge") end)
+  add("Load Selected MIDI Clips (Replace)",function() state.import_input(nil,"replace",state.selected_midi_items()) end)
+  add("Load Selected MIDI Clips (Merge)",function() state.import_input(nil,"merge",state.selected_midi_items()) end)
+  menu[#menu+1]=""
+  local function source(id,label,fn) add((state.harmony_source==id and "!" or "")..label,fn or function() state.harmony_source=id; save_project_state() end) end
+  source("gmem","Harmony: Numbers2Notes (gmem)",function() state.harmony_source="gmem"; request_project_harmony(); read_gmem_harmony(true); save_project_state() end)
+  source("clip_pulled","Harmony: Load Selected MIDI Clips",pull_clip_as_harmony_guides)
+  source("track_pulled","Harmony: Load MIDI Track...",function() local tr=state.menu_track_picker(); if tr then state.pull_track_as_harmony_guides(tr) end end)
+  if state.harmony_track_guid~="" then add("Refresh Loaded Harmony Track",state.refresh_track_harmony) end
+  source("diatonic","Harmony: Parent Major Diatonic")
+  source("triad_1","Harmony: Tonic Triad (1-3-5)")
+  source("manual","Harmony: Manual Planning Only")
+  add("Clear Harmonic Planning",function() push_undo(); state.manual_harmony_notes={}; state.harmony_exclusions={}; save_project_state(); state.status_msg="Harmonic planning cleared" end)
+  menu[#menu+1]=""
+  -- Submenu headings and separators do not consume gfx.showmenu action indices.
+  -- Prefix the last selectable item with "<" to close each submenu.
+  local function begin_sub(label) menu[#menu+1]=">"..label end
+  local function end_sub() menu[#menu]="<"..menu[#menu] end
+  local function setting(label,active,key,value)
+    add((active and "!" or "")..label,function() state[key]=value; save_global_prefs() end)
+  end
+  local devname=state.record_device=="" and "Off" or state.record_device=="@vkb" and "Virtual MIDI Keyboard" or state.record_device=="*" and "All hardware inputs" or state.record_device=="@all" and "All MIDI inputs" or state.record_device
+  begin_sub("MIDI Device: "..devname:gsub("|","/"))
+  setting("Off (Topline piano only)",state.record_device=="","record_device","")
+  setting("Virtual MIDI Keyboard",state.record_device=="@vkb","record_device","@vkb")
+  setting("All hardware MIDI inputs",state.record_device=="*","record_device","*")
+  setting("All MIDI inputs (including Virtual MIDI Keyboard)",state.record_device=="@all","record_device","@all")
+  for _,d in ipairs(state.list_record_devices()) do
+    local name=d.name
+    setting("Device: "..name:gsub("|","/"),state.record_device==name,"record_device",name)
+  end
+  end_sub()
+  begin_sub("MIDI Channel: "..(state.record_channel==0 and "All" or tostring(state.record_channel)))
+  setting("All",state.record_channel==0,"record_channel",0)
+  for i=1,16 do setting("Channel "..i,state.record_channel==i,"record_channel",i) end
+  end_sub()
+  begin_sub("Capture Mode: "..(state.record_mode=="replace" and "Replace" or "Overdub"))
+  setting("Overdub",state.record_mode=="overdub","record_mode","overdub")
+  setting("Replace all editable MIDI",state.record_mode=="replace","record_mode","replace")
+  end_sub()
+  begin_sub("Record Quantization: "..(state.record_quantize and "ON" or "OFF"))
+  setting("OFF (original timing)",not state.record_quantize,"record_quantize",false)
+  setting("ON (current grid)",state.record_quantize,"record_quantize",true)
+  end_sub()
+  menu[#menu+1]=""
+  add("Clear All Content...",clear_all_content)
+  local choice=gfx.showmenu(table.concat(menu,"|"))
+  if actions[choice] then actions[choice]() end
+end
+function state.open_outputs_menu(bx,by,bw,bh)
+  if state.live_record then return end
+  gfx.x,gfx.y=bx,by+bh
+  local name="None"
+  if state.output_track and reaper.ValidatePtr2(owner_project,state.output_track,"MediaTrack*") then local _,tn=reaper.GetTrackName(state.output_track); name=(tn or ""):gsub("|","/") end
+  local c=gfx.showmenu("Select Output Track ("..name..")...|"..(state.auto_arm_preview and "!" or "").."Auto-Arm Output Track for Click Preview|Clear Output Send||Export Topline (.mid)...")
+  if c==1 then local tr=state.menu_track_picker(); if tr then select_output_track(tr) end
+  elseif c==2 then state.auto_arm_preview=not state.auto_arm_preview; apply_auto_arm_if_enabled(state.output_track); save_project_state()
+  elseif c==3 then select_output_track(nil)
+  elseif c==4 then export_topline_mid() end
+end
+
+function state.update_toolbar_layout()
+  -- Leave room for the right-aligned Preferences button at every supported width.
+  local leading = 844 + (state.snap and 72 or 100)
+  local trailing = 212
+  for _, sec in ipairs(state.sections) do if sec.deleted then trailing=trailing+84; break end end
+  local limit = gfx.w - 98
+  state.toolbar_wrap_nudge = leading + 242 > limit
+  state.toolbar_wrap_tail = not state.toolbar_wrap_nudge and leading + 242 + trailing > limit
+  state.toolbar_h = (state.toolbar_wrap_nudge or state.toolbar_wrap_tail) and 82 or 50
+end
 local function draw_toolbar()
   local ty = state.titlebar_h
   set_col(CONFIG.dark_mode and {0.13,0.14,0.17} or {0.98,0.98,0.99}); gfx.rect(0, ty, gfx.w, state.toolbar_h, 1)
   set_col(CONFIG.dark_mode and {0.22,0.24,0.28} or {0.86,0.88,0.91}); gfx.line(0, ty + state.toolbar_h - 1, gfx.w, ty + state.toolbar_h - 1)
   local x, y, h = 8, ty + 12, 26
 
-  register_btn("file_menu", x, y, 50, h, "File", false, function(bx, by, bw, bh)
-    gfx.x, gfx.y = bx, by + bh; local tracks, rep_sub, mrg_sub = {}, "", ""
-    for i = 0, reaper.CountTracks(0) - 1 do local tr = reaper.GetTrack(0, i); local _, tn = reaper.GetTrackName(tr); if tn ~= HIDDEN_TRACK_NAME then table.insert(tracks, tr); local l = string.format("%d: %s|", i+1, tn); rep_sub = rep_sub..l; mrg_sub = mrg_sub..l end end
-    local ch = gfx.showmenu(">Load MIDI from Track (Replace)|" .. rep_sub .. "<|>Load MIDI from Track (Merge)|" .. mrg_sub .. "<|Export Topline (.mid)...||Clear All Content...")
-    local n_tr = #tracks
-    if ch >= 1 and ch <= n_tr then push_undo(); load_midi_from_track(tracks[ch], "replace")
-    elseif ch >= n_tr + 1 and ch <= n_tr * 2 then push_undo(); load_midi_from_track(tracks[ch - n_tr], "merge")
-    elseif ch == n_tr * 2 + 1 then export_topline_mid() elseif ch == n_tr * 2 + 2 then clear_all_content() end
-  end); x = x + 54
+  register_btn("inputs_menu",x,y,68,h,"Inputs",false,function(bx,by,bw,bh)
+    state.open_inputs_menu(bx,by,bw,bh)
+  end); x=x+72
 
-  local out_lbl = "Out: None"
-  if state.output_track and reaper.ValidatePtr2(0, state.output_track, "MediaTrack*") then local _, tn = reaper.GetTrackName(state.output_track); out_lbl = "Out: " .. tn:sub(1, 11) end
-  register_btn("out_track", x, y, 114, h, out_lbl, state.output_track ~= nil, function(bx, by, bw, bh)
-    gfx.x, gfx.y = bx, by + bh; local menu = (state.output_track == nil and "!" or "") .. "None (Clear Send)|" .. (state.auto_arm_preview and "!" or "") .. "Auto-Arm Out Track for Click Preview|>Select Output Track|"; local tracks = {}
-    for i = 0, reaper.CountTracks(0) - 1 do local tr = reaper.GetTrack(0, i); local _, tn = reaper.GetTrackName(tr); if tn ~= HIDDEN_TRACK_NAME then table.insert(tracks, tr); menu = menu .. (state.output_track == tr and "!" or "") .. string.format("%d: %s|", i+1, tn) end end
-    local choice = gfx.showmenu(menu .. "<")
-    if choice == 1 then select_output_track(nil) elseif choice == 2 then state.auto_arm_preview = not state.auto_arm_preview; apply_auto_arm_if_enabled(state.output_track); save_project_state()
-    elseif choice >= 3 and choice <= #tracks + 2 then select_output_track(tracks[choice - 2]) end
-  end); x = x + 118
+  register_btn("out_track",x,y,114,h,"Outputs",state.output_track~=nil,function(bx,by,bw,bh)
+    state.open_outputs_menu(bx,by,bw,bh)
+  end); x=x+118
   register_btn("open_instrument", x, y, 116, h, "Open Instrument", false, state.open_instrument); x=x+120
 
   local cm_lbl, cm_col, cm_act = "Commit", nil, false
@@ -1986,7 +2307,15 @@ local function draw_toolbar()
   end); x = x + g_w + 4
 
   register_btn("triplet_btn", x, y, 26, h, "T", state.triplet, function() state.triplet = not state.triplet; save_global_prefs() end); x = x + 30
-  draw_slider("performance_nudge", x, y, 106, h, state.performance_nudge_ms, -50, 50, "Nudge", "%s:%+dms", function(v) state.performance_nudge_ms=math.floor(v+0.5) end); x=x+110
+  if state.toolbar_wrap_nudge then x,y=8,y+32 end
+  gfx.setfont(1, "Segoe UI", 12)
+  set_col(CONFIG.dark_mode and {0.84,0.87,0.92} or {0.18,0.20,0.24})
+  draw_text_centered("Earlier", x, y, 42, h); x=x+42
+  draw_slider("performance_nudge", x, y, 160, h, state.performance_nudge_ms, -100, 100, "Nudge", "%s: %+d ms", function(v) state.performance_nudge_ms=math.floor(v+0.5) end); x=x+160
+  gfx.setfont(1, "Segoe UI", 12)
+  set_col(CONFIG.dark_mode and {0.84,0.87,0.92} or {0.18,0.20,0.24})
+  draw_text_centered("Later", x, y, 36, h); x=x+40
+  if state.toolbar_wrap_tail then x,y=8,y+32 end
 
   local play_teal = { 20/255, 102/255, 102/255 }
   register_btn("bend_range_btn", x, y, 60, h, string.format("±%dst%s", state.mpe_bend_range, state.instrument_bend_verified and "✓" or "?"), false, function(bx, by, bw, bh)
@@ -2023,7 +2352,7 @@ local function draw_toolbar()
     end, {0.82, 0.25, 0.25})
   end
 
-  register_btn("drawer_btn", gfx.w - 94, y, 86, h, "Preferences", state.show_drawer, function() state.show_drawer = not state.show_drawer; save_global_prefs() end)
+  register_btn("drawer_btn", gfx.w - 94, ty + 12, 86, h, "Preferences", state.show_drawer, function() state.show_drawer = not state.show_drawer; save_global_prefs() end)
 end
 
 local function draw_regions_bar(canvas_w)
@@ -2049,24 +2378,24 @@ local function draw_regions_bar(canvas_w)
           table.insert(state.ui_controls, {
             id = "sec_" .. i, x = cx, y = btn_y, w = cw, h = btn_h,
             on_click = function()
-              local shifted=(gfx.mouse_cap&8)~=0
-              state.cue_section(sec,shifted and 1 or 0,shifted)
+              state.handle_section_click(sec, "header")
             end,
             on_right_click = function()
               gfx.x, gfx.y = gfx.mouse_x, gfx.mouse_y; local r_cnt, sel_cnt = count_section_notes(sec.uid), #get_selected_notes()
-              local ch = gfx.showmenu(string.format("Set REAPER Loop to Section [%s]|Copy Section Owned Notes (%d)|%sPaste Copied Notes to Section (%d)|%sAssign Selected Notes (%d) to Section [Override]|Select All Notes Owned by Section (%d)|Clear Notes in Section|Clear CCs/PC/Pedal in Section",
+              local ch = gfx.showmenu(string.format("Set REAPER Loop to Section [%s]|Copy Section Owned Notes (%d)|%sPaste Copied Notes to Section (%d)|%sAssign Selected Notes (%d) to Section [Override]|Select All Notes Owned by Section (%d)|Clear Notes in Section|Clear CCs/PC/Pedal in Section|Zoom to Section",
                 sec.name, r_cnt, (#state.section_clipboard==0) and "#" or "", #state.section_clipboard, (sel_cnt==0) and "#" or "", sel_cnt, r_cnt))
               if ch == 1 then reaper.GetSet_LoopTimeRange(true, true, sec.pos_sec, reaper.TimeMap2_QNToTime(0, sec.end_qn), false); reaper.GetSetRepeat(1); state.status_msg = "Looped Section -> [" .. sec.name .. "]"
               elseif ch == 2 then copy_section_notes(sec) elseif ch == 3 then paste_section_notes(sec)
               elseif ch == 4 then push_undo(); for _, n in ipairs(state.notes) do if n.selected then n.section_uid = sec.uid; n.section_override = true end end; compute_section_overflows(); sync_section_clips()
               elseif ch == 5 then deselect_all(); for _, n in ipairs(state.notes) do if n.section_uid == sec.uid then n.selected = true end end
               elseif ch == 6 and r_cnt > 0 then push_undo(); for k = #state.notes, 1, -1 do if state.notes[k].section_uid == sec.uid then remove_note_by_index(k) end end; compute_section_overflows(); sync_section_clips()
-              elseif ch == 7 then push_undo(); for k = #state.cc_events, 1, -1 do if state.cc_events[k].section_uid == sec.uid then table.remove(state.cc_events, k) end end; for k = #state.pc_events, 1, -1 do if state.pc_events[k].section_uid == sec.uid then table.remove(state.pc_events, k) end end; sync_section_clips() end
+              elseif ch == 7 then push_undo(); for k = #state.cc_events, 1, -1 do if state.cc_events[k].section_uid == sec.uid then table.remove(state.cc_events, k) end end; for k = #state.pc_events, 1, -1 do if state.pc_events[k].section_uid == sec.uid then table.remove(state.pc_events, k) end end; sync_section_clips()
+              elseif ch == 8 then state.zoom_section(sec) end
             end
           })
 
           local fill_col = hov and mix_rgb(sec.rgb, {1,1,1}, 0.16) or sec.rgb
-          draw_bordered_roundrect(cx + 1, btn_y, cw - 2, btn_h, 7, is_sel and 2.5 or 1.0, is_sel and (CONFIG.dark_mode and {1,0.90,0.35} or {0.10,0.12,0.16}) or mix_rgb(sec.rgb,{0,0,0},0.25), fill_col, is_sel and 1.0 or 0.86)
+          draw_bordered_roundrect(cx + 1, btn_y, cw - 2, btn_h, 7, is_sel and 2.5 or 1.0, is_sel and {0.3,0.9,0.7} or mix_rgb(sec.rgb,{0,0,0},0.25), fill_col, is_sel and 1.0 or 0.86)
           if cw > 26 then
             local tc = contrast_text_col(fill_col); set_col(tc); gfx.setfont(1, "Segoe UI", is_sel and 14 or 13)
             local cnt = count_section_notes(sec.uid); local warn = (sec.overflow_cnt and sec.overflow_cnt > 0) and " [!]" or ""
@@ -2193,7 +2522,7 @@ local function compute_bass_segments(guide_list, view_start_qn, view_end_qn)
   if not guide_list or #guide_list == 0 then return segs end
   local has_vel90 = false
   for _, g in ipairs(guide_list) do
-    if g.vel == 90 then
+    if g.vel == 90 and state.harmony_source ~= "track_pulled" then
       has_vel90 = true
       if g.end_qn > view_start_qn and g.start_qn < view_end_qn then
         table.insert(segs, { start_qn=g.start_qn, end_qn=g.end_qn, pitch=g.pitch })
@@ -2280,16 +2609,43 @@ local function draw_grid_contents(opts)
     local sp = state.hover_alt_seam; local sy = pitch_y(sp)
     if sy >= top_area and sy <= bot_y then
       local cols = get_step_colors(get_rel_step(sp)); set_col(cols.active, 0.85); draw_dashed_line(left_x+4, sy, right_x-4, sy, 6, 4)
-      gfx.setfont(1, "Segoe UI", 13); draw_filled_roundrect(left_x+6, sy-11, 114, 22, 4); set_col(contrast_text_col(cols.active)); local ll, rl = get_key_left_right_labels(sp); draw_text_centered("Alt: " .. rl .. " " .. ll, left_x+6, sy-11, 114, 22)
+      -- The pitch label is drawn in the final foreground overlay, above notes and the loupe.
     end
   end
 
   local h_vis = get_harmony_visual_h()
   local hpl, hpr = state.harm_pad_l or 2, state.harm_pad_r or 2
-  local guide_list = (state.harmony_source == "gmem") and state.gmem_guides or ((state.harmony_source == "clip_pulled") and state.clip_guides or nil)
-  local vis_guides, vis_manual = {}, {}
-  if guide_list then for _, g in ipairs(guide_list) do if g.end_qn > view_start_qn and g.start_qn < view_end_qn then table.insert(vis_guides, g) end end end
-  for _, mh in ipairs(state.manual_harmony_notes) do if mh.end_qn > view_start_qn and mh.start_qn < view_end_qn then table.insert(vis_manual, mh) end end
+  local guide_list = (state.harmony_source == "gmem") and state.gmem_guides or ((state.harmony_source == "clip_pulled" or state.harmony_source == "track_pulled") and state.clip_guides or nil)
+  local vis_guides, vis_manual, exclusions = {}, {}, {}
+  for pc = 0, 11 do vis_guides[pc], vis_manual[pc], exclusions[pc] = {}, {}, {} end
+  for _,g in ipairs(state.harmony_exclusions) do
+    if exclusions[g.pc] and g.end_qn>view_start_qn and g.start_qn<view_end_qn then
+      exclusions[g.pc][#exclusions[g.pc]+1]=g
+    end
+  end
+  -- Clip only the displayed guides; leave the original source (and bass reference) intact.
+  local function add_visible_guide(g)
+    if #exclusions[g.pc]==0 then vis_guides[g.pc][#vis_guides[g.pc]+1]=g; return end
+    local parts={g}
+    for _,cut in ipairs(exclusions[g.pc]) do
+      parts=state.subtract_harmony_range(parts,g.pc,cut.start_qn,cut.end_qn)
+      if #parts==0 then break end
+    end
+    for _,part in ipairs(parts) do vis_guides[g.pc][#vis_guides[g.pc]+1]=part end
+  end
+  if guide_list then
+    for _,g in ipairs(guide_list) do
+      if vis_guides[g.pc] and g.end_qn>view_start_qn and g.start_qn<view_end_qn then add_visible_guide(g) end
+    end
+  elseif state.harmony_source=="diatonic" or state.harmony_source=="triad_1" then
+    for pc=0,11 do
+      local rel=get_rel_step(pc)
+      if (state.harmony_source=="diatonic" and is_pitch_diatonic(pc)) or (state.harmony_source=="triad_1" and (rel==0 or rel==4 or rel==7)) then
+        for gi=g_start,g_end-1 do add_visible_guide({pc=pc,pitch=pc,start_qn=gi*grid_qn,end_qn=(gi+1)*grid_qn}) end
+      end
+    end
+  end
+  for _, mh in ipairs(state.manual_harmony_notes) do if vis_manual[mh.pc] and mh.end_qn > view_start_qn and mh.start_qn < view_end_qn then table.insert(vis_manual[mh.pc], mh) end end
   local function draw_h_pass(zero_h)
     for p = 127, 0, -1 do
       local rh = state.row_h[p]
@@ -2297,15 +2653,8 @@ local function draw_grid_contents(opts)
         local hy = pitch_cy(p) - h_vis * 0.5
         if hy + h_vis > top_area and hy < bot_y then
           local pc, cols = p % 12, get_step_colors(get_rel_step(p))
-          if guide_list then
-            for _, g in ipairs(vis_guides) do if g.pc == pc then local cx = math.max(left_x+2, qn_to_x(g.start_qn)+hpl); local cw = math.min(right_x-2, qn_to_x(g.end_qn)-hpr) - cx; if cw > 3 then draw_harmony_span_block(cx, hy, cw, h_vis, cols, top_area, bot_y) end end end
-          elseif state.harmony_source == "diatonic" or state.harmony_source == "triad_1" then
-            local rel = get_rel_step(p); if (state.harmony_source == "diatonic" and is_pitch_diatonic(p)) or (state.harmony_source == "triad_1" and (rel==0 or rel==4 or rel==7)) then
-              local pxqn = opts.px_per_qn or state.px_per_qn
-              for gi = g_start, g_end - 1 do local sx = qn_to_x(gi * grid_qn) + hpl; local cx = math.max(left_x+2, sx); local cw = math.min(right_x-2, sx + grid_qn*pxqn - (hpl + hpr)) - cx; if cw > 4 then draw_harmony_span_block(cx, hy, cw, h_vis, cols, top_area, bot_y) end end
-            end
-          end
-          for _, mh in ipairs(vis_manual) do if mh.pc == pc then local cx = math.max(left_x+2, qn_to_x(mh.start_qn)+hpl); local cw = math.min(right_x-2, qn_to_x(mh.end_qn)-hpr) - cx; if cw > 3 then draw_harmony_span_block(cx, hy, cw, h_vis, cols, top_area, bot_y) end end end
+          for _, g in ipairs(vis_guides[pc]) do local cx = math.max(left_x+2, qn_to_x(g.start_qn)+hpl); local cw = math.min(right_x-2, qn_to_x(g.end_qn)-hpr) - cx; if cw > 3 then draw_harmony_span_block(cx, hy, cw, h_vis, cols, top_area, bot_y) end end
+          for _, mh in ipairs(vis_manual[pc]) do local cx = math.max(left_x+2, qn_to_x(mh.start_qn)+hpl); local cw = math.min(right_x-2, qn_to_x(mh.end_qn)-hpr) - cx; if cw > 3 then draw_harmony_span_block(cx, hy, cw, h_vis, cols, top_area, bot_y) end end
         end
       end
     end
@@ -2316,7 +2665,7 @@ local function draw_grid_contents(opts)
   local npl, npr = state.note_pad_l or 0, state.note_pad_r or 0
   local n_round_frac = clamp(state.note_round_frac or 0.5, 0.0, 0.5)
   local glow_active_uid = (state.section_glow_held or now_t < state.section_glow_until) and state.section_glow_uid or nil
-  local outline_default, outline_sel = CONFIG.dark_mode and {0.96,0.96,0.98} or {0.99,0.98,0.97}, {1.0, 0.82, 0.22}
+  local outline_default, outline_sel = CONFIG.dark_mode and {0.96,0.96,0.98} or {0.99,0.98,0.97}, {0.3, 0.9, 0.7} -- Match N2N Arp's active section lock
 
   for _, n in ipairs(state.notes) do
     local cy = pitch_cy(n.pitch); local ny1, ny2 = math.max(top_area, cy - n_vis * 0.5), math.min(bot_y - 1, cy + n_vis * 0.5)
@@ -2521,7 +2870,7 @@ local function draw_zoom_loupe(canvas_w, grid_bottom_y)
   local mx, my = gfx.mouse_x, gfx.mouse_y
   local left_x, right_x, top_area = state.keyboard_w, get_grid_right_x(canvas_w), get_top_area_y()
   local d = state.drag
-  local is_grid_drag = d and (d.type == "create_batch" or d.type == "resize" or d.type == "move" or d.type == "node4_drag" or d.type == "h_create" or d.type == "h_resize" or d.type == "h_move")
+  local is_grid_drag = d and (d.type == "create_batch" or d.type == "resize" or d.type == "resize_left" or d.type == "resize_division" or d.type == "move" or d.type == "node4_drag" or d.type == "h_paint")
   if not is_grid_drag and (mx < left_x or mx >= right_x or my < top_area or my >= grid_bottom_y) then return end
   if (right_x - left_x) < 120 or (grid_bottom_y - top_area) < 80 then return end
 
@@ -2551,6 +2900,7 @@ local function draw_zoom_loupe(canvas_w, grid_bottom_y)
     pitch_fy=function(pf) return pitch_float_to_screen_y(pf) - ly end,
     px_per_qn=z_px_per_qn, draw_subdiv=true, draw_bass=false, collect_handles=false,
   })
+  state.draw_note_edit_hover(0,lw,0,lh,function(qn) return cx_buf+(qn-q_cursor)*z_px_per_qn end,function(p) return pitch_center_screen_y(p)-ly end)
   -- Keep the legend away from the pitch currently under the pointer.
   local label_y = (my - ly < lh * 0.5) and (lh - 23) or 5
   set_col(CONFIG.dark_mode and {0.08,0.09,0.12} or {0.92,0.93,0.96}, 0.82)
@@ -2655,14 +3005,18 @@ function state.draw_cc_pc_lane(left_x, right_x, vel_y, lane_h)
   local in_lane = (mx >= left_x + 2 and mx <= right_x - 4 and my >= vel_y + 4 and my <= vel_y + lane_h - 2)
 
   if state.lane_mode == "velocity" then
-    for _, n in ipairs(state.notes) do
-      if get_incoming_note(n.id) == nil then
-        local sx = qn_to_screen_x(n.start_qn)
-        if sx >= left_x + 2 and sx <= right_x - 4 then
-          local bh = (n.vel / 127.0) * uh
-          set_col(get_step_colors(get_rel_step(n.pitch)).active, n.selected and 1.0 or 0.72)
-          draw_filled_roundrect(sx - 3, lane_bot - bh, 7, math.max(4, bh), 3)
-          if in_lane and math.abs(mx - sx) <= 7 then state.lane_hover_text = string.format("Vel: %d", n.vel) end
+    -- Paint selected bars last, independently of note storage order.
+    -- This also gives selected notes priority in the hover readout.
+    for pass = 1, 2 do
+      for _, n in ipairs(state.notes) do
+        if (not not n.selected) == (pass == 2) and get_incoming_note(n.id) == nil then
+          local sx = qn_to_screen_x(n.start_qn)
+          if sx >= left_x + 2 and sx <= right_x - 4 then
+            local bh = (n.vel / 127.0) * uh
+            set_col(get_step_colors(get_rel_step(n.pitch)).active, n.selected and 1.0 or 0.72)
+            draw_filled_roundrect(sx - 3, lane_bot - bh, 7, math.max(4, bh), 3)
+            if in_lane and math.abs(mx - sx) <= 7 then state.lane_hover_text = string.format("Vel: %d", n.vel) end
+          end
         end
       end
     end
@@ -2672,7 +3026,6 @@ function state.draw_cc_pc_lane(left_x, right_x, vel_y, lane_h)
     gfx.line(left_x + 4, lane_top + uh * 0.5, right_x - 4, lane_top + uh * 0.5)
     local cc_col = (cc_num == 74) and {0.28,0.88,0.68} or ((cc_num == 64) and {0.95,0.95,0.98} or {0.34,0.66,0.98})
     local vis, prev_ev = {}, nil
-    state.sort_cc_events()
     for _, e in ipairs(state.cc_events) do
       if e.cc == cc_num then
         if e.qn < view_start_qn then prev_ev = e
@@ -2721,7 +3074,6 @@ function state.draw_cc_pc_lane(left_x, right_x, vel_y, lane_h)
   else -- "pc"
     local hov_pc = in_lane and state.find_pc_at(mx) or nil
     local pc_col = {0.95,0.68,0.22}
-    state.sort_pc_events()
     for _, e in ipairs(state.pc_events) do
       local ex = qn_to_screen_x(e.qn)
       if ex >= left_x + 2 and ex <= right_x - 4 then
@@ -2912,18 +3264,74 @@ function state.open_numbers2notes()
   local cmd=reaper.AddRemoveReaScript(true,0,path,true)
   if cmd and cmd>0 then reaper.Main_OnCommand(cmd,0) else state.status_msg="Could not launch Numbers2Notes." end
 end
-function state.cue_section(sec,bars,play)
-  if (reaper.GetPlayState()&4)~=0 then state.status_msg="Stop recording before cueing.";return end
-  if reaper.GetPlayState()~=0 then reaper.Main_OnCommand(1016,0) end
-  local q=math.max(0,sec.start_qn-bars*(sec.bar_qn or 4))
-  reaper.SetEditCurPos(reaper.TimeMap2_QNToTime(0,q),true,false)
-  state.selected_section_uid=sec.uid;state.selected_phrase=nil
-  state.section_glow_uid=sec.uid;state.section_glow_until=reaper.time_precise()+.65
-  state.scroll_x_qn=q
+function state.section_member_bounds(sec)
+  local a, b = sec.start_qn, sec.end_qn
+  for _, n in ipairs(state.notes) do
+    if n.section_uid == sec.uid then
+      a, b = math.min(a, n.start_qn), math.max(b, n.end_qn)
+    end
+  end
+  if a < sec.start_qn then
+    local _, bar_start = reaper.TimeMap_QNToMeasures(0, math.max(0, a))
+    if bar_start then a = math.min(a, bar_start) end
+  end
+  if b > sec.end_qn then
+    local _, _, bar_end = reaper.TimeMap_QNToMeasures(0, math.max(a, b-1e-7))
+    if bar_end then b = math.max(b, bar_end) end
+  end
+  return math.max(0, a), b
+end
+function state.highlight_section(sec)
+  state.selected_section_uid=sec.uid; state.selected_phrase=nil
+  state.section_glow_uid=sec.uid; state.section_glow_until=reaper.time_precise()+.65
   state.status_msg="Active Section: "..sec.name
   state.section_hover=nil
-  if play then reaper.Main_OnCommand(1007,0) end
+end
+function state.zoom_section(sec)
+  local a, b = state.section_member_bounds(sec)
+  local canvas_w = state.show_drawer and (gfx.w-state.drawer_w) or gfx.w
+  local w = math.max(40, get_grid_right_x(canvas_w)-state.keyboard_w-8)
+  state.px_per_qn = clamp(w/math.max(.125,b-a),20,480)
+  state.scroll_x_qn = a
+  state.auto_scroll = false
+  state.highlight_section(sec)
+  save_global_prefs(); save_project_state()
+end
+function state.cue_section(sec,bars,play,include_members)
+  if (reaper.GetPlayState()&4)~=0 then state.status_msg="Stop recording before cueing."; return end
+  local q=math.max(0,sec.start_qn-bars*(sec.bar_qn or 4))
+  if include_members then
+    local a = state.section_member_bounds(sec)
+    q = math.min(q,a)
+  end
+  state.highlight_section(sec)
+  local pos = reaper.TimeMap2_QNToTime(0,q)
+  if play then
+    if reaper.GetPlayState()~=0 then
+      reaper.OnStopButton()
+      state.ruler_restart={pos=pos,due=reaper.time_precise()+.075,keep_view=true}
+    else
+      state.ruler_restart=nil
+      reaper.SetEditCurPos(pos,false,false); reaper.OnPlayButton()
+    end
+  elseif reaper.GetPlayState()==0 then
+    reaper.SetEditCurPos(pos,false,false)
+  end
   save_project_state()
+end
+function state.handle_section_click(sec, surface)
+  local now, x, y = reaper.time_precise(), gfx.mouse_x, gfx.mouse_y
+  local last = state.section_click
+  if (gfx.mouse_cap&8)~=0 then
+    state.section_click=nil
+    state.cue_section(sec,1,true)
+  elseif last and last.uid==sec.uid and last.surface==surface and now-last.time<.50 and math.abs(x-last.x)<8 and math.abs(y-last.y)<8 then
+    state.section_click=nil
+    state.cue_section(sec,0,true,true)
+  else
+    state.section_click={uid=sec.uid,surface=surface,time=now,x=x,y=y}
+    state.cue_section(sec,0,false)
+  end
 end
 function state.hover_section(sec,x,y,w,h)
   if (gfx.mouse_cap&3)~=0 then return end
@@ -2980,8 +3388,158 @@ function state.service_panic()
     reaper.Main_OnCommandEx(state.panic_action or 40345,0,owner_project)
   end
 end
+-- Capture hardware MIDI directly using the host's timestamped event history.
+-- No global REAPER recording is started, and no extra recorded items are created.
+function state.record_qn(r,pos)
+  local q=math.max(0,reaper.TimeMap2_timeToQN(owner_project,pos))
+  if r.quantize then q=math.max(0,math.floor(q/r.grid+0.5)*r.grid) end
+  return q
+end
+function state.begin_record_edit(r)
+  if r.changed then return end
+  push_undo(); r.changed=true
+  if r.mode=="replace" then
+    state.notes={}; state.cc_events={}; state.pc_events={}; state.invalidate_note_index()
+  end
+end
+function state.restore_record_route(r)
+  local route=r.route
+  if route and reaper.ValidatePtr2(owner_project,route.track,"MediaTrack*") then
+    for _,k in ipairs({"I_RECARM","I_RECMON","I_RECINPUT","I_RECMODE"}) do
+      if reaper.GetMediaTrackInfo_Value(route.track,k)==route.applied[k] then
+        reaper.SetMediaTrackInfo_Value(route.track,k,route.original[k])
+      end
+    end
+  end
+end
+function state.record_repeat(value)
+  if reaper.GetSetRepeatEx then return reaper.GetSetRepeatEx(owner_project,value) end
+  if reaper.EnumProjects(-1,"")==owner_project then return reaper.GetSetRepeat(value) end
+  return 0
+end
+function state.start_live_record()
+  if not reaper.MIDI_GetRecentInputEvent then state.status_msg="This REAPER version lacks MIDI input history."; return end
+  if reaper.GetPlayState()~=0 then state.status_msg="Stop transport before recording into Topline."; return end
+  if state.drag or state.active_slider then return end
+  local allowed={}
+  local single=nil
+  for _,d in ipairs(state.list_record_devices()) do
+    if state.record_device=="*" or state.record_device=="@all" or d.name==state.record_device then allowed[d.id]=true; single=d.id end
+  end
+  -- REAPER reserves input 62 for its virtual MIDI keyboard and 63 for all.
+  if state.record_device=="@vkb" or state.record_device=="@all" then allowed[62]=true end
+  if not next(allowed) then state.status_msg="Selected MIDI input is unavailable. Check REAPER MIDI Devices."; return end
+  if state.record_mode=="replace" and (#state.notes>0 or #state.cc_events>0 or #state.pc_events>0) then
+    if reaper.ShowMessageBox("Replace all editable Topline MIDI with the new performance?\n\nAn empty take will not replace anything. Ctrl+Z restores the previous content.","N2N Topline Record",4)~=6 then return end
+  end
+  state.stop_preview_notes()
+  local r={devices=allowed,channel=state.record_channel,mode=state.record_mode,quantize=state.record_quantize,
+    grid=get_grid_qn(),pending={},pedal=false,changed=false,notes=0,cc=0,pc=0,
+    last_qn=math.max(0,reaper.TimeMap2_timeToQN(owner_project,reaper.GetCursorPositionEx(owner_project))),
+    seq=reaper.MIDI_GetRecentInputEvent(0),repeat_state=state.record_repeat(-1)}
+  -- Monitor through the chosen instrument, but do not record its input to REAPER items.
+  local tr=state.output_track
+  if tr and reaper.ValidatePtr2(owner_project,tr,"MediaTrack*") then
+    local dev=state.record_device=="@vkb" and 62 or (state.record_device=="*" or state.record_device=="@all") and 63 or single
+    if dev and dev<=63 then
+      local route={track=tr,original={},applied={I_RECARM=1,I_RECMON=1,I_RECMODE=2,I_RECINPUT=4096|(dev<<5)|r.channel}}
+      for k in pairs(route.applied) do route.original[k]=reaper.GetMediaTrackInfo_Value(tr,k) end
+      for _,k in ipairs({"I_RECMODE","I_RECINPUT","I_RECMON","I_RECARM"}) do reaper.SetMediaTrackInfo_Value(tr,k,route.applied[k]) end
+      r.route=route
+    end
+  end
+  -- First version is one linear pass. Restore the user's repeat setting on exit.
+  if r.repeat_state==1 then state.record_repeat(0) end
+  state.live_record=r
+  reaper.OnPlayButton()
+  r.started_at=reaper.time_precise()
+  state.status_msg="Recording MIDI into Topline ("..r.mode..")"
+  if state.record_device=="@vkb" then state.status_msg=state.status_msg.." — play REAPER Virtual MIDI Keyboard" end
+end
+function state.capture_live_event(r,msg,dev,pos)
+  if not r.devices[dev&0xffff] or (dev&0x10000)~=0 or pos<0 or #msg<2 then return end
+  local status,p,v=msg:byte(1,3)
+  local kind,ch=status&0xf0,status&0x0f
+  if r.channel~=0 and ch+1~=r.channel then return end
+  local q=state.record_qn(r,pos)
+  local key=(dev&0xffff)*2048+ch*128+p
+  if kind==0x90 and v and v>0 then
+    state.begin_record_edit(r)
+    if r.pending[key] then r.pending[key].end_qn=math.max(r.pending[key].start_qn+0.001,q) end
+    local sec=find_section_at_qn(q)
+    local n=make_default_note({id=state.next_note_id,start_qn=q,end_qn=q+0.001,pitch=p,vel=v,chan=ch,
+      section_uid=sec and sec.uid or state.selected_section_uid})
+    state.next_note_id=state.next_note_id+1; state.notes[#state.notes+1]=n; state.invalidate_note_index()
+    r.pending[key]=n; r.notes=r.notes+1
+  elseif kind==0x80 or (kind==0x90 and v==0) then
+    local n=r.pending[key]
+    if n then n.end_qn=math.max(n.start_qn+0.001,q); r.pending[key]=nil end
+  elseif kind==0xb0 and v and p<120 then
+    state.begin_record_edit(r)
+    state.upsert_cc_event(p,q,v,1e-7); r.cc=r.cc+1
+    if p==64 then r.pedal=v>=64 end
+  elseif kind==0xc0 then
+    state.begin_record_edit(r); state.upsert_pc_event(q,p,1e-7); r.pc=r.pc+1
+  end
+end
+function state.poll_live_record()
+  local r=state.live_record
+  if not r then return end
+  local seq,msg,ts,dev,pos=reaper.MIDI_GetRecentInputEvent(0)
+  if seq~=0 and seq~=r.seq then
+    local newest=seq
+    local events={}
+    local i=0
+    while seq~=0 and seq~=r.seq and i<4096 do
+      events[#events+1]={msg=msg,dev=dev,pos=pos}
+      i=i+1; seq,msg,ts,dev,pos=reaper.MIDI_GetRecentInputEvent(i)
+    end
+    if r.seq~=0 and seq~=r.seq then r.history_gap=true end
+    for j=#events,1,-1 do local e=events[j]; state.capture_live_event(r,e.msg,e.dev,e.pos) end
+    r.seq=newest
+  end
+  local playing=(reaper.GetPlayState()&1)~=0 and (reaper.GetPlayState()&2)==0
+  if playing then
+    r.last_qn=state.record_qn(r,reaper.GetPlayPosition())
+    for _,n in pairs(r.pending) do n.end_qn=math.max(n.start_qn+0.001,r.last_qn) end
+    state.status_msg=string.format("Recording MIDI: %d notes | %d CC | %d PC%s",r.notes,r.cc,r.pc,r.history_gap and " | HISTORY GAP" or "")
+  elseif reaper.time_precise()-r.started_at>0.25 then state.finish_live_record() end
+end
+function state.finish_live_record()
+  local r=state.live_record
+  if not r then return end
+  state.live_record=nil
+  for _,n in pairs(r.pending) do n.end_qn=math.max(n.start_qn+0.001,r.last_qn) end
+  if r.changed and r.pedal then state.upsert_cc_event(64,r.last_qn,0,1e-7) end
+  state.restore_record_route(r)
+  local active=reaper.EnumProjects(-1,"")==owner_project
+  if r.repeat_state==1 then
+    local i=0
+    while true do
+      local p=reaper.EnumProjects(i,"")
+      if not p then break end
+      if p==owner_project then state.record_repeat(1); break end
+      i=i+1
+    end
+  end
+  if r.changed then
+    if active then compute_section_overflows(); sync_section_clips()
+    else
+      if state.commit_state=="committed" then state.commit_state="dirty"; state.audition_mode="draft" end
+      -- on_script_exit saves only if the owning project is still open.
+    end
+  end
+  state.status_msg=string.format("Captured %d notes, %d CC, %d PC%s",r.notes,r.cc,r.pc,r.history_gap and " (MIDI history gap: check take)" or "")
+end
 function state.transport_action(i)
   local cmds={40345,1013,1007,1016,1008,0,40042,40172,40173,40043}
+  if state.live_record then
+    if i==2 or i==4 or i==5 then
+      state.poll_live_record(); reaper.OnStopButton(); state.finish_live_record(); state.panic(true)
+    elseif i==1 then state.panic(false) end
+    return
+  end
+  if i==2 and state.record_device~="" then state.start_live_record(); return end
   if i==2 and (reaper.GetPlayState()&4)==0 then
     local ch=state.mpe_enabled and 0 or state.midi_output_chan
     state.ensure_preview_route(ch)
@@ -2998,7 +3556,7 @@ local function draw_transport_bar(canvas_w)
   local tx,ty,th=10,trans_y+16,26
   local labels={"!","F9","F10","F11","F12","","Home","Pg ↓","Pg ↑","End"}
   for i=1,10 do
-    local active=(i==2 and (ps&4)~=0) or (i==3 and (ps&1)~=0 and (ps&2)==0) or (i==5 and (ps&2)~=0) or (i==6 and reaper.GetSetRepeat(-1)==1)
+    local active=(i==2 and ((ps&4)~=0 or state.live_record~=nil)) or (i==3 and (ps&1)~=0 and (ps&2)==0) or (i==5 and (ps&2)~=0) or (i==6 and reaper.GetSetRepeat(-1)==1)
     local accent=i==2 and {.81,.47,.47} or i==3 and {.62,.78,.65} or {.83,.72,.43}
     gfx.setfont(1,"Segoe UI",11);set_col({.88,.88,.88});draw_text_centered(labels[i],tx,trans_y+1,30,14)
     state.transport_button("tr_"..i,tx,ty,30,th,"",active,accent,function() state.transport_action(i) end,function(x,y) state.transport_icon(i,x,y) end)
@@ -3011,8 +3569,8 @@ local function draw_transport_bar(canvas_w)
   for i,sec in ipairs(state.sections) do
     if not sec.deleted and tx+32<=canvas_w-160 then
       register_btn("jmp_"..i,tx,ty,30,th,sec.name:sub(1,1):upper(),true,function()
-        local shifted=(gfx.mouse_cap&8)~=0;state.cue_section(sec,shifted and 1 or 0,shifted)
-      end,sec.rgb)
+        state.handle_section_click(sec, "transport")
+      end,sec.rgb,nil,function() gfx.x,gfx.y=gfx.mouse_x,gfx.mouse_y; if gfx.showmenu("Zoom to Section")==1 then state.zoom_section(sec) end end)
       if play_qn and play_qn>=sec.start_qn and play_qn<sec.end_qn then
         set_col({1,1,.25},.35);gfx.roundrect(tx-2,ty-2,33,th+3,8,1)
         set_col({1,1,.25},.70);gfx.roundrect(tx-1,ty-1,31,th+1,7,1)
@@ -3025,14 +3583,63 @@ local function draw_transport_bar(canvas_w)
   gfx.setfont(1,"Segoe UI",12);set_col(CONFIG.dark_mode and {.64,.68,.75} or {.42,.45,.52});draw_text_right(state.status_msg,tx+6,ty,math.max(0,canvas_w-tx-22),th)
 end
 
+function state.capture_settings()
+  -- Capture current values, not just the last saved preferences. Keep project
+  -- content, track identifiers, window position and transient scroll offsets out.
+  local groups = {
+    {"Appearance and geometry",
+      "in_scale_h","harmony_border_style","harm_h_frac","harm_pad_l","harm_pad_r","harm_round",
+      "note_h_frac","note_pad_l","note_pad_r","note_round_frac","loupe_size_pct","px_per_qn","v_scale",
+      "win_w","win_h","use_frameless","show_vel_lane"},
+    {"Editing and navigation",
+      "view_mode","grid_idx","triplet","snap","auto_scroll","tool","default_vel","phrase_paste_mode",
+      "lane_mode","lane_cc_num"},
+    {"Playback and MIDI",
+      "performance_nudge_ms","groove_enabled","groove_unit","swing_from_gmem","swing_pct","swing_div",
+      "harmony_source","mpe_enabled","mpe_bend_range","mpe_release_tail_ms"}
+  }
+  local lines = {"N2N Topline v6.1 - Current settings for proposed defaults", ""}
+  for _,group in ipairs(groups) do
+    lines[#lines+1]="["..group[1].."]"
+    if group[1]=="Appearance and geometry" then
+      lines[#lines+1]="dark_mode = "..tostring(CONFIG.dark_mode)
+    end
+    for i=2,#group do
+      local key=group[i]
+      if state[key]~=nil then lines[#lines+1]=key.." = "..tostring(state[key]) end
+    end
+    if group[1]=="Editing and navigation" then
+      lines[#lines+1]="grid_label = "..CONFIG.grid_options[state.grid_idx].label
+      for _,key in ipairs({"v_scroll","h_scroll","h_zoom","v_zoom"}) do
+        lines[#lines+1]="wheel_"..key.." = "..tostring(state.wheel_mods[key])
+      end
+    end
+    lines[#lines+1]=""
+  end
+  local report=table.concat(lines,"\n")
+  if reaper.CF_SetClipboard then
+    local ok=pcall(reaper.CF_SetClipboard,report)
+    if ok then
+      state.status_msg="Settings copied to clipboard."
+      state.settings_captured_until=reaper.time_precise()+3
+      return
+    end
+  end
+  reaper.ShowConsoleMsg("\n"..report.."\n")
+  state.status_msg="Settings printed to REAPER console."
+  reaper.ShowMessageBox("Clipboard access requires SWS. Your settings are in the REAPER ReaScript console; select and copy the report.","Capture Settings",0)
+end
+
 local function draw_lanes_drawer()
   state.legend_hover_pitch=nil
   if not state.show_drawer then return end
   local dx, dy, dh = gfx.w - state.drawer_w, state.titlebar_h + state.toolbar_h, gfx.h - (state.titlebar_h + state.toolbar_h)
   set_col(CONFIG.dark_mode and {0.15,0.16,0.20} or {0.97,0.97,0.99}); gfx.rect(dx, dy, state.drawer_w, dh, 1)
   set_col(CONFIG.dark_mode and {0.25,0.27,0.32} or {0.84,0.86,0.90}); gfx.line(dx, dy, dx, gfx.h)
-  gfx.setfont(1, "Segoe UI", 15); set_col(CONFIG.dark_mode and {0.92,0.94,0.97} or {0.16,0.18,0.22}); draw_text_left("Preferences", dx + 14, dy + 6, state.drawer_w - 28, 22)
+  gfx.setfont(1, "Segoe UI", 15); set_col(CONFIG.dark_mode and {0.92,0.94,0.97} or {0.16,0.18,0.22}); draw_text_left("Preferences", dx + 14, dy + 6, state.drawer_w - 230, 22)
 
+  local captured = (state.settings_captured_until or 0)>reaper.time_precise()
+  register_btn("capture_settings",dx+state.drawer_w-214,dy+5,200,24,captured and "Settings Copied!" or "Capture Settings to Clipboard",captured,state.capture_settings,{0.18,0.56,0.34})
   local y, hw = dy + 32, (state.drawer_w - 34) * 0.5
   draw_slider("loupe_size_pct", dx+14, y, state.drawer_w-28, 22, state.loupe_size_pct, 55, 145, "Zoom Loupe Size", "%s: %d%%", function(v) state.loupe_size_pct=math.floor(v/5+0.5)*5 end); y=y+25
   draw_slider("in_scale_h", dx + 14, y, state.drawer_w - 28, 22, state.in_scale_h, 16, 64, "Lane Height (Locked)", "%s: %d px", function(v) state.in_scale_h = math.floor(v + 0.5); rebuild_row_layout() end); y = y + 25
@@ -3043,16 +3650,6 @@ local function draw_lanes_drawer()
   register_btn("harm_border_style", dx + 14, y, hw, 23, "Mid: " .. (state.harmony_border_style == "dotted" and "Dotted" or "Solid"), state.harmony_border_style == "solid", function() state.harmony_border_style = (state.harmony_border_style == "dotted") and "solid" or "dotted"; save_global_prefs() end)
   register_btn("phrase_mode_btn", dx + 20 + hw, y, hw, 23, "Paste: " .. (state.phrase_paste_mode == "replace" and "Replace" or "Merge"), state.phrase_paste_mode == "replace", function() state.phrase_paste_mode = (state.phrase_paste_mode == "replace") and "merge" or "replace"; save_global_prefs() end); y = y + 26
 
-  local h_lbl = "Harmony View: N2N Pref"
-  if state.harmony_source == "clip_pulled" then h_lbl = "Harmony View: Pulled Clip" elseif state.harmony_source == "diatonic" then h_lbl = "Harmony View: Diatonic"
-  elseif state.harmony_source == "triad_1" then h_lbl = "Harmony View: Triad 1-3-5" elseif state.harmony_source == "manual" then h_lbl = "Harmony View: Manual" end
-  register_btn("harm_src", dx + 14, y, state.drawer_w - 28, 24, h_lbl, false, function(bx, by, bw, bh)
-    gfx.x, gfx.y = bx, by + bh; local menu = ""; for _, hs in ipairs(CONFIG.harmony_sources) do menu = menu .. (state.harmony_source == hs.id and "!" or "") .. hs.label .. "|" end
-    local c = gfx.showmenu(menu .. "|Refresh N2N gmem Now|Pull Selected Clip as Harmony Guides|Clear Manual Harmony Notes")
-    if c >= 1 and c <= #CONFIG.harmony_sources then state.harmony_source = CONFIG.harmony_sources[c].id; if state.harmony_source == "gmem" then request_project_harmony();read_gmem_harmony(true) end; save_project_state()
-    elseif c == #CONFIG.harmony_sources + 1 then state.harmony_source = "gmem"; request_project_harmony();read_gmem_harmony(true); save_project_state()
-    elseif c == #CONFIG.harmony_sources + 2 then pull_clip_as_harmony_guides() elseif c == #CONFIG.harmony_sources + 3 then state.manual_harmony_notes = {}; save_project_state() end
-  end); y = y + 28
 
   gfx.setfont(1, "Segoe UI", 12); set_col(CONFIG.dark_mode and {0.85,0.88,0.94} or {0.20,0.22,0.26}); draw_text_left("Clip Groove & 8th Swing (gmem)", dx + 14, y, state.drawer_w - 28, 16); y = y + 18
   register_btn("groove_en", dx + 14, y, hw, 23, "Groove: " .. (state.groove_enabled and "ON" or "OFF"), state.groove_enabled, function() state.groove_enabled = not state.groove_enabled; sync_section_clips() end)
@@ -3072,8 +3669,8 @@ local function draw_lanes_drawer()
   gfx.setfont(1, "Segoe UI", 12); set_col(CONFIG.dark_mode and {0.85,0.88,0.94} or {0.20,0.22,0.26})
   draw_text_left("Harmony & Note Geometry", dx + 14, y, state.drawer_w - 86, 16)
   register_btn("geom_reset", dx + state.drawer_w - 66, y - 1, 52, 17, "Reset", false, function()
-    state.harm_h_frac, state.harm_pad_l, state.harm_pad_r, state.harm_round = 0.98, 2, 0, 4
-    state.note_h_frac, state.note_pad_l, state.note_pad_r, state.note_round_frac = 0.74, 1, 2, 0
+    state.harm_h_frac, state.harm_pad_l, state.harm_pad_r, state.harm_round = 0.98, 0, 0, 4
+    state.note_h_frac, state.note_pad_l, state.note_pad_r, state.note_round_frac = 0.74, 0, -1, 0
     state.harmony_border_style = "dotted"
     save_global_prefs()
   end); y = y + 18
@@ -3081,11 +3678,8 @@ local function draw_lanes_drawer()
   draw_slider("geom_harm_h", dx + 14, y, hw, 19, state.harm_h_frac, 0.25, 1.00, "Harm H", "%s: %.2f", function(v) state.harm_h_frac = math.floor(v * 100 + 0.5) / 100 end)
   draw_slider("geom_note_h", dx + 20 + hw, y, hw, 19, state.note_h_frac, 0.25, 1.00, "Note H", "%s: %.2f", function(v) state.note_h_frac = math.floor(v * 100 + 0.5) / 100 end); y = y + 22
 
-  draw_slider("geom_harm_l", dx + 14, y, hw, 19, state.harm_pad_l, -4, 12, "Harm L", "%s: %dpx", function(v) state.harm_pad_l = math.floor(v + 0.5) end)
-  draw_slider("geom_note_l", dx + 20 + hw, y, hw, 19, state.note_pad_l, -4, 12, "Note L", "%s: %dpx", function(v) state.note_pad_l = math.floor(v + 0.5) end); y = y + 22
-
-  draw_slider("geom_harm_r", dx + 14, y, hw, 19, state.harm_pad_r, -4, 12, "Harm R", "%s: %dpx", function(v) state.harm_pad_r = math.floor(v + 0.5) end)
-  draw_slider("geom_note_r", dx + 20 + hw, y, hw, 19, state.note_pad_r, -4, 12, "Note R", "%s: %dpx", function(v) state.note_pad_r = math.floor(v + 0.5) end); y = y + 22
+  state.draw_size_control("geom_harm_size", "Harmony Size", dx + 14, y, state.drawer_w - 28, 19, "harm_pad_l", "harm_pad_r", 0, 0); y = y + 22
+  state.draw_size_control("geom_note_size", "Note Size", dx + 14, y, state.drawer_w - 28, 19, "note_pad_l", "note_pad_r", 0, -1); y = y + 22
 
   draw_slider("geom_harm_rnd", dx + 14, y, hw, 19, state.harm_round, 0, 12, "Harm Rnd", "%s: %dpx", function(v) state.harm_round = math.floor(v + 0.5) end)
   draw_slider("geom_note_rnd", dx + 20 + hw, y, hw, 19, state.note_round_frac, 0.0, 0.50, "Note Oval", "%s: %.2f", function(v) state.note_round_frac = math.floor(v * 100 + 0.5) / 100 end); y = y + 25
@@ -3151,8 +3745,52 @@ end
 
 local function find_note_at(sx, sy)
   local hh = get_note_visual_h() * 0.5 + 2
-  for i = #state.notes, 1, -1 do local n = state.notes[i]; local cy = pitch_center_screen_y(n.pitch); if sy >= cy - hh and sy <= cy + hh then local x1, x2 = qn_to_screen_x(n.start_qn), qn_to_screen_x(n.end_qn); if sx >= x1 - 3 and sx <= x2 + 3 then return n, (sx >= x2 - 7) and "right" or "body" end end end
+  -- Prefer the visible note over the small horizontal hit slop of neighbors.
+  -- This matters for adjacent notes and minimum-width notes.
+  for pass=1,2 do
+    local slop=pass==1 and 0 or 2
+    for i = #state.notes, 1, -1 do
+      local n = state.notes[i]
+      local cy = pitch_center_screen_y(n.pitch)
+      if sy >= cy - hh and sy <= cy + hh then
+        local x1 = qn_to_screen_x(n.start_qn) + (state.note_pad_l or 0)
+        local x2 = math.max(x1+4, qn_to_screen_x(n.end_qn) - (state.note_pad_r or 0))
+        if sx >= x1-slop and sx <= x2+slop then
+          -- Upper half is always the move handle, even on a 4px note.
+          -- Lower half exposes narrower start/end handles, not a move handle.
+          if sy < cy then return n,"body" end
+          local edge_w=math.min(5,math.max(1.5,(x2-x1)*0.25))
+          if sx <= x1+edge_w then return n,"left" end
+          if sx >= x2-edge_w then return n,"right" end
+          return n,"none"
+        end
+      end
+    end
+  end
   return nil, nil
+end
+
+-- The common hit test for hover feedback and note editing. A genuine shared
+-- boundary has priority over the two individual resize handles.
+function state.find_note_edit_at(sx,sy)
+  local n,edge=find_note_at(sx,sy)
+  if not n or edge=="body" or edge=="none" then return n,edge end
+  local q=edge=="left" and n.start_qn or n.end_qn
+  local tol=math.min(5,math.max(1.5,(n.end_qn-n.start_qn)*state.px_per_qn*0.25))
+  if math.abs(sx-qn_to_screen_x(q))<=tol then
+    for i=#state.notes,1,-1 do
+      local other=state.notes[i]
+      if other~=n and other.pitch==n.pitch then
+        local oq=edge=="left" and other.end_qn or other.start_qn
+        local otol=math.min(5,math.max(1.5,(other.end_qn-other.start_qn)*state.px_per_qn*0.25))
+        if math.abs(oq-q)<=1e-5 and math.abs(sx-qn_to_screen_x(oq))<=otol then
+          if edge=="left" then return other,"division",n end
+          return n,"division",other
+        end
+      end
+    end
+  end
+  return n,edge
 end
 
 local function find_manual_harmony_at(sx, sy)
@@ -3167,6 +3805,170 @@ local function find_curve_handle_at(sx, sy)
   return nil
 end
 
+function state.update_note_edit_hover(canvas_w,grid_bottom_y)
+  state.note_edit_hover=nil
+  if state.live_record or state.tool=="harmony" or state.active_slider then return end
+  local d=state.drag
+  if d then
+    local zone=({resize="right",resize_left="left",move="body",resize_division="division"})[d.type]
+    if zone then state.note_edit_hover={note=d.anchor,edge=zone,other=d.other} end
+    return
+  end
+  local mx,my=gfx.mouse_x,gfx.mouse_y
+  if mx<state.keyboard_w or mx>=get_grid_right_x(canvas_w) or my<get_top_area_y() or my>=grid_bottom_y then return end
+  if find_curve_handle_at(mx,my) then return end
+  local n,edge,other=state.find_note_edit_at(mx,my)
+  if n and edge~="none" then state.note_edit_hover={note=n,edge=edge,other=other} end
+end
+
+function state.draw_note_edit_hover(left_x,right_x,top_y,bot_y,qn_to_x,pitch_cy)
+  local hov=state.note_edit_hover
+  if not hov or not hov.note then return end
+  local n,edge=hov.note,hov.edge
+  local cy=pitch_cy(n.pitch)
+  local hh=get_note_visual_h()*0.5
+  local y1,y2=math.max(top_y,cy-hh),math.min(bot_y-1,cy+hh)
+  if y2-y1<3 then return end
+  local col={1.0,0.87,0.30}
+  local function bounds(note)
+    local x1=qn_to_x(note.start_qn)+(state.note_pad_l or 0)
+    local x2=math.max(x1+4,qn_to_x(note.end_qn)-(state.note_pad_r or 0))
+    return x1,x2
+  end
+  local function lit_edge(x)
+    if x<left_x or x>right_x-1 then return end
+    local a,b=math.max(left_x,x-2),math.min(right_x,x+3)
+    set_col({0.08,0.09,0.11}); gfx.rect(a,y1,b-a,y2-y1,1)
+    a,b=math.max(left_x,x-1),math.min(right_x,x+2)
+    set_col(col); gfx.rect(a,y1,b-a,y2-y1,1)
+  end
+  local x1,x2=bounds(n)
+  if x2<left_x or x1>=right_x then return end
+  if edge=="body" then
+    local a,b=math.max(left_x,x1),math.min(right_x-1,x2)
+    if b-a<2 then return end
+    local r=math.min(math.floor((y2-y1)*(state.note_round_frac or 0)+0.5),(b-a)/2,(y2-y1)/2)
+    set_col({0.08,0.09,0.11})
+    if r>1 then gfx.roundrect(a,y1,b-a,y2-y1,r,1) else gfx.rect(a,y1,b-a,y2-y1,0) end
+    set_col(col)
+    if b-a>2 and y2-y1>2 then
+      if r>1 then gfx.roundrect(a+1,y1+1,b-a-2,y2-y1-2,math.max(1,r-1),1)
+      else gfx.rect(a+1,y1+1,b-a-2,y2-y1-2,0) end
+    end
+    -- Outward-facing chevrons identify whole-note movement. Position them
+    -- alongside the upper half, distinct from the lower resize indicators.
+    local ay=clamp(y1+(y2-y1)*0.25,top_y+5,bot_y-6)
+    local function move_chevron(ax,dir)
+      if ax-6<left_x or ax+6>=right_x then return end
+      set_col({0.08,0.09,0.11},0.96)
+      draw_filled_roundrect(ax-6,ay-6,12,12,3)
+      set_col(col)
+      gfx.line(ax-dir*2,ay-4,ax+dir*2,ay,1)
+      gfx.line(ax+dir*2,ay,ax-dir*2,ay+4,1)
+    end
+    if bot_y-top_y>=12 then
+      move_chevron(x1-8,-1)
+      move_chevron(x2+8,1)
+    end
+    return
+  end
+  local function bottom_tab(x)
+    -- A small downward-pointing tab identifies the lower-half resize zone.
+    -- Keep its full shape inside the grid when a row is clipped.
+    if x<left_x or x>=right_x then return end
+    local a,b=math.max(left_x,x-4),math.min(right_x-1,x+4)
+    if b-a<2 then return end
+    local base=math.min(y2-1,bot_y-7)
+    if base<top_y then return end
+    local tip=math.min(bot_y-1,base+6)
+    set_col({0.08,0.09,0.11}); gfx.triangle(math.max(left_x,a-1),base-1,math.min(right_x-1,b+1),base-1,x,math.min(bot_y-1,tip+1))
+    set_col(col); gfx.triangle(a,base,b,base,x,tip)
+  end
+  local ax,ay
+  if edge=="division" and hov.other then
+    local ox1=bounds(hov.other)
+    lit_edge(x2-1); lit_edge(ox1)
+    ax=qn_to_x(n.end_qn); bottom_tab(ax)
+    ay=y1-9
+    if ay<top_y+8 then ay=y2+10 end
+  elseif edge=="left" then
+    lit_edge(x1); bottom_tab(x1); ax=x1-13; ay=(y1+y2)/2
+  else
+    lit_edge(x2-1); bottom_tab(x2-1); ax=x2+12; ay=(y1+y2)/2
+  end
+  if right_x-left_x<24 or bot_y-top_y<16 then return end
+  if ax<left_x+10 or ax>right_x-10 then ay=y1-9 end
+  ax=clamp(ax,left_x+10,right_x-10); ay=clamp(ay,top_y+7,bot_y-8)
+  set_col({0.08,0.09,0.11},0.96); draw_filled_roundrect(ax-10,ay-7,20,14,3)
+  set_col(col)
+  gfx.line(ax-7,ay,ax+7,ay,1)
+  gfx.line(ax-7,ay,ax-3,ay-4,1); gfx.line(ax-7,ay,ax-3,ay+4,1)
+  gfx.line(ax+7,ay,ax+3,ay-4,1); gfx.line(ax+7,ay,ax+3,ay+4,1)
+end
+
+-- Capture collision boundaries once, from the mouse-down state. Existing
+-- overlaps (including expressive/MPE overlaps) are not silently rewritten.
+function state.resize_collision_snapshot(orig)
+  local by_pitch={}
+  for _,n in ipairs(state.notes) do
+    local list=by_pitch[n.pitch]
+    if not list then list={}; by_pitch[n.pitch]=list end
+    list[#list+1]={id=n.id,s=n.start_qn,e=n.end_qn}
+  end
+  local previous,following={},{}
+  for id,o in pairs(orig) do
+    local p={}
+    for _,v in ipairs(by_pitch[o.p] or {}) do
+      if v.id~=id then
+        if v.s<o.s-1e-7 and v.e<=o.s+1e-7 then
+          p[#p+1]=v
+        elseif v.s>o.s+1e-7 then
+          -- A pre-existing overlap may be shortened, but not extended further.
+          local cap=math.max(o.e,v.s)
+          following[id]=math.min(following[id] or math.huge,cap)
+        end
+      end
+    end
+    previous[id]=p
+  end
+  return {previous=previous,following=following,trimmed={}}
+end
+function state.left_collision_delta(d,delta,min_dur)
+  if delta>=0 then return delta end
+  for id,o in pairs(d.orig) do
+    for _,v in ipairs(d.collisions.previous[id] or {}) do
+      -- A selected predecessor is itself receiving a start-only edit. Keep
+      -- its fixed end rather than silently changing its duration twice.
+      local earliest=d.orig[v.id] and v.e or (v.s+math.min(v.e-v.s,min_dur))
+      delta=math.max(delta,math.min(0,earliest-o.s))
+    end
+  end
+  return delta
+end
+function state.apply_left_collision_trims(d,delta)
+  local targets={}
+  if delta<0 then
+    for id,o in pairs(d.orig) do
+      local start=o.s+delta
+      for _,v in ipairs(d.collisions.previous[id] or {}) do
+        if not d.orig[v.id] and start<v.e then
+          local old=targets[v.id]
+          targets[v.id]={original=v.e,finish=math.min(old and old.finish or v.e,start)}
+        end
+      end
+    end
+  end
+  for id,old_end in pairs(d.collisions.trimmed) do
+    local n=get_note_by_id(id)
+    if n then n.end_qn=old_end end
+  end
+  d.collisions.trimmed={}
+  for id,v in pairs(targets) do
+    local n=get_note_by_id(id)
+    if n then n.end_qn=v.finish; d.collisions.trimmed[id]=v.original end
+  end
+end
+
 local function handle_mouse()
   local mx, my, cap = gfx.mouse_x, gfx.mouse_y, gfx.mouse_cap
   local l_down, r_down, m_down = (cap&1)==1, (cap&2)==2, (cap&64)==64
@@ -3178,6 +3980,12 @@ local function handle_mouse()
   local z_held = is_z_zoom_held()
   local snap_step = z_held and (get_grid_qn() * 0.25) or get_grid_qn()
 
+  if state.live_record then
+    if l_pressed then for _,c in ipairs(state.ui_controls) do
+      if (c.id=="tr_1" or c.id=="tr_2" or c.id=="tr_4" or c.id=="tr_5" or c.id=="autoscroll_btn") and mx>=c.x and mx<=c.x+c.w and my>=c.y and my<=c.y+c.h and c.on_click then c.on_click(); break end
+    end end
+    gfx.mouse_wheel=0; state.last_mouse_cap=cap; return
+  end
   if state.section_glow_held and not l_down then state.section_glow_held = false; state.section_glow_until = reaper.time_precise() + 0.35 end
   local canvas_w = state.show_drawer and (gfx.w - state.drawer_w) or gfx.w
   local canvas_h = gfx.h - state.transport_h - state.param_bar_h - (state.show_vel_lane and state.vel_lane_h or 0)
@@ -3192,9 +4000,30 @@ local function handle_mouse()
   if gfx.mouse_wheel ~= 0 then
     local steps = gfx.mouse_wheel / 120.0; gfx.mouse_wheel = 0
     local gw, gh = math.max(40, right_x - state.keyboard_w), math.max(40, grid_bottom_y - top_area)
-    if mx < state.keyboard_w then state.scroll_y_px = clamp(state.scroll_y_px - steps * 36, 0, math.max(0, state.total_h - gh))
-    elseif match_wheel_mod(state.wheel_mods.h_zoom, ctrl, shift, alt) then local c = state.scroll_x_qn + (gw*0.5)/state.px_per_qn; state.px_per_qn = clamp(state.px_per_qn*(1.15^steps), 20, 480); state.scroll_x_qn = math.max(0, c - (gw*0.5)/state.px_per_qn)
-    elseif match_wheel_mod(state.wheel_mods.v_zoom, ctrl, shift, alt) then local cf = (state.scroll_y_px + gh*0.5)/math.max(1, state.total_h); state.v_scale = clamp(state.v_scale*(1.1^steps), 0.45, 3.0); rebuild_row_layout(); state.scroll_y_px = clamp(cf*state.total_h - gh*0.5, 0, math.max(0, state.total_h - gh))
+    if match_wheel_mod(state.wheel_mods.h_zoom, ctrl, shift, alt) and mx >= state.keyboard_w then
+      -- Keep the exact unsnapped musical time beneath the pointer fixed.
+      local anchor_x = clamp(mx - state.keyboard_w, 0, gw)
+      local anchor_qn = state.scroll_x_qn + anchor_x / state.px_per_qn
+      local new_scale = clamp(state.px_per_qn * (1.15^steps), 20, 480)
+      if new_scale ~= state.px_per_qn then
+        state.px_per_qn = new_scale
+        state.scroll_x_qn = math.max(0, anchor_qn - anchor_x / new_scale)
+        -- As with manual horizontal panning, do not let playback tracking undo the user's view.
+        state.auto_scroll = false
+      end
+    elseif match_wheel_mod(state.wheel_mods.v_zoom, ctrl, shift, alt) then
+      -- Visible pitch rows have a common pixel height in both display modes.
+      -- Use the actual rendered height (including rounding/minimum height).
+      local anchor_y = clamp(my - top_area, 0, gh)
+      local old_h = get_effective_lane_h()
+      local row_position = (state.scroll_y_px + anchor_y) / old_h
+      local new_scale = clamp(state.v_scale * (1.1^steps), 0.45, 3.0)
+      if new_scale ~= state.v_scale then
+        state.v_scale = new_scale
+        rebuild_row_layout()
+        state.scroll_y_px = clamp(row_position * get_effective_lane_h() - anchor_y, 0, math.max(0, state.total_h - gh))
+      end
+    elseif mx < state.keyboard_w then state.scroll_y_px = clamp(state.scroll_y_px - steps * 36, 0, math.max(0, state.total_h - gh))
     elseif match_wheel_mod(state.wheel_mods.h_scroll, ctrl, shift, alt) then state.auto_scroll = false; state.scroll_x_qn = math.max(0, state.scroll_x_qn - steps * 2.0)
     elseif match_wheel_mod(state.wheel_mods.v_scroll, ctrl, shift, alt) then state.scroll_y_px = clamp(state.scroll_y_px - steps * 36, 0, math.max(0, state.total_h - gh)) end
   end
@@ -3226,13 +4055,16 @@ local function handle_mouse()
       local c = state.ui_controls[i]
       if mx >= c.x and mx <= c.x + c.w and my >= c.y and my <= c.y + c.h then
         if l_pressed then
+          if not c.id:match("^sec_%d+$") and not c.id:match("^jmp_%d+$") then state.section_click=nil end
           if c.is_slider then if c.id:match("^sel_") or c.id:match("^vib_") then push_undo() end; state.active_slider = c; c.on_change(lerp(c.min_v, c.max_v, clamp((mx-c.x)/c.w, 0, 1)))
           elseif c.on_click then c.on_click() end
-        elseif r_pressed and c.on_right_click then c.on_right_click() end
+        elseif r_pressed and c.on_right_click then state.section_click=nil; c.on_right_click() end
         state.last_mouse_cap = cap; return
       end
     end
   end
+
+  if l_pressed or r_pressed then state.section_click=nil end
 
   -- Bottom-right corner resize grip (cross-platform Windows & macOS via JS_Window_Resize)
   if l_pressed and state.frameless and mx >= gfx.w - 18 and my >= gfx.h - 18 and state.hwnd and reaper.JS_Window_GetRect and reaper.JS_Window_Resize then
@@ -3306,16 +4138,29 @@ local function handle_mouse()
       if state.clear_pedal_span_at(raw_qn) then sync_section_clips(); state.status_msg = "Cleared Pedal Down span" end
       state.last_mouse_cap = cap; return
     end
+    if l_pressed then
+      local seg, edge = state.find_pedal_edge(mx, state.keyboard_w, right_x)
+      if seg then
+        push_undo()
+        local edge_qn = edge=="end" and seg.end_qn or seg.start_qn
+        state.drag = {type="pedal_resize", edge=edge, start_qn=seg.start_qn, end_qn=seg.end_qn,
+          open_end=seg.open_end, prev_end=seg.prev_end, next_start=seg.next_start,
+          edge_qn=edge_qn, grab_offset=edge_qn-raw_qn, last_qn=edge_qn, timing_mx=mx,
+          start_mx=mx, step_qn=snap_step, orig_cc=state.clone_cc_list(), orig_next_cc_id=state.next_cc_id}
+        state.status_msg = edge=="body" and "Move Pedal Down" or "Resize Pedal Down"
+        state.last_mouse_cap = cap; return
+      end
+    end
     push_undo()
     local is_down = l_pressed
-    local anchor_qn = (state.snap and not alt) and snap_floor_qn(raw_qn, snap_step) or raw_qn
+    local anchor_qn = (state.snap and not alt and not ctrl) and snap_floor_qn(raw_qn, snap_step) or raw_qn
     local orig_cc = state.clone_cc_list()
     local s_qn = anchor_qn
     local e_qn = anchor_qn + snap_step
     state.set_pedal_range(s_qn, e_qn, is_down)
     state.send_live_cc(64, is_down and 127 or 0)
     state.status_msg = is_down and "Pedal Down (CC64=127)" or "Pedal Up (CC64=0)"
-    state.drag = { type="pedal_draw", is_down=is_down, button=is_down and "l" or "r", anchor_qn=anchor_qn, step_qn=snap_step, orig_cc=orig_cc, free=(not state.snap or alt) }
+    state.drag = { type="pedal_draw", is_down=is_down, button=is_down and "l" or "r", anchor_qn=anchor_qn, step_qn=snap_step, orig_cc=orig_cc, free=(not state.snap or alt or ctrl), last_s_qn=s_qn, last_e_qn=e_qn }
     state.last_mouse_cap = cap; return
   end
 
@@ -3402,29 +4247,55 @@ local function handle_mouse()
       if hit_hnd then
         push_undo(); deselect_all(); hit_hnd.note.selected = true
         state.drag = { type="node4_drag", kind=hit_hnd.kind, note=hit_hnd.note, dst=hit_hnd.dst, start_x=hit_hnd.x, start_y=hit_hnd.y, start_my=my,
-          orig_pre_t=hit_hnd.note.pre_tension or 0, orig_out_t=hit_hnd.note.out_tension or 0, hover_dst=nil }
+          orig_pre_t=hit_hnd.note.pre_tension or 0, orig_out_t=hit_hnd.note.out_tension or 0, hover_dst=nil,
+          orig_t1=hit_hnd.note.t1 or 0.05, orig_t2=hit_hnd.note.t2 or 0.35,
+          orig_t3=hit_hnd.note.t3 or 0.65, orig_t4=hit_hnd.note.t4 or 0.95 }
         state.last_mouse_cap = cap; return
       end
       if state.tool == "harmony" then
-        local hit_h, _, edge = find_manual_harmony_at(mx, my)
-        if hit_h then state.drag = (edge=="right") and {type="h_resize",note=hit_h,orig_end=hit_h.end_qn,start_mx=mx} or {type="h_move",note=hit_h,orig_s=hit_h.start_qn,orig_e=hit_h.end_qn,start_mx=mx}
-        else
-          local p, qn = screen_y_to_pitch(my, alt), snap_floor_qn(screen_x_to_qn(mx), snap_step)
-          if p and qn >= 0 then
-            local mh = {id=state.next_harm_id,pitch=p,pc=p%12,start_qn=qn,end_qn=qn+snap_step}; state.next_harm_id=state.next_harm_id+1
-            table.insert(state.manual_harmony_notes, mh); save_project_state(); state.drag={type="h_create",note=mh,anchor_qn=qn}
-          end
+        local p=screen_y_to_pitch(my,alt)
+        if p then
+          local q=math.max(0,snap_floor_qn(screen_x_to_qn(mx),snap_step))
+          push_undo()
+          local d={type="h_paint",pitch=p,erase=false,anchor_qn=q,step_qn=snap_step,last_s=q,last_e=q+snap_step,
+            orig_add=state.clone_harmony_ranges(state.manual_harmony_notes),orig_exclude=state.clone_harmony_ranges(state.harmony_exclusions)}
+          state.drag=d; state.paint_harmony_range(d,q,q+snap_step); state.status_msg="Harmonic planning: paint"
         end
       else
-        local hit_note, hit_edge = find_note_at(mx, my)
-        if hit_note then
+        local hit_note, hit_edge, joint_note = state.find_note_edit_at(mx, my)
+        if hit_note and hit_edge=="division" and joint_note then
+          push_undo(); if not shift then deselect_all() end
+          hit_note.selected=true; joint_note.selected=true
+          state.drag={type="resize_division",anchor=hit_note,other=joint_note,start_mx=mx,timing_mx=mx,
+            boundary=hit_note.end_qn,left_start=hit_note.start_qn,right_end=joint_note.end_qn,
+            right_start=joint_note.start_qn,right_section_uid=joint_note.section_uid,last_qn=hit_note.end_qn}
+        elseif hit_note and hit_edge=="none" then
+          -- Lower middle selects the note without starting a move or resize,
+          -- and must not fall through to drawing a new overlapping note.
+          if not shift and not hit_note.selected then deselect_all() end
+          hit_note.selected=true
+        elseif hit_note then
           push_undo(); if not shift and not hit_note.selected then deselect_all() end; hit_note.selected = true
-          local orig = {}; for _, n in ipairs(state.notes) do if n.selected then orig[n.id] = { s=n.start_qn, e=n.end_qn, dur=n.end_qn - n.start_qn, p=n.pitch } end end
-          if hit_edge == "right" then
-            state.drag = { type="resize", anchor=hit_note, orig_end=hit_note.end_qn, orig_dur=hit_note.end_qn - hit_note.start_qn, start_mx=mx, orig=orig }
+          local orig = {}; for _, n in ipairs(state.notes) do if n.selected then orig[n.id] = { s=n.start_qn, e=n.end_qn, dur=n.end_qn - n.start_qn, p=n.pitch, section_uid=n.section_uid } end end
+          if hit_edge == "left" then
+            local lo, hi = -math.huge, math.huge
+            -- The duration floor is calculated during the drag, so Ctrl
+            -- can override it even when pressed after mouse-down.
+            for id, o in pairs(orig) do
+              lo = math.max(lo, -o.s)
+              -- Preserve chronological order of MPE links to unselected notes.
+              local n = get_note_by_id(id)
+              local inc = get_incoming_note(id)
+              local out = n and get_note_by_id(n.connect_to_id)
+              if inc and not orig[inc.id] then lo = math.max(lo, math.min(0, inc.start_qn-o.s)) end
+              if out and not orig[out.id] then hi = math.min(hi, math.max(0, out.start_qn-o.s)) end
+            end
+            state.drag = {type="resize_left", anchor=hit_note, start_mx=mx, orig=orig, timing_mx=mx, timing_delta=0, min_delta=lo, max_delta=hi, collisions=state.resize_collision_snapshot(orig)}
+          elseif hit_edge == "right" then
+            state.drag = { type="resize", anchor=hit_note, orig_end=hit_note.end_qn, orig_dur=hit_note.end_qn - hit_note.start_qn, start_mx=mx, orig=orig, timing_mx=mx, timing_delta=0, collisions=state.resize_collision_snapshot(orig) }
           else
             trigger_preview_note(hit_note.pitch, hit_note.vel, hit_note.chan, 0.20)
-            state.drag = { type="move", anchor=hit_note, start_mx=mx, orig=orig, last_preview_p=hit_note.pitch }
+            state.drag = { type="move", anchor=hit_note, start_mx=mx, orig=orig, last_preview_p=hit_note.pitch, timing_mx=mx, timing_delta=0 }
           end
         elseif state.tool == "draw" then
           local p, qn = screen_y_to_pitch(my, alt), snap_floor_qn(screen_x_to_qn(mx), snap_step)
@@ -3438,6 +4309,7 @@ local function handle_mouse()
               state.next_note_id = state.next_note_id + 1; table.insert(state.notes, nn); table.insert(batch, nn)
               if math.abs(t_qn-qn)<1e-4 then primary = nn end
             end
+            state.invalidate_note_index()
             primary = primary or batch[1]; trigger_preview_note(p, primary.vel, primary.chan, 0.22)
             state.drag = { type="create_batch", primary=primary, batch=batch, anchor_qn=qn, step_qn=g }
           end
@@ -3464,9 +4336,14 @@ local function handle_mouse()
       end
 
       if state.tool == "harmony" then
-        local hh, hi = find_manual_harmony_at(mx, my)
-        if hh and hi then table.remove(state.manual_harmony_notes, hi); save_project_state()
-        else state.drag = { type="marquee_r", start_x=mx, start_y=my, moved=false } end
+        local p=screen_y_to_pitch(my,alt)
+        if p then
+          local q=math.max(0,snap_floor_qn(screen_x_to_qn(mx),snap_step))
+          push_undo()
+          local d={type="h_paint",pitch=p,erase=true,anchor_qn=q,step_qn=snap_step,last_s=q,last_e=q+snap_step,
+            orig_add=state.clone_harmony_ranges(state.manual_harmony_notes),orig_exclude=state.clone_harmony_ranges(state.harmony_exclusions)}
+          state.drag=d; state.paint_harmony_range(d,q,q+snap_step); state.status_msg="Harmonic planning: erase"
+        end
       else
         local hn = find_note_at(mx, my)
         if hn then
@@ -3531,14 +4408,50 @@ local function handle_mouse()
     elseif d.type == "keyboard" and l_down then
       local p = screen_y_to_pitch(my, alt)
       if p then state.capture_piano(p);state.preview_key(p) end
-    elseif (d.type == "h_create" or d.type == "h_resize") and l_down then
-      d.note.end_qn = math.max(((d.type=="h_create") and d.anchor_qn or d.note.start_qn) + get_grid_qn()*0.25, snap_qn(screen_x_to_qn(mx), snap_step))
-    elseif d.type == "h_move" and l_down then
-      d.note.start_qn = math.max(0, snap_qn(d.orig_s + (mx-d.start_mx)/state.px_per_qn, snap_step)); d.note.end_qn = d.note.start_qn + (d.orig_e-d.orig_s)
-      local np = screen_y_to_pitch(my, alt); if np then d.note.pitch=np; d.note.pc=np%12 end
+    elseif d.type=="h_paint" and ((d.erase and r_down) or (not d.erase and l_down)) then
+      local q=math.max(0,snap_floor_qn(screen_x_to_qn(mx),d.step_qn))
+      local s,e=math.min(d.anchor_qn,q),math.max(d.anchor_qn,q)+d.step_qn
+      if s~=d.last_s or e~=d.last_e then
+        d.last_s,d.last_e=s,e; state.paint_harmony_range(d,s,e)
+      end
+    elseif d.type == "pedal_resize" and l_down then
+      -- Rebuild from mouse-down CCs. Keep other pedal spans intact, including
+      -- during a body move, and avoid changing an off-grid edge on modifier release.
+      if mx~=d.timing_mx then
+        d.timing_mx=mx
+        local free=ctrl or alt or not state.snap
+        local q=math.max(0,screen_x_to_qn(mx)+d.grab_offset)
+        if mx==d.start_mx then q=d.edge_qn elseif not free then q=snap_qn(q,d.step_qn) end
+        local len=d.end_qn-d.start_qn
+        local min_len=math.min(len,free and 0.001 or d.step_qn)
+        local lo=d.prev_end and math.min(d.start_qn,d.prev_end+0.001) or 0
+        local hi=d.next_start and math.max(d.end_qn,d.next_start-0.001) or math.huge
+        if d.edge=="start" then
+          q=clamp(q,lo,d.open_end and math.huge or d.end_qn-min_len)
+        elseif d.edge=="end" then
+          q=clamp(q,d.start_qn+min_len,hi)
+        else
+          q=clamp(q,lo,d.open_end and math.huge or hi-len)
+        end
+        if math.abs(q-d.last_qn)>1e-5 then
+          d.last_qn=q
+          state.cc_events=state.clone_cc_list(d.orig_cc)
+          state.next_cc_id=d.orig_next_cc_id
+          if math.abs(q-d.edge_qn)>1e-5 then
+            if d.edge=="body" and not d.open_end then
+              state.set_pedal_range(d.start_qn,d.end_qn,false)
+              state.set_pedal_range(q,q+len,true)
+            elseif d.edge=="start" or d.open_end then
+              state.set_pedal_range(math.min(q,d.edge_qn),math.max(q,d.edge_qn),q<d.edge_qn)
+            else
+              state.set_pedal_range(math.min(q,d.edge_qn),math.max(q,d.edge_qn),q>d.edge_qn)
+            end
+          end
+          state.status_msg=string.format("Pedal Down: %s %.3f QN",d.edge,q)
+        end
+      end
     elseif d.type == "pedal_draw" and ((d.button=="l" and l_down) or (d.button=="r" and r_down)) then
       local cur_qn = math.max(0, screen_x_to_qn(mx))
-      state.cc_events = state.clone_cc_list(d.orig_cc)
       local s_qn, e_qn
       if d.free then
         s_qn = math.min(d.anchor_qn, cur_qn)
@@ -3548,11 +4461,23 @@ local function handle_mouse()
         s_qn = math.min(d.anchor_qn, cell_qn)
         e_qn = math.max(d.anchor_qn, cell_qn) + d.step_qn
       end
-      state.set_pedal_range(s_qn, e_qn, d.is_down)
-      state.status_msg = string.format("Pedal %s: %.2f - %.2f QN", d.is_down and "Down" or "Up", s_qn, e_qn)
+      if s_qn ~= d.last_s_qn or e_qn ~= d.last_e_qn then
+        d.last_s_qn, d.last_e_qn = s_qn, e_qn
+        state.cc_events = state.clone_cc_list(d.orig_cc)
+        state.set_pedal_range(s_qn, e_qn, d.is_down)
+        state.status_msg = string.format("Pedal %s: %.2f - %.2f QN", d.is_down and "Down" or "Up", s_qn, e_qn)
+      end
     elseif d.type == "vel_lane" and l_down then
       local qn = screen_x_to_qn(mx); local nv = clamp(math.floor(((d.lane_bottom-my)/math.max(10,d.lane_bottom-d.lane_top))*127+0.5),1,127)
-      for _, n in ipairs(state.notes) do if get_incoming_note(n.id)==nil and math.abs(n.start_qn-qn)*state.px_per_qn<14 then n.vel=nv end end
+      -- Any selection restricts editing to selected velocity bars, even
+      -- when an unselected chord member shares the same onset.
+      local selected_only = false
+      for _, n in ipairs(state.notes) do if n.selected then selected_only = true; break end end
+      for _, n in ipairs(state.notes) do
+        if (not selected_only or n.selected) and get_incoming_note(n.id)==nil and math.abs(n.start_qn-qn)*state.px_per_qn<14 then
+          n.vel=nv
+        end
+      end
     elseif d.type == "cc_lane" and l_down then
       local val = clamp(math.floor(((d.lane_bot - my) / math.max(10, d.lane_bot - d.lane_top)) * 127 + 0.5), 0, 127)
       local raw_qn = math.max(0, screen_x_to_qn(mx))
@@ -3600,8 +4525,21 @@ local function handle_mouse()
           if not validate_chain_bend_range(get_chain_root(n)) then n.pre_st = old_st end
           state.status_msg = string.format("Pre-Bend: %s (%+.1f st)%s", get_key_left_right_labels(n.pitch + n.pre_st), n.pre_st, alt and " [Alt:Chromatic]" or "")
         end
-      elseif d.kind == "n2" then n.t2 = clamp(frac, has_inc and 0.0 or ((n.t1 or 0.05) + 0.04), (n.t3 or 0.65) - 0.04)
-      elseif d.kind == "n3" then n.t3 = clamp(frac, (n.t2 or 0.0) + 0.04, d.dst and 0.99 or ((n.t4 or 0.95) - 0.04))
+      elseif d.kind == "n2" then
+        -- Black pushes white, then red, as it travels to the right.
+        -- Recalculate from the mouse-down positions to allow reversible compression.
+        local gap = 0.04
+        local max_white = d.dst and 0.99 or 0.95
+        n.t2 = clamp(frac, has_inc and 0.0 or (d.orig_t1+gap), math.min(0.94,max_white-gap))
+        n.t3 = math.max(d.orig_t3, n.t2+gap)
+        if not d.dst then n.t4 = math.max(d.orig_t4,n.t3+gap) end
+      elseif d.kind == "n3" then
+        -- White pushes black, then green, as it travels to the left.
+        local gap = 0.04
+        local max_white = d.dst and 0.99 or math.min(0.95,d.orig_t4-gap)
+        n.t3 = clamp(frac, has_inc and gap or 2*gap, max_white)
+        n.t2 = math.min(d.orig_t2,n.t3-gap)
+        if not has_inc then n.t1 = math.min(d.orig_t1,n.t2-gap) end
       elseif d.kind == "n4" then
         local cand = find_note_at(mx, my)
         if cand and cand.id ~= n.id then d.hover_dst = cand
@@ -3622,44 +4560,136 @@ local function handle_mouse()
       local cells = math.floor((screen_x_to_qn(mx) - d.anchor_qn) / g + 1e-6) + 1
       local nd = math.max(g, cells * g)
       for _, bn in ipairs(d.batch) do bn.end_qn = bn.start_qn + nd end
+    elseif d.type == "resize_division" and l_down then
+      -- Move the division, not either note as a whole.
+      if mx~=d.timing_mx then
+        d.timing_mx=mx
+        local delta=(mx-d.start_mx)/state.px_per_qn
+        local free=ctrl or not state.snap
+        local step=get_grid_qn()*0.25
+        if not free then delta=math.floor(delta/step+0.5)*step end
+        local floor=free and 0.001 or step
+        local lo=d.left_start+math.min(floor,d.boundary-d.left_start)
+        local hi=d.right_end-math.min(floor,d.right_end-d.right_start)
+        local inc=get_incoming_note(d.other.id)
+        local out=get_note_by_id(d.other.connect_to_id)
+        if inc then lo=math.max(lo,math.min(d.boundary,inc.start_qn)) end
+        if out then hi=math.min(hi,math.max(d.boundary,out.start_qn)) end
+        local q=clamp(d.boundary+delta,math.min(lo,d.boundary),math.max(hi,d.boundary))
+        if math.abs(q-d.last_qn)>1e-7 then
+          d.last_qn=q
+          d.anchor.end_qn=q
+          d.other.start_qn=(q==d.boundary) and d.right_start or q
+          if not d.other.section_override then
+            local sec=find_section_at_qn(d.other.start_qn)
+            d.other.section_uid=(q==d.boundary and d.right_section_uid) or (sec and sec.uid) or d.right_section_uid
+          end
+          state.status_msg=string.format("Move note division: %+.3f QN",q-d.boundary)
+        end
+      end
+    elseif d.type == "resize_left" and l_down then
+      -- Move only the start, keeping the original end and pitch fixed.
+      -- The same timing delta applies to every selected note.
+      if mx ~= d.timing_mx then
+        d.timing_mx = mx
+        local delta = (mx-d.start_mx)/state.px_per_qn
+        if state.snap and not ctrl then
+          local step = get_grid_qn()*0.25
+          delta = math.floor(delta/step+0.5)*step
+        end
+        local min_dur = (ctrl or not state.snap) and 0.001 or get_grid_qn()*0.25
+        local hi = d.max_delta
+        for _, o in pairs(d.orig) do hi=math.min(hi,math.max(0,o.dur-min_dur)) end
+        delta = clamp(delta,d.min_delta,hi)
+        delta=state.left_collision_delta(d,delta,min_dur)
+        if delta ~= d.timing_delta then
+          d.timing_delta = delta
+          for _, n in ipairs(state.notes) do
+            local o = d.orig[n.id]
+            if o then
+              n.start_qn = math.max(0,o.s+delta)
+              n.end_qn = o.e
+              if not n.section_override then
+                local sec = find_section_at_qn(n.start_qn)
+                n.section_uid = (delta==0 and o.section_uid) or (sec and sec.uid) or o.section_uid
+              end
+            end
+          end
+          state.apply_left_collision_trims(d,delta)
+          state.status_msg = string.format("Resize note start: %+.3f QN",delta)
+        end
+      end
     elseif d.type == "resize" and l_down then
       -- Scale from the mouse-down originals on EVERY frame, never from
       -- temporarily clamped lengths (so dragging back out fully restores them).
       local dqn = (mx - d.start_mx) / state.px_per_qn
       local g = get_grid_qn()
       local resize_step = g * 0.25
-      local step_count = math.floor(dqn / resize_step + 0.5)
+      -- Ctrl bypasses timing snap without changing the pitch modifier.
+      -- Only horizontal movement changes timing: releasing Ctrl in place must not re-snap.
+      if mx ~= d.timing_mx then
+        d.timing_mx = mx
+        local free = ctrl or not state.snap
+        d.timing_delta = free and dqn or math.floor(dqn / resize_step + 0.5) * resize_step
+        local count = 0
+        for _ in pairs(d.orig) do count=count+1 end
+        d.resize_floor = free and 0.001 or ((count > 1) and (state.triplet and (1/12) or (1/8)) or resize_step)
+      end
       local selected_count = 0
       for _ in pairs(d.orig) do selected_count = selected_count + 1 end
-      -- One note: quarter of current grid. Multiple: 1/32 or 1/32T.
-      local floor_qn = (selected_count > 1) and (state.triplet and (1/12) or (1/8)) or resize_step
+      -- Latch the floor to the last horizontal movement. Releasing Ctrl
+      -- without moving must not lengthen the note again.
+      local floor_qn = d.resize_floor or ((selected_count > 1) and (state.triplet and (1/12) or (1/8)) or resize_step)
       local anchor_floor = math.min(d.orig_dur, floor_qn)
-      local new_anchor_dur = math.max(anchor_floor, d.orig_dur + step_count * resize_step)
+      local new_anchor_dur = math.max(anchor_floor, d.orig_dur + d.timing_delta)
       local ratio = new_anchor_dur / math.max(1e-5, d.orig_dur)
-      local cnt = 0
-      for _, n in ipairs(state.notes) do
-        local o = d.orig[n.id]
-        if o then
-          local n_floor = math.min(o.dur, floor_qn)
-          n.end_qn = o.s + math.max(n_floor, o.dur * ratio)
-          cnt = cnt + 1
+      -- Preserve the common proportional resize for a selection, stopping
+      -- when any selected note reaches the next same-pitch onset.
+      if ratio>1 then
+        for id,o in pairs(d.orig) do
+          local cap=d.collisions.following[id]
+          if cap and o.dur>0 then ratio=math.min(ratio,math.max(1,(cap-o.s)/o.dur)) end
         end
       end
-      if cnt > 1 then state.status_msg = string.format("Resize (%d notes): %.2fx", cnt, ratio) end
+      if ratio ~= d.last_ratio or floor_qn ~= d.last_floor_qn then
+        d.last_ratio, d.last_floor_qn = ratio, floor_qn
+        local cnt = 0
+        for _, n in ipairs(state.notes) do
+          local o = d.orig[n.id]
+          if o then
+            local n_floor = math.min(o.dur, floor_qn)
+            n.end_qn = o.s + math.max(n_floor, o.dur * ratio)
+            cnt = cnt + 1
+          end
+        end
+        if cnt > 1 then state.status_msg = string.format("Resize (%d notes): %.2fx", cnt, ratio) end
+      end
     elseif d.type == "move" and l_down then
       local dqn, tp, ao = (mx-d.start_mx)/state.px_per_qn, screen_y_to_pitch(my, alt) or d.anchor.pitch, d.orig[d.anchor.id]
-      local adqn, dp = snap_qn(ao.s+dqn, snap_step) - ao.s, tp - ao.p
-      for _, n in ipairs(state.notes) do
-        local o = d.orig[n.id]
-        if o then
-          local old_p = n.pitch; n.start_qn = math.max(0, o.s + adqn); n.end_qn = n.start_qn + (o.e - o.s)
-          local np = clamp(o.p + dp, 0, 127)
-          if state.view_mode == "diatonic" and not alt and not is_pitch_diatonic(np) then np = step_pitch_diatonic(np, dp>=0 and 1 or -1) end
-          n.pitch = np; if not validate_chain_bend_range(get_chain_root(n)) then n.pitch = old_p end
-          if not n.section_override then local s = find_section_at_qn(n.start_qn); if s then n.section_uid = s.uid end end
-        end
+      -- Ctrl frees time, Alt frees pitch; the two can be combined.
+      -- Preserve an existing off-grid start on clicks and vertical-only drags.
+      if mx ~= d.timing_mx then
+        d.timing_mx = mx
+        local delta = (ctrl or not state.snap) and dqn or (snap_qn(ao.s+dqn, snap_step) - ao.s)
+        local earliest = ao.s
+        for _, o in pairs(d.orig) do earliest = math.min(earliest, o.s) end
+        d.timing_delta = math.max(-earliest, delta)
       end
-      if d.anchor.pitch ~= d.last_preview_p then d.last_preview_p = d.anchor.pitch; trigger_preview_note(d.anchor.pitch, d.anchor.vel, d.anchor.chan, 0.20) end
+      local adqn, dp = d.timing_delta, tp - ao.p
+      if adqn ~= d.last_adqn or dp ~= d.last_dp or alt ~= d.last_alt or state.view_mode ~= d.last_view_mode then
+        d.last_adqn, d.last_dp, d.last_alt, d.last_view_mode = adqn, dp, alt, state.view_mode
+        for _, n in ipairs(state.notes) do
+          local o = d.orig[n.id]
+          if o then
+            local old_p = n.pitch; n.start_qn = math.max(0, o.s + adqn); n.end_qn = n.start_qn + (o.e - o.s)
+            local np = clamp(o.p + dp, 0, 127)
+            if dp ~= 0 and state.view_mode == "diatonic" and not alt and not is_pitch_diatonic(np) then np = step_pitch_diatonic(np, dp>=0 and 1 or -1) end
+            n.pitch = np; if not validate_chain_bend_range(get_chain_root(n)) then n.pitch = old_p end
+            if not n.section_override then local s = find_section_at_qn(n.start_qn); if s then n.section_uid = s.uid end end
+          end
+        end
+        if d.anchor.pitch ~= d.last_preview_p then d.last_preview_p = d.anchor.pitch; trigger_preview_note(d.anchor.pitch, d.anchor.vel, d.anchor.chan, 0.20) end
+      end
     elseif d.type == "marquee" and l_down then
       state.marquee.x2, state.marquee.y2 = mx, my
     elseif d.type == "marquee_r" and r_down then
@@ -3668,6 +4698,7 @@ local function handle_mouse()
     end
 
     local released = (d.type=="pan" and not m_down) or ((d.type=="marquee_r" or d.type=="cc_erase" or (d.type=="pedal_draw" and d.button=="r")) and r_released) or (d.type~="pan" and d.type~="marquee_r" and d.type~="cc_erase" and not (d.type=="pedal_draw" and d.button=="r") and l_released)
+    if d.type=="h_paint" then released=(d.erase and r_released) or (not d.erase and l_released) end
     if released then
       if d.type == "win_move" or d.type == "win_resize" then
         save_global_prefs()
@@ -3680,7 +4711,7 @@ local function handle_mouse()
           else state.status_msg = msg or "Connection rejected" end
         end
         compute_section_overflows(); sync_section_clips()
-      elseif d.type == "h_create" or d.type == "h_resize" or d.type == "h_move" then
+      elseif d.type == "h_paint" then
         save_project_state()
       elseif d.type == "marquee" or d.type == "marquee_r" then
         if d.type == "marquee_r" and not d.moved then
@@ -3696,7 +4727,7 @@ local function handle_mouse()
           end
         end
         state.marquee = nil
-      elseif d.type == "create_batch" or d.type == "resize" or d.type == "move" or d.type == "vel_lane" or d.type == "cc_lane" or d.type == "cc_erase" or d.type == "pc_drag" or d.type == "pedal_draw" then
+      elseif d.type == "create_batch" or d.type == "resize" or d.type == "resize_left" or d.type == "resize_division" or d.type == "move" or d.type == "vel_lane" or d.type == "cc_lane" or d.type == "cc_erase" or d.type == "pc_drag" or d.type == "pedal_draw" or d.type == "pedal_resize" then
         compute_section_overflows(); sync_section_clips()
       end
       state.drag = nil
@@ -3711,6 +4742,11 @@ local function handle_keyboard()
   local z_down=gfx.getchar(122)>0 or gfx.getchar(90)>0
   if not z_down then state.zoom_key_latched=false end
   if char == 0 then return true end
+  if state.live_record then
+    if char==32 or char==26169 or char==6697265 or char==6697266 or char==27 then state.transport_action(4)
+    elseif char==33 then state.transport_action(1) end
+    return true
+  end
   local cap = gfx.mouse_cap; local ctrl, shift, alt = (cap&4)==4, (cap&8)==8, (cap&16)==16
   if char == 27 then deselect_all(); state.status_msg = "Selection cleared"
   elseif char == 30064 then move_selected_by_arrows(1, 0, shift, alt, ctrl)
@@ -3778,14 +4814,14 @@ function state.resolve_hub_output(tr)
       local existing=reaper.GetTrack(owner_project,i)
       if reaper.GetTrackGUID(existing)==state.output_track_guid then
         local _,name=reaper.GetTrackName(existing)
-        state.hub_notice="Opened existing draft on "..name.."; use Out: to change its output."
+        state.hub_notice="Opened existing draft on "..name.."; use Outputs to change its output."
         return existing
       end
     end
   end
   -- Preserve an unassigned/orphaned draft and let the user explicitly
   -- choose its output instead of silently moving existing musical work.
-  state.hub_notice="Existing draft opened; select its output using Out:."
+  state.hub_notice="Existing draft opened; select its output using Outputs."
   return nil
 end
 local function apply_hub_request(tr,region)
@@ -3811,12 +4847,44 @@ local function apply_hub_request(tr,region)
   if state.hub_notice then state.status_msg=state.hub_notice;state.hub_notice=nil end
   state.raise_window(state.hwnd)
 end
+function state.draw_chromatic_pitch_overlay(canvas_w,grid_bottom_y)
+  if state.view_mode ~= "diatonic" or (gfx.mouse_cap&16)==0 then return end
+  local d=state.drag
+  local moving=d and d.type=="move" and (gfx.mouse_cap&1)~=0
+  local p=moving and d.anchor.pitch or state.hover_alt_seam
+  if p==nil then return end
+  local left_x,right_x,top_area=state.keyboard_w,get_grid_right_x(canvas_w),get_top_area_y()
+  if right_x-left_x<40 or grid_bottom_y-top_area<28 then return end
+  local sy=pitch_center_screen_y(p)
+  if not moving and (sy<top_area or sy>grid_bottom_y) then return end
+  local nn,nns=get_key_left_right_labels(p)
+  local label="Alt: "..nns.."  "..nn
+  gfx.setfont(1,"Segoe UI",15)
+  local tw=gfx.measurestr(label)
+  local w,h=math.min(right_x-left_x-8,math.max(114,tw+20)),26
+  local x=left_x+6
+  local y=sy-h/2
+  if moving then
+    x=gfx.mouse_x+16
+    if x+w>right_x-4 then x=gfx.mouse_x-w-16 end
+    y=gfx.mouse_y-h-12
+    if y<top_area+3 then y=gfx.mouse_y+12 end
+  end
+  x=clamp(x,left_x+4,right_x-w-4)
+  y=clamp(y,top_area+1,grid_bottom_y-h-1)
+  local col=get_step_colors(get_rel_step(p)).active
+  draw_bordered_roundrect(x,y,w,h,5,2,{0.06,0.07,0.09},col,1)
+  set_col(contrast_text_col(col))
+  draw_text_centered(label,x+4,y,w-8,h)
+end
+
 local function main()
   if reaper.EnumProjects(-1,"")~=owner_project then state.capture_window();on_script_exit();gfx.quit();return end
   reaper.SetExtState(HUB_EXT_SEC,"heartbeat",tostring(reaper.time_precise()),false)
   state.service_panic()
+  if state.live_record then state.poll_live_record() end
   if state.ruler_restart and reaper.time_precise()>=state.ruler_restart.due then
-    local p=state.ruler_restart.pos; state.ruler_restart=nil; reaper.SetEditCurPos(p,true,false); reaper.OnPlayButton()
+    local restart=state.ruler_restart; state.ruler_restart=nil; reaper.SetEditCurPos(restart.pos,not restart.keep_view,false); reaper.OnPlayButton()
   end
   if (reaper.GetPlayState()&4)==0 then
     if state.piano_capture then state.capture_piano(nil) end
@@ -3829,7 +4897,7 @@ local function main()
       state.raise_window(state.hwnd)
     end
   end
-  if not state.drag and (gfx.mouse_cap&3)==0 then
+  if not state.live_record and not state.drag and (gfx.mouse_cap&3)==0 then
     local requested,region=read_hub_request()
     if requested then apply_hub_request(requested,region) end
   end
@@ -3862,15 +4930,16 @@ local function main()
     local sig=table.concat({state.win_x,state.win_y,state.win_w,state.win_h,state.px_per_qn,state.v_scale,state.scroll_x_qn,state.scroll_y_px},":")
     if state.view_sig~=sig then state.view_sig=sig;save_global_prefs() end
   end
-  if now - state.last_region_poll > 0.75 then state.last_region_poll = now; refresh_regions_and_sections() end
+  if not state.live_record and now - state.last_region_poll > 0.75 then state.last_region_poll = now; refresh_regions_and_sections() end
   if now - state.last_chart_poll > 0.75 then state.last_chart_poll = now; refresh_chord_charts() end
   if state.harmony_source == "gmem" and (now - state.last_gmem_poll > 0.35) then
     state.last_gmem_poll = now; read_gmem_harmony(false)
-    if (state.groove_enabled or state.swing_from_gmem) and read_gmem_groove_and_swing() then sync_section_clips() end
+    if not state.live_record and (state.groove_enabled or state.swing_from_gmem) and read_gmem_groove_and_swing() then sync_section_clips() end
   end
 
   local canvas_w = state.show_drawer and (gfx.w - state.drawer_w) or gfx.w
   local canvas_h = gfx.h - state.transport_h - state.param_bar_h - (state.show_vel_lane and state.vel_lane_h or 0)
+  state.update_toolbar_layout()
   state.nav_top_h = state.nav_above and 22 or 0
   state.nav_bottom_h = state.nav_below and 22 or 0
   local grid_bottom_y = canvas_h - state.hscroll_h - state.nav_bottom_h - state.pedal_lane_h
@@ -3878,6 +4947,8 @@ local function main()
 
   gfx.clear = pack_color(table.unpack(CONFIG.dark_mode and {0.10,0.11,0.14} or {0.98,0.98,0.99}))
   draw_3_layer_grid_and_notes(canvas_w, grid_bottom_y)
+  state.update_note_edit_hover(canvas_w,grid_bottom_y)
+  state.draw_note_edit_hover(state.keyboard_w,get_grid_right_x(canvas_w),get_top_area_y(),grid_bottom_y,qn_to_screen_x,pitch_center_screen_y)
   state.draw_pedal_lane(canvas_w, grid_bottom_y)
   draw_keyboard(grid_bottom_y)
   draw_regions_bar(canvas_w)
@@ -3894,6 +4965,8 @@ local function main()
   state.draw_section_popup(canvas_w)
 
   handle_mouse()
+  -- Last paint pass: keep the chromatic pitch readout above every grid layer.
+  state.draw_chromatic_pitch_overlay(canvas_w,grid_bottom_y)
   gfx.update()
   reaper.defer(main)
 end
