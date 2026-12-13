@@ -309,8 +309,9 @@ local function restore_capture_settings()
   for _,v in ipairs(temporary_item_mutes) do
     attempt("Restore previous committed item mute",function()
       need(valid_item(v.item),"Original item disappeared")
-      need(r.SetMediaItemInfo_Value(v.item,"B_MUTE",v.mute),"Could not restore mute")
+      need(r.SetMediaItemInfo_Value(v.item,"B_MUTE_ACTUAL",v.mute),"Could not restore mute")
       need(r.SetMediaItemInfo_Value(v.item,"C_MUTE_SOLO",v.solo),"Could not restore item solo")
+      need(r.GetMediaItemInfo_Value(v.item,"B_MUTE_ACTUAL")==v.mute and r.GetMediaItemInfo_Value(v.item,"C_MUTE_SOLO")==v.solo,"Mute/solo readback differs")
     end)
   end
   for _,v in ipairs(track_states) do restore_track_state(v) end
@@ -574,11 +575,11 @@ local ok,err=xpcall(function()
       local it=r.GetTrackMediaItem(job.source,i)
       local _,tag=r.GetSetMediaItemInfo_String(it,"P_EXT:N2N_COMMITTED_MIDI","",false)
       if tag=="1" then
-        local mute=r.GetMediaItemInfo_Value(it,"B_MUTE")
+        local mute=r.GetMediaItemInfo_Value(it,"B_MUTE_ACTUAL")
         local solo=r.GetMediaItemInfo_Value(it,"C_MUTE_SOLO")
         if mute~=1 or solo~=0 then
           temporary_item_mutes[#temporary_item_mutes+1]={item=it,mute=mute,solo=solo}
-          need(r.SetMediaItemInfo_Value(it,"B_MUTE",1),"Could not mute prior committed MIDI")
+          need(r.SetMediaItemInfo_Value(it,"B_MUTE",1) and r.GetMediaItemInfo_Value(it,"B_MUTE")==1,"Could not mute prior committed MIDI")
         end
       end
     end
