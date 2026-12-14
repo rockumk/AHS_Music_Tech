@@ -1,8 +1,8 @@
 -- @description Numbers2Notes
--- @version 2.0.22
+-- @version 2.0.23
 -- @author Rock Kennedy
 -- @about
---   # Numbers2Notes 2.0.22
+--   # Numbers2Notes 2.0.23
 --   Nashville Number System Style Chord Charting for Reaper.
 --   Now includes automated setup wizard and non-destructive track handling.
 --   On macOS, includes signed and Apple-notarized N2N Core 0.2.0.
@@ -20,6 +20,7 @@
 --   [darwin-arm64 extension] reaper_n2n_core.dylib https://github.com/rockumk/AHS_Music_Tech/releases/download/n2n-core-v0.2.0/reaper_n2n_core.dylib
 
 -- @changelog
+--   + HISTORY previews, saved chart search and save-before-load recovery.
 --   + Recover missing N2N Step tonal maps from MIDI note names; exclude all twelve from drum imports.
 --   + Section control refinements and recording-safe arranger navigation.
 --   + Automatically select song-key map on newly built Step tracks.
@@ -1658,6 +1659,332 @@ local chart_editors = {
     [1] = {label="##chord_charting_area", revision=0},
     [7] = {label="##chord_charting_area_letters", revision=0}
 }
+-- HISTORY: keep the editor independent of rendered MIDI and the last-chart file.
+local History = {}
+do
+    local H, r = History, reaper
+    local base = r.GetResourcePath().."/Data/Numbers2Notes/History"
+    local charts = debug.getinfo(1,"S").source:match([[^@?(.*[\/])[^\/]-$]]).."ChordCharts"
+    local session = r.genGuid()
+    local previous, saved, owner, next_check = nil, nil, nil, 0
+    local list, view, index, selected, filter = {}, 1, 1, nil, ""
+    local views = {"All Charts", "This Project", "Saved Files"}
+    local function project()
+        local p, path = r.EnumProjects(-1,"")
+        if not path or path=="" then return session..tostring(p) end
+        return path
+    end
+    local function current()
+        local values = {}
+        for i=1,32 do values[i]=tostring(groove_data[i] or 0) end
+        local letters = last_charting_tab==7 and chord_charting_area_letters~=nil
+        return {header=header_area or "", text=(letters and chord_charting_area_letters or chord_charting_area) or "",
+            mode=letters and 7 or 1, lyrics=lyrics_charting_area or "", notes=notes_charting_area or "",
+            groove=table.concat(values,",")..","}
+    end
+    local function pack(c)
+        return string.pack("<Bs4s4s4s4s4",c.mode,c.header,c.text,c.lyrics,c.notes,c.groove)
+    end
+    local function checksum(s)
+        local n=2166136261
+        for i=1,#s do n=((n ~ s:byte(i))*16777619) & 0xffffffff end
+        return string.pack("<I4",n)
+    end
+    local function read(path)
+        local f=io.open(path,"rb")
+        if not f then return end
+        local s=f:read("*a")
+        f:close()
+        return s
+    end
+    local function write(path,bytes)
+        local f=io.open(path,"wb")
+        if not f then return false end
+        local ok=f:write(bytes)
+        return f:close() and ok and read(path)==bytes
+    end
+    local function unpack_snapshot(bytes)
+        if not bytes or bytes:sub(1,4)~="N2H1" or checksum(bytes:sub(9))~=bytes:sub(5,8) then return end
+        local ok,who,mode,header,text,lyrics,notes,groove,pos=pcall(string.unpack,"<s4Bs4s4s4s4s4",bytes,9)
+        if ok and pos==#bytes+1 and (mode==1 or mode==7) then
+            return {header=header,text=text,lyrics=lyrics,notes=notes,groove=groove,mode=mode},who
+        end
+    end
+    local function files(dir,pattern)
+        local names={}
+        r.EnumerateFiles(dir,-1)
+        local i=0
+        while true do
+            local name=r.EnumerateFiles(dir,i)
+            if not name then break end
+            if name:match(pattern) then names[#names+1]=name end
+            i=i+1
+        end
+        return names
+    end
+    local function snapshots()
+        local names=files(base,"^n2n_%d%d%d%d%d%d%d%d%d%d%d%d%d%d_%d+%.n2h$")
+        table.sort(names,function(a,b) return a>b end)
+        return names
+    end
+    local function archive(c,who)
+        local data=string.pack("<s4",who)..pack(c)
+        if previous==data then return true end
+        local record="N2H1"..checksum(data)..data
+        r.RecursiveCreateDirectory(base,0)
+        local names=snapshots()
+        if names[1] and read(base.."/"..names[1])==record then previous=data;return true end
+        local stamp=os.date("%Y%m%d%H%M%S")
+        local seq=0
+        for _,name in ipairs(names) do
+            local num=name:match("^n2n_"..stamp.."_(%d+)")
+            if num then seq=math.max(seq,tonumber(num)+1) end
+        end
+        local path=base.."/n2n_"..stamp..("_%06d.n2h"):format(seq)
+        local tmp=path.."."..session..".tmp"
+        if not write(tmp,record) or not os.rename(tmp,path) then os.remove(tmp);return false end
+        previous=data
+        -- Only retire verified snapshots in our private directory. Never prune .txt charts.
+        for i=100,#names do
+            local old=base.."/"..names[i]
+            if unpack_snapshot(read(old)) then os.remove(old) end
+        end
+        return true
+    end
+    function H.capture(who)
+        local ok,result=pcall(archive,current(),who or owner or project())
+        H.failed=not (ok and result)
+        return not H.failed
+    end
+    function H.tick(now)
+        if now<next_check then return end
+        next_check=now+1
+        local key=project()
+        if owner~=key then
+            if owner then H.capture(owner) end
+            owner=key
+            H.refresh=true
+            H.next_save=now+60
+        elseif now>=H.next_save and not render_co then
+            H.next_save=now+60
+            H.capture()
+        end
+    end
+    local function field(header,name)
+        return (("\n"..header):match("\n"..name..":[ \t]*([^\r\n]*)") or "")
+    end
+    local function legacy(raw)
+        if not raw then return end
+        raw=raw:gsub("\r\n","\n")
+        if not raw:find("<Numbers2NotesProject>",1,true) or not raw:find("</Numbers2NotesProject>",1,true) then return end
+        local function get(k) return raw:match("<"..k..">\n(.-)\n</"..k..">") end
+        local header,text=get("header_area"),get("chord_charting_area")
+        if not header or not text then return end
+        local letters=get("history_letters")
+        return {header=header,text=letters or text,mode=letters and 7 or 1,lyrics=get("lyrics_charting_area") or "",
+            notes=get("notes_charting_area") or "",groove=get("groove_data") or string.rep("0,",32)}
+    end
+    local function document(c)
+        local numbers=c.text
+        if c.mode==7 then numbers=letters_to_numbers(set_the_key(c.header),c.text) end
+        local function tag(k,v) return "<"..k..">\n"..v.."\n</"..k..">\n" end
+        return "<Numbers2NotesProject>\n"..tag("header_area",c.header)..tag("chord_charting_area",numbers)..
+            tag("lyrics_charting_area",c.lyrics)..tag("notes_charting_area",c.notes)..tag("groove_data",c.groove)..
+            (c.mode==7 and tag("history_letters",c.text) or "").."</Numbers2NotesProject>"
+    end
+    local function error_message(msg) r.MB(msg,"Numbers2Notes",0) end
+    local function save_as(c)
+        if not r.JS_Dialog_BrowseForSaveFile then
+            error_message("Save As is unavailable. Your chart is still open.")
+            return false
+        end
+        r.RecursiveCreateDirectory(charts,0)
+        local title=field(c.header,"Title"):gsub('[\\/:*?"<>|%c]',"-")
+        if title=="" then title="My chart" end
+        local ok,path=r.JS_Dialog_BrowseForSaveFile("Save Chord Chart as...",charts.."/",
+            title..os.date(" %Y-%m-%d %H-%M-%S.txt"),".txt")
+        if not ok or ok==0 or not path or path=="" then return false end
+        if not path:lower():match("%.txt$") then path=path..".txt" end
+        local good,bytes=pcall(document,c)
+        if not good then error_message("Could not prepare this chart for saving.");return false end
+        local parsed=legacy(bytes)
+        if not parsed or pack(parsed)~=pack(c) then
+            error_message("Could not verify the chart. Your editor is unchanged.")
+            return false
+        end
+        local tmp=path.."."..session..".tmp"
+        local function failed()
+            os.remove(tmp)
+            error_message("Could not save your chart. Choose a different name or folder.")
+            return false
+        end
+        if not write(tmp,bytes) then return failed() end
+        local old=read(path)
+        if old then
+            if r.MB("Replace the existing file?\n\n"..path,"Save chart",4)~=6 then os.remove(tmp);return false end
+            if not os.rename(path,tmp..".old") then return failed() end
+        end
+        if not os.rename(tmp,path) or read(path)~=bytes then
+            if old then os.rename(tmp..".old",path) end
+            return failed()
+        end
+        if old then os.remove(tmp..".old") end
+        return true,path,bytes
+    end
+    function H.save()
+        local c=current()
+        local ok,path,bytes=save_as(c)
+        if ok then saved={path=path,bytes=bytes,data=pack(c)};H.capture();H.refresh=true end
+        return ok
+    end
+    function H.reset(mode)
+        last_charting_tab=mode
+        H.goto_tab=mode
+        for _,state in pairs(chart_editors) do
+            state.buffer=nil
+            state.active=false
+            state.revision=state.revision+1
+        end
+    end
+    function H.mark_saved(path)
+        local bytes=path and read(path)
+        local c=legacy(bytes)
+        local live=current()
+        if c and live.groove==string.rep("0.0,",32) and c.groove==string.rep("0,",32) then
+            c.groove=live.groove
+        end
+        if c and pack(c)==pack(live) then saved={path=path,bytes=bytes,data=pack(c)} end
+    end
+
+    local function choose(i)
+        index=i
+        local entry=list[index]
+        selected=nil
+        if not entry then return end
+        local data=read(entry.path)
+        if view==3 then selected=legacy(data) else selected=unpack_snapshot(data) end
+        if not selected then return end
+        local values={}
+        for v in selected.groove:gmatch("[^,]+") do
+            local n=tonumber(v)
+            if not n or n~=n or math.abs(n)==math.huge then selected=nil;return end
+            values[#values+1]=n
+        end
+        if #values~=32 then selected=nil;return end
+        selected.values=values
+        selected.preview=selected.header.."\n\n"..selected.text
+        if selected.lyrics~="" then selected.preview=selected.preview.."\n\nLyrics\n"..selected.lyrics end
+        if selected.notes~="" then selected.preview=selected.preview.."\n\nNotes\n"..selected.notes end
+    end
+    local function rebuild()
+        H.refresh=false
+        list={}
+        if view==3 then
+            for _,name in ipairs(files(charts,"%.[Tt][Xx][Tt]$")) do
+                if name:lower():find(filter:lower(),1,true) then
+                    local stamp=name:match("(%d%d%d%d%-%d%d%-%d%d %d%d%-%d%d%-%d%d)") or ""
+                    list[#list+1]={name=name,path=charts.."/"..name,order=stamp..name}
+                end
+            end
+            table.sort(list,function(a,b) return a.order>b.order end)
+        else
+            local key=project()
+            for _,name in ipairs(snapshots()) do
+                local path=base.."/"..name
+                local c,who=unpack_snapshot(read(path))
+                if c and (view==1 or who==key) then
+                    local stamp=name:gsub("^n2n_(%d%d%d%d)(%d%d)(%d%d)(%d%d)(%d%d)(%d%d)_.*","%1-%2-%3  %4:%5:%6")
+                    list[#list+1]={name=stamp,path=path}
+                end
+            end
+        end
+        choose(1)
+    end
+    local function needs_save()
+        return not saved or saved.data~=pack(current()) or read(saved.path)~=saved.bytes
+    end
+    local function load_chart(c)
+        if not c or render_co then return end
+        if needs_save() and not H.save() then return end
+        if not H.capture() then
+            error_message("Could not keep a history copy. Your current chart is still open.")
+            return
+        end
+        local numbers=c.text
+        if c.mode==7 then
+            local ok,value=pcall(letters_to_numbers,set_the_key(c.header),c.text)
+            if not ok or type(value)~="string" then
+                error_message("Could not read this chart. Your current chart is still open.")
+                return
+            end
+            numbers=value
+        end
+        header_area,lyrics_charting_area,notes_charting_area=c.header,c.lyrics,c.notes
+        chord_charting_area_letters=c.mode==7 and c.text or nil
+        chord_charting_area=numbers
+        for i=1,32 do groove_data[i]=c.values[i] end
+        H.reset(c.mode)
+        H.refresh=true
+        H.capture()
+    end
+    local function button(label,enabled)
+        if not enabled then r.ImGui_BeginDisabled(ctx) end
+        local clicked=r.ImGui_Button(ctx,label)
+        if not enabled then r.ImGui_EndDisabled(ctx) end
+        return enabled and clicked
+    end
+    function H.draw()
+        if H.refresh then rebuild() end
+        for i,name in ipairs(views) do
+            if i>1 then r.ImGui_SameLine(ctx) end
+            if r.ImGui_RadioButton(ctx,name,view==i) then view=i;rebuild() end
+        end
+        if view==3 then
+            r.ImGui_SetNextItemWidth(ctx,380)
+            local changed,s=r.ImGui_InputText(ctx,"Search file names",filter)
+            if changed then filter=s;rebuild() end
+        end
+        if button("Back",index<#list) then choose(index+1) end
+        r.ImGui_SameLine(ctx)
+        if button("Forward",index>1) then choose(index-1) end
+        r.ImGui_SameLine(ctx)
+        r.ImGui_Text(ctx,("%d of %d"):format(#list==0 and 0 or index,#list))
+        r.ImGui_SameLine(ctx)
+        if button("Load Chart",selected and not render_co) then
+            if needs_save() then
+                H.pending=selected
+                r.ImGui_OpenPopup(ctx,"Save your current chart first")
+            else load_chart(selected) end
+        end
+        r.ImGui_SameLine(ctx)
+        if button("Save As...",selected~=nil) then save_as(selected) end
+        if r.ImGui_BeginPopupModal(ctx,"Save your current chart first",nil,r.ImGui_WindowFlags_AlwaysAutoResize()) then
+            r.ImGui_Text(ctx,"Save the chart you're working on before loading this one.")
+            if r.ImGui_Button(ctx,"Save and Load") then
+                r.ImGui_CloseCurrentPopup(ctx)
+                load_chart(H.pending)
+                H.pending=nil
+            end
+            r.ImGui_SameLine(ctx)
+            if r.ImGui_Button(ctx,"Cancel") then H.pending=nil;r.ImGui_CloseCurrentPopup(ctx) end
+            r.ImGui_EndPopup(ctx)
+        end
+        if H.failed then r.ImGui_Text(ctx,"History could not save a copy. Use File > Save as...") end
+        local entry=list[index]
+        if entry then
+            local label=entry.name
+            if #label>72 then label=label:sub(1,69):gsub("[\194-\244][\128-\191]*$","").."..." end
+            r.ImGui_Text(ctx,label)
+        end
+        local empty=entry and "This file could not be read. Try another chart." or
+            (view==3 and "No matching chart files." or "No snapshots yet. Try Saved Files for earlier charts.")
+        r.ImGui_InputTextMultiline(ctx,"##history_preview"..view.."_"..index,selected and selected.preview or empty,
+            685,view==3 and 485 or 515,r.ImGui_InputTextFlags_ReadOnly())
+    end
+end
+-- End HISTORY
+
+
 local function get_chart_text(mode)
     return (mode==7 and chord_charting_area_letters or chord_charting_area) or ""
 end
@@ -1744,6 +2071,7 @@ function N2N_Lifecycle.hide_gui()
         if hwnd then r.JS_Window_Show(hwnd,"HIDE") end
     end
     if N2N_Lifecycle.opened then
+        History.capture()
         pcall(config.SaveBuilderForProject)
         local ok,err=pcall(SaveLastNumbers2NotesChart)
         if not ok then r.ShowConsoleMsg("N2N chart save: "..tostring(err).."\n") end
@@ -1783,14 +2111,14 @@ local function Draw_Sticky_Mini_Chord_Bar(context)
     -- =================================================================
 
     -- Anchor ourselves to the current line (the Tab Bar)
-    reaper.ImGui_SameLine(context, 270)
+    reaper.ImGui_SameLine(context, 345)
     local anchor_y = reaper.ImGui_GetCursorPosY(context)
 
     -- Draw Helper Text
     reaper.ImGui_SetCursorPosY(context, anchor_y + helper_text_y_offset)
     reaper.ImGui_PushFont(context, fontsmall)
     reaper.ImGui_PushStyleColor(context, reaper.ImGui_Col_Text(), verylightgray)
-    reaper.ImGui_Text(context, 'See "Entry" tab for less common chords')
+    reaper.ImGui_Text(context, "More chords in Entry")
     reaper.ImGui_PopFont(context)
     reaper.ImGui_PopStyleColor(context, 1)
     local quick_chords = {
@@ -1909,7 +2237,7 @@ local function Draw_Sticky_Mini_Chord_Bar(context)
 end
 
 function Action_SetupAndRender()
-    if charting_tab_mode == 7 then
+    if last_charting_tab == 7 then
         local cur_key = set_the_key(header_area)
         chord_charting_area = letters_to_numbers(cur_key, chord_charting_area_letters)
     end
@@ -1919,7 +2247,7 @@ end
 
 function Action_Update()
     config.LoadBuilderForProject()
-    if charting_tab_mode == 7 then
+    if last_charting_tab == 7 then
         local cur_key = set_the_key(header_area)
         chord_charting_area = letters_to_numbers(cur_key, chord_charting_area_letters)
     end
@@ -2225,6 +2553,7 @@ function IM_GUI_Loop()
         return
     end
     N2N_Lifecycle.create_gui()
+    History.tick(now)
     N2N_Lifecycle.opened=true
     N2N_Lifecycle.publish_gui_state()
     if focus_request~="" or arranger_focus or N2N_Lifecycle.reveal then
@@ -2414,7 +2743,8 @@ function IM_GUI_Loop()
         -- Start the tabs
         r.ImGui_BeginTabBar(ctx, "Charting", r.ImGui_TabBarFlags_None())
 
-        if r.ImGui_BeginTabItem(ctx, "Chord #") then
+        if r.ImGui_BeginTabItem(ctx, "Chord #",nil,History.goto_tab==1 and r.ImGui_TabItemFlags_SetSelected() or 0) then
+            if History.goto_tab==1 then History.goto_tab=nil end
             if last_charting_tab == 7 then
 
                 local cur_key = set_the_key(header_area)
@@ -2426,7 +2756,8 @@ function IM_GUI_Loop()
             r.ImGui_EndTabItem(ctx)
         end
 
-        if r.ImGui_BeginTabItem(ctx, "Letters") then
+        if r.ImGui_BeginTabItem(ctx, "Letters",nil,History.goto_tab==7 and r.ImGui_TabItemFlags_SetSelected() or 0) then
+            if History.goto_tab==7 then History.goto_tab=nil end
             if last_charting_tab == 1 then
 
                 local cur_key = set_the_key(header_area)
@@ -2451,8 +2782,13 @@ function IM_GUI_Loop()
         end
 
 
-        -- Draw the Sticky Chord Bar on the far right of the Tab Bar line!
-        Draw_Sticky_Mini_Chord_Bar(ctx)
+        if r.ImGui_BeginTabItem(ctx,"HISTORY",nil,History.goto_tab==8 and r.ImGui_TabItemFlags_SetSelected() or 0) then
+            if charting_tab_mode~=8 or History.goto_tab==8 then History.refresh=true end
+            if History.goto_tab==8 then History.goto_tab=nil end
+            charting_tab_mode=8
+            r.ImGui_EndTabItem(ctx)
+        end
+        if charting_tab_mode~=8 then Draw_Sticky_Mini_Chord_Bar(ctx) end
 
         r.ImGui_EndTabBar(ctx)
 
@@ -2490,6 +2826,8 @@ function IM_GUI_Loop()
                             draw_chart_editor(7,text_area_width,height_no_headers)
                         end
                     end
+        elseif charting_tab_mode == 8 then
+            History.draw()
         elseif charting_tab_mode == 2 then
             local changed_l1, new_l1 =
                 r.ImGui_InputTextMultiline(
@@ -2588,7 +2926,10 @@ function IM_GUI_Loop()
                 r.ImGui_EndMenu(ctx)
             end
             if r.ImGui_BeginMenu(ctx, "File") then
+                if r.ImGui_MenuItem(ctx,"Get My Chart Back!") then History.goto_tab=8 end
                 if r.ImGui_MenuItem(ctx, "New Chart") then
+                    History.capture()
+                    History.reset(1)
                     header_area = [[Title: 
 Writer: 
 BPM: 
@@ -2646,6 +2987,8 @@ Form: I V C V C B C O]]
                             local readfilecontents = settings:read("*all")
                             settings:close()
 
+                            History.capture()
+                            History.reset(1)
                             -- 1. RESET GROOVE TO DEFAULT (Crucial step for old files)
                             for i = 1, 32 do
                                 groove_data[i] = 0.0
@@ -2698,70 +3041,23 @@ Form: I V C V C B C O]]
                                 end
                             end
 
+                            History.mark_saved(selected_path)
                             -- 4. SYNC TO SYSTEM (Update Arp/Drums immediately)
                             Export_Groove_To_GMEM()
                         end
                     end
                 end
 
-                if r.ImGui_MenuItem(ctx, "Save") then -- MENU ITEMS
-                    Autosave()
-
+                if r.ImGui_MenuItem(ctx, "Save") then
+                    History.capture()
+                    if last_charting_tab==7 then
+                        chord_charting_area=letters_to_numbers(set_the_key(header_area),chord_charting_area_letters)
+                    end
+                    local path=Autosave()
+                    History.mark_saved(path)
                     SaveLastNumbers2NotesChart()
                 end
-
-                if r.ImGui_MenuItem(ctx, "Save as...") then
-                    _, quit_title_startso = string.find(header_area, "Title: ")
-                    quit_title_endso, _ = string.find(header_area, "Writer:")
-
-                    quittitlefound = string.sub(header_area, quit_title_startso + 1, quit_title_endso - 2)
-                    thetime = os.date("%Y-%m-%d %H-%M-%S")
-
-                    if string.len(quittitlefound) < 30 and quittitlefound ~= nil then
-                        filenamewillbe = quittitlefound .. " " .. thetime .. ".txt"
-                    else
-                        filenamewillbe = "N2Nautobackup " .. thetime .. ".txt"
-                    end
-
-                    local info = debug.getinfo(1, "S")
-                    local path = info.source:match [[^@?(.*[\/])[^\/]-$]]
-                    local chordchart_path = path .. "ChordCharts/"
-
-                    retval, fileName =
-                        reaper.JS_Dialog_BrowseForSaveFile(
-                        "Save Chord Chart as...",
-                        chordchart_path,
-                        filenamewillbe,
-                        ".txt"
-                    )
-
-                    if retval and fileName ~= "" then
-                        -- >>> PREPARE GROOVE STRING <<<
-                        local groove_str = ""
-                        for i = 1, 32 do
-                            groove_str = groove_str .. tostring(groove_data[i]) .. ","
-                        end
-
-                        -- WRITE FILE
-                        write_path = io.open(fileName, "w")
-                        if write_path then
-                            write_path:write(
-                                "<Numbers2NotesProject>\n<header_area>\n" ..
-                                    header_area ..
-                                        "\n</header_area>\n<chord_charting_area>\n" ..
-                                            chord_charting_area ..
-                                                "\n</chord_charting_area>\n<lyrics_charting_area>\n" ..
-                                                    lyrics_charting_area ..
-                                                        "\n</lyrics_charting_area>\n<notes_charting_area>\n" ..
-                                                            notes_charting_area ..
-                                                                "\n</notes_charting_area>\n<groove_data>\n" ..
-                                                                    groove_str ..
-                                                                        "\n</groove_data>\n</Numbers2NotesProject>"
-                            )
-                            write_path:close()
-                        end
-                    end
-                end
+                if r.ImGui_MenuItem(ctx, "Save as...") then History.save() end
 
                 --if r.ImGui_MenuItem(ctx, "Quit") then
                 --r.ShowConsoleMsg("Quitting...\n")
@@ -5388,6 +5684,7 @@ function Autosave()
                                     notes_charting_area .. "\n</notes_charting_area>\n</Numbers2NotesProject>"
     )
     write_path:close()
+    return chordchart_path .. filenamewillbe
 end
 
 function SaveLastNumbers2NotesChart()
@@ -7461,6 +7758,7 @@ function chords_to_onemotion()
 end
 
 function PreRender_Setup()
+    History.capture()
     reaper.ClearConsole()
     Autosave()
     SaveLastNumbers2NotesChart()
@@ -7601,6 +7899,7 @@ function Generate_Spectrums(grid_take, lead_take)
 end
 
 function PostRender_Cleanup()
+    History.capture()
     Sync_Chart_Colors()
 
     local close_all_fx_windows = reaper.NamedCommandLookup("_S&M_WNCLS3")
@@ -10054,6 +10353,7 @@ end
 -- _______________________________________________________________________ MAIN FUNCTION  ____________________
 --Initialize_Track_Setup()
 reaper.atexit(function()
+    if N2N_Lifecycle.opened then History.capture() end
     pcall(config.SaveBuilderForProject)
     if N2N_Lifecycle.managed and N2N_Lifecycle.opened then pcall(SaveLastNumbers2NotesChart) end
     reaper.DeleteExtState("N2N_EDITOR_WINDOWS","numbers2notes:heartbeat",false)

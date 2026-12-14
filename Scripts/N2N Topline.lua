@@ -1,7 +1,8 @@
 -- @description N2N Topline
--- @version 6.1
+-- @version 6.2
 -- @author Rock Kennedy and Gemini 4 Hydrogen (which did an absolutely fabulous job of transforming the vision into solid Lua code)
 -- @changelog
+--   + Drag the full middle of wide notes to move. Narrow notes keep the upper/lower split.
 --   + Fix MIDI import calling the section overflow helper before its local declaration.
 --   + Faster note-link lookups, controller lanes, harmony guides and snapped drags.
 --   + Wider centered Nudge (-100 to +100 ms), with Earlier/Later labels; Diatonic for new projects.
@@ -3743,6 +3744,8 @@ local function update_auto_scroll(canvas_w)
   elseif pqn < state.scroll_x_qn then state.scroll_x_qn = math.max(0, pqn - vqn * 0.15) end
 end
 
+-- At 20 visible pixels the two 5px handles leave 10px for moving.
+state.split_note_width = 20
 local function find_note_at(sx, sy)
   local hh = get_note_visual_h() * 0.5 + 2
   -- Prefer the visible note over the small horizontal hit slop of neighbors.
@@ -3756,13 +3759,13 @@ local function find_note_at(sx, sy)
         local x1 = qn_to_screen_x(n.start_qn) + (state.note_pad_l or 0)
         local x2 = math.max(x1+4, qn_to_screen_x(n.end_qn) - (state.note_pad_r or 0))
         if sx >= x1-slop and sx <= x2+slop then
-          -- Upper half is always the move handle, even on a 4px note.
-          -- Lower half exposes narrower start/end handles, not a move handle.
-          if sy < cy then return n,"body" end
-          local edge_w=math.min(5,math.max(1.5,(x2-x1)*0.25))
+          local width=x2-x1
+          local narrow=width<state.split_note_width
+          if narrow and sy<cy then return n,"body" end
+          local edge_w=math.min(5,math.max(1.5,width*0.25))
           if sx <= x1+edge_w then return n,"left" end
           if sx >= x2-edge_w then return n,"right" end
-          return n,"none"
+          return n,narrow and "none" or "body"
         end
       end
     end
@@ -3856,8 +3859,8 @@ function state.draw_note_edit_hover(left_x,right_x,top_y,bot_y,qn_to_x,pitch_cy)
       else gfx.rect(a+1,y1+1,b-a-2,y2-y1-2,0) end
     end
     -- Outward-facing chevrons identify whole-note movement. Position them
-    -- alongside the upper half, distinct from the lower resize indicators.
-    local ay=clamp(y1+(y2-y1)*0.25,top_y+5,bot_y-6)
+    -- alongside the move zone for the current zoom level.
+    local ay=clamp(y1+(y2-y1)*(x2-x1<state.split_note_width and 0.25 or 0.5),top_y+5,bot_y-6)
     local function move_chevron(ax,dir)
       if ax-6<left_x or ax+6>=right_x then return end
       set_col({0.08,0.09,0.11},0.96)
@@ -3873,7 +3876,8 @@ function state.draw_note_edit_hover(left_x,right_x,top_y,bot_y,qn_to_x,pitch_cy)
     return
   end
   local function bottom_tab(x)
-    -- A small downward-pointing tab identifies the lower-half resize zone.
+    if x2-x1>=state.split_note_width then return end
+    -- Narrow notes have lower-half resize handles.
     -- Keep its full shape inside the grid when a row is clipped.
     if x<left_x or x>=right_x then return end
     local a,b=math.max(left_x,x-4),math.min(right_x-1,x+4)
@@ -4270,7 +4274,7 @@ local function handle_mouse()
             boundary=hit_note.end_qn,left_start=hit_note.start_qn,right_end=joint_note.end_qn,
             right_start=joint_note.start_qn,right_section_uid=joint_note.section_uid,last_qn=hit_note.end_qn}
         elseif hit_note and hit_edge=="none" then
-          -- Lower middle selects the note without starting a move or resize,
+          -- Lower middle of a narrow note selects it without starting a move or resize,
           -- and must not fall through to drawing a new overlapping note.
           if not shift and not hit_note.selected then deselect_all() end
           hit_note.selected=true
@@ -5054,12 +5058,3 @@ init()
 -- functions. Give it a run in REAPER and let me know if you want any tweaks to the
 -- Pedal strip height, CC curve interpolation behavior, or Program Change numbering
 -- (0–127 vs 1–128).
-
-
-
-
-
-
-
-
-
