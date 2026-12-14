@@ -1,9 +1,9 @@
 desc: N2N Step
-version: 0.1.20
-changelog: Use pixel-aligned grid boundaries and fixed separators across notes, velocity bars, measures and mouse hit testing.
+version: 0.1.21
+changelog: Add pattern ruler menu, safe bar/pattern transposition.
 author: Rock Kennedy
 about:
-  # N2N Step v0.1.20 -
+  # N2N Step v0.1.21 -
   GMEM song-form following, independent power switch, and pattern library.
 
 
@@ -1375,6 +1375,11 @@ row_stretch_l=mem_pos; mem_pos+=MAX_STEPS;
 step_view=mem_pos; mem_pos+=MAX_ROWS;
 step_seam=mem_pos; mem_pos+=MAX_ROWS;
 step_rank=mem_pos; mem_pos+=MAX_ROWS;
+n2n_vel_snapshot=mem_pos; mem_pos+=vel_stride_tab;
+n2n_move_v=mem_pos; mem_pos+=vel_stride_tab;
+n2n_move_g=mem_pos; mem_pos+=vel_stride_tab;
+n2n_move_l=mem_pos; mem_pos+=vel_stride_tab;
+n2n_bar_copy_len=0;
 step_previous_mode=-1;
 row_clip_valid=0;
 bank_epoch+=1; bank_stage_token=0; bank_announce_at=0;
@@ -2526,6 +2531,123 @@ function rect(x,y,w,h,r,g,b,a) ( gfx_set(r,g,b,a); gfx_rect(x,y,w,h); );
 // Pixel-aligned cumulative boundaries. Round edges, never independent
 // widths: adjacent cells share an edge, and the existing one-pixel gap
 // is subtracted only after computing the span between edges.
+function n2n_copy_pattern() (
+    memcpy(copy_tab_v_buf, curr_pat_v_ptr, vel_stride_tab); 
+        memcpy(copy_tab_g_buf, curr_pat_g_ptr, vel_stride_tab); 
+        memcpy(copy_tab_l_buf, curr_pat_l_ptr, vel_stride_tab);
+        cp_valid = 1; cp_mute = mem[tab_mute_base + t_e]; cp_bars = eff_bars(mem[ui_edit_tab]);
+        cp_sub = eff_sub(mem[ui_edit_tab]); cp_hum = eff_hum(mem[ui_edit_tab]);
+        cp_sw = eff_swing(mem[ui_edit_tab]); cp_half = eff_half(mem[ui_edit_tab]);
+);
+function n2n_paste_pattern() (
+    cp_valid ? (
+    memcpy(curr_pat_v_ptr, copy_tab_v_buf, vel_stride_tab); 
+        memcpy(curr_pat_g_ptr, copy_tab_g_buf, vel_stride_tab); 
+        memcpy(curr_pat_l_ptr, copy_tab_l_buf, vel_stride_tab); 
+        cp_valid ? (
+            act_t = mem[ui_edit_tab];
+            mem[tab_mute_base + act_t] = cp_mute; mem[bars_ov_base+act_t] = cp_bars;
+            mem[subdiv_ov_base+act_t] = (cp_sub==8?0:cp_sub==12?1:cp_sub==16?2:cp_sub==24?3:4);
+            mem[hum_ov_base+act_t] = cp_hum; mem[swing_ov_base+act_t] = cp_sw; mem[half_speed_ov_base+act_t] = cp_half;
+            scan_active_tab(); needs_tab_update = 1;
+        );
+    );
+);
+function n2n_clear_pattern() (
+    memset(curr_pat_g_ptr, 0, vel_stride_tab); memset(curr_pat_v_ptr, 0, vel_stride_tab); memset(curr_pat_l_ptr, 0, vel_stride_tab);
+        mem[tab_mute_base+t_e]=0;
+        check_tab_population(t_e); flush_inventory_to_gmem(); needs_tab_update=1;
+        fb_tab=get_active_fallback(t_e); is_ghosting=(fb_tab!=t_e);
+        fb_pat_v_ptr=vel_base+fb_tab*vel_stride_tab;
+        fb_pat_g_ptr=grid_base+fb_tab*vel_stride_tab;
+        fb_pat_l_ptr=step_len_base+fb_tab*vel_stride_tab;
+);
+
+// Ruler transposition is transactional: scratch only until range and collisions pass.
+function n2n_move_dest(row,amount,kind) local(note,dir,left,p,r,dst,found) (
+    note=mem[row_note_base+row]; dir=amount>0?1:-1; dst=-1;
+    note>=0 && note<=127 ? (
+        kind==0 ? (
+            p=note+amount*12;
+            p>=0 && p<=127 ? (
+                r=0; loop(MAX_ROWS, mem[row_note_base+r]==p && dst<0 ? dst=r; r+=1;);
+            );
+        ) : (
+            // Move through the actual tonal map. From an accidental, the first
+            // scale step is the next diatonic note in the requested direction.
+            left=abs(amount); p=note;
+            while(left>0 && p+dir>=0 && p+dir<=127) (
+                p+=dir; r=0; found=-1;
+                loop(MAX_ROWS, mem[row_note_base+r]==p && mem[row_color_base+r]!=17 && found<0 ? found=r; r+=1;);
+                found>=0 ? (left-=1; dst=found;);
+            );
+            left>0 ? dst=-1;
+        );
+    );
+    dst;
+);
+function n2n_ruler_move(start,count,amount,kind) local(r,s,i,dst,j,k,len,other_len,ok,stop,lo,hi,any) (
+    stop=min(st_v,start+count); ok=1; any=0;
+    memcpy(n2n_move_v,curr_pat_v_ptr,vel_stride_tab);
+    memcpy(n2n_move_g,curr_pat_g_ptr,vel_stride_tab);
+    memcpy(n2n_move_l,curr_pat_l_ptr,vel_stride_tab);
+    // Remove only note heads inside the chosen time span from the proposed copy.
+    r=0; loop(MAX_ROWS,
+        s=start; loop(max(0,stop-start),
+            i=r*vel_stride_row+s;
+            mem[curr_pat_g_ptr+i] ? (
+                any=1;
+                mem[n2n_move_v+i]=0; mem[n2n_move_g+i]=0; mem[n2n_move_l+i]=0;
+            );
+            s+=1;
+        );
+        r+=1;
+    );
+    r=0; loop(MAX_ROWS,
+        dst=n2n_move_dest(r,amount,kind);
+        s=start; loop(max(0,stop-start),
+            i=r*vel_stride_row+s;
+            mem[curr_pat_g_ptr+i] ? (
+                dst<0 ? ok=0 : (
+                    j=dst*vel_stride_row+s;
+                    len=max(1,mem[curr_pat_l_ptr+i]);
+                    // Check note spans, including heads outside the selected bar.
+                    lo=0; hi=min(st_v,s+len); k=lo;
+                    loop(max(0,hi-lo),
+                        mem[n2n_move_g+dst*vel_stride_row+k] ? (
+                            other_len=max(1,mem[n2n_move_l+dst*vel_stride_row+k]);
+                            k+other_len>s ? ok=0;
+                        );
+                        k+=1;
+                    );
+                    ok ? (
+                        mem[n2n_move_v+j]=mem[curr_pat_v_ptr+i];
+                        mem[n2n_move_g+j]=mem[curr_pat_g_ptr+i];
+                        mem[n2n_move_l+j]=mem[curr_pat_l_ptr+i];
+                    );
+                );
+            );
+            s+=1;
+        );
+        r+=1;
+    );
+    ok && any ? (
+        memcpy(curr_pat_v_ptr,n2n_move_v,vel_stride_tab);
+        memcpy(curr_pat_g_ptr,n2n_move_g,vel_stride_tab);
+        memcpy(curr_pat_l_ptr,n2n_move_l,vel_stride_tab);
+        scan_active_tab(); needs_tab_update=1;
+    ) : !ok ? (
+        gfx_x=mouse_x; gfx_y=mouse_y;
+        gfx_showmenu("#Move cancelled: note range or collision");
+    );
+);
+function n2n_ruler_transpose(choice,start,count) local(amount,kind) (
+    kind=choice>=8;
+    amount=choice==4?2:choice==5?1:choice==6?-1:choice==7?-2:
+        choice==8?2:choice==9?1:choice==10?-1:-2;
+    choice>=4 && choice<=11 ? n2n_ruler_move(start,count,amount,kind);
+);
+
 function n2n_grid_edge(i,pitch) ( floor(i*pitch+0.5); );
 function n2n_grid_span(i,n,pitch) (
     n2n_grid_edge(i+n,pitch)-n2n_grid_edge(i,pitch);
@@ -3488,44 +3610,18 @@ centered_btn(draw_x, draw_y, item_w, "USE SUGGESTED") ? (
 
     // COPY
     item_w = BTN_W_COPY + 21 + 39;
-    btn(draw_x, draw_y, item_w, "   COPY PATTERN") ? ( 
-        memcpy(copy_tab_v_buf, curr_pat_v_ptr, vel_stride_tab); 
-        memcpy(copy_tab_g_buf, curr_pat_g_ptr, vel_stride_tab); 
-        memcpy(copy_tab_l_buf, curr_pat_l_ptr, vel_stride_tab);
-        cp_valid = 1; cp_mute = mem[tab_mute_base + t_e]; cp_bars = eff_bars(mem[ui_edit_tab]);
-        cp_sub = eff_sub(mem[ui_edit_tab]); cp_hum = eff_hum(mem[ui_edit_tab]);
-        cp_sw = eff_swing(mem[ui_edit_tab]); cp_half = eff_half(mem[ui_edit_tab]);
-    ); 
+    btn(draw_x, draw_y, item_w, "   COPY PATTERN") ? n2n_copy_pattern();
     draw_x += item_w + ui_gap_small;
 
     // PASTE
     item_w = BTN_W_PASTE + 18;
-    btn(draw_x, draw_y, item_w, "  PASTE PATTERN") ? ( 
-        memcpy(curr_pat_v_ptr, copy_tab_v_buf, vel_stride_tab); 
-        memcpy(curr_pat_g_ptr, copy_tab_g_buf, vel_stride_tab); 
-        memcpy(curr_pat_l_ptr, copy_tab_l_buf, vel_stride_tab); 
-        cp_valid ? (
-            act_t = mem[ui_edit_tab];
-            mem[tab_mute_base + act_t] = cp_mute; mem[bars_ov_base+act_t] = cp_bars;
-            mem[subdiv_ov_base+act_t] = (cp_sub==8?0:cp_sub==12?1:cp_sub==16?2:cp_sub==24?3:4);
-            mem[hum_ov_base+act_t] = cp_hum; mem[swing_ov_base+act_t] = cp_sw; mem[half_speed_ov_base+act_t] = cp_half;
-            scan_active_tab(); needs_tab_update = 1;
-        );
-    ); 
+    btn(draw_x, draw_y, item_w, "  PASTE PATTERN") ? n2n_paste_pattern();
     draw_x += item_w + ui_gap_small;
 
     // CLEAR
     item_w = BTN_W_CLEAR + 18;
     tip_offer(draw_x,draw_y,item_w,btn_h,"Clear this section and return to its suggested fallback, if any.");
-    btn(draw_x, draw_y, item_w, "  CLEAR PATTERN") ? (
-        memset(curr_pat_g_ptr, 0, vel_stride_tab); memset(curr_pat_v_ptr, 0, vel_stride_tab); memset(curr_pat_l_ptr, 0, vel_stride_tab);
-        mem[tab_mute_base+t_e]=0;
-        check_tab_population(t_e); flush_inventory_to_gmem(); needs_tab_update=1;
-        fb_tab=get_active_fallback(t_e); is_ghosting=(fb_tab!=t_e);
-        fb_pat_v_ptr=vel_base+fb_tab*vel_stride_tab;
-        fb_pat_g_ptr=grid_base+fb_tab*vel_stride_tab;
-        fb_pat_l_ptr=step_len_base+fb_tab*vel_stride_tab;
-    ); 
+    btn(draw_x, draw_y, item_w, "  CLEAR PATTERN") ? n2n_clear_pattern();
     draw_x += item_w + ui_gap_small; // Extra gap before grid settings
 
     active_tab = mem[ui_edit_tab]; 
@@ -3927,7 +4023,7 @@ gx_s=220;
         r_end = all_mode ? MAX_ROWS : sel_r + 1;
         r_iter = r_start;
         loop(r_end - r_start,
-            memcpy(copy_tab_v_buf + r_iter*vel_stride_row, curr_pat_v_ptr + r_iter*vel_stride_row, MAX_STEPS);
+            memcpy(n2n_vel_snapshot + r_iter*vel_stride_row, curr_pat_v_ptr + r_iter*vel_stride_row, MAX_STEPS);
             r_iter += 1;
         );
     );
@@ -3943,7 +4039,7 @@ gx_s=220;
                 idx = r_iter * vel_stride_row + s_iter;
                 mem[curr_pat_g_ptr + idx] ? (
                     // Multiply against the SNAPSHOT, but write to the REAL array
-                    orig_v = mem[copy_tab_v_buf + idx]; 
+                    orig_v = mem[n2n_vel_snapshot + idx]; 
                     new_v = clamp(floor(orig_v * scale_factor), 1, 127);
                     mem[curr_pat_v_ptr + idx] = new_v;
                 );
@@ -4136,19 +4232,34 @@ gx_s=220;
     vis_steps_per_bar = is_half ? (raw_steps_per_bar / 2) : raw_steps_per_bar;
     vis_bar_w = cw_v * vis_steps_per_bar;
     bar_count = eff_bars(t_e) * (is_half ? 2 : 1);
+    // Pattern-wide menu uses otherwise unused ruler space. Existing toolbar buttons remain.
+    n2n_pat_x=10; n2n_pat_w=max(0,gx_s-n2n_pat_x-1);
+    t_e>0 && n2n_pat_w>0 ? (
+        rect(n2n_pat_x,ruler_y,n2n_pat_w,ruler_h,0.5,0.5,0.5,1);
+        draw_text(n2n_pat_x+5,ruler_y+1,"PATTERN",1,1,1);
+        ((mb && !p_mb)||(rmb && !p_rmb)) && capture_id==0 && mx>=n2n_pat_x && mx<n2n_pat_x+n2n_pat_w && my>=ruler_y && my<ruler_y+ruler_h ? (
+            gfx_x=mx; gfx_y=my;
+            n2n_pat_menu=gfx_showmenu("Copy Pattern|Paste Pattern|Clear Pattern|Transpose +2 Octaves|Transpose +1 Octave|Transpose -1 Octave|Transpose -2 Octaves|Transpose +2 Scale Steps|Transpose +1 Scale Step|Transpose -1 Scale Step|Transpose -2 Scale Steps");
+            n2n_pat_menu==1 ? n2n_copy_pattern() :
+            n2n_pat_menu==2 ? n2n_paste_pattern() :
+            n2n_pat_menu==3 ? n2n_clear_pattern() : n2n_pat_menu>=4 ? n2n_ruler_transpose(n2n_pat_menu,0,st_v);
+        );
+    );
+
     b_idx = 0;
     loop(bar_count,
         bx = gx_s + n2n_grid_edge(b_idx*vis_steps_per_bar,cw_v); bar_px=n2n_grid_span(b_idx*vis_steps_per_bar,vis_steps_per_bar,cw_v);
         rect(bx, ruler_y, max(0,bar_px-1), ruler_h, 0.5, 0.5, 0.5, 1);
         sprintf(#bnum, "%d", b_idx + 1);
         draw_text(bx + 1, ruler_y + 2, #bnum, 1.0, 1.0, 1.0);
-        (mb && p_mb == 0 && mx >= bx && mx < bx + bar_px && my >= ruler_y && my < ruler_y + ruler_h) ? (
+        (((mb && !p_mb)||(rmb && !p_rmb)) && capture_id==0 && mx >= bx && mx < bx + bar_px && my >= ruler_y && my < ruler_y + ruler_h) ? (
             gfx_x = mx; 
             gfx_y = my;
-            sel_menu = gfx_showmenu("Copy Bar|Paste Bar|Clear Bar");
+            sel_menu = gfx_showmenu("Copy Bar|Paste Bar|Clear Bar|Transpose +2 Octaves|Transpose +1 Octave|Transpose -1 Octave|Transpose -2 Octaves|Transpose +2 Scale Steps|Transpose +1 Scale Step|Transpose -1 Scale Step|Transpose -2 Scale Steps");
             op_len = vis_steps_per_bar;
             op_start = b_idx * op_len;
-            sel_menu == 1 ? ( 
+            sel_menu == 1 ? (
+                n2n_bar_copy_len=op_len; 
                 r_it = 0; 
                 loop(MAX_ROWS,
                     src_offset = r_it * vel_stride_row + op_start;
@@ -4159,7 +4270,7 @@ gx_s=220;
                     r_it += 1;
                 );
             );
-            sel_menu == 2 ? ( 
+            sel_menu == 2 && n2n_bar_copy_len==op_len ? ( 
                 r_it = 0; 
                 loop(MAX_ROWS,
                     dst_offset = r_it * vel_stride_row + op_start;
@@ -4184,6 +4295,7 @@ gx_s=220;
                 scan_active_tab();
                 needs_tab_update = 1;
             );
+        sel_menu>=4 ? n2n_ruler_transpose(sel_menu,op_start,op_len);
         );
         
         
