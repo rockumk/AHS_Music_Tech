@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<index version="1" name="AHS_Music_Tech" commit="f685c8909685aeed490cec74ea8381a29d927d6e">
+<index version="1" name="AHS_Music_Tech" commit="6555da6a96fb00606b8c073e9f57660a29cb8436">
   <category name="Data/DrumArranger">
     <reapack name="[8-BIT] 01 Game Over.txt" type="midinotenames">
       <version name="1.2" author="Rock Kennedy" time="2026-03-31T03:52:35Z">
@@ -1571,7 +1571,7 @@
 {\colortbl;\red255\green0\blue0;\red0\green0\blue255;}
 \widowctrl\hyphauto
 
-{\pard \ql \f0 \sa180 \li0 \fi0 \outlinelevel0 \b \fs36 N2N Step v0.1.15 -\par}
+{\pard \ql \f0 \sa180 \li0 \fi0 \outlinelevel0 \b \fs36 N2N Step v0.1.19 -\par}
 {\pard \ql \f0 \sa180 \li0 \fi0 GMEM song-form following, independent power switch, and pattern library.\par}
 }
 ]]></description>
@@ -1696,6 +1696,10 @@
         <source type="data" file="AHS_Music_Tech/N2NStep/MIDINoteNames/10 A.txt">https://github.com/rockumk/AHS_Music_Tech/raw/13afc3523cfba323ff3faa54656dec9cc472ee79/Data/N2NStep/MIDINoteNames/10%20A.txt</source>
         <source type="data" file="AHS_Music_Tech/N2NStep/MIDINoteNames/11 Bb.txt">https://github.com/rockumk/AHS_Music_Tech/raw/13afc3523cfba323ff3faa54656dec9cc472ee79/Data/N2NStep/MIDINoteNames/11%20Bb.txt</source>
         <source type="data" file="AHS_Music_Tech/N2NStep/MIDINoteNames/12 B.txt">https://github.com/rockumk/AHS_Music_Tech/raw/13afc3523cfba323ff3faa54656dec9cc472ee79/Data/N2NStep/MIDINoteNames/12%20B.txt</source>
+      </version>
+      <version name="0.1.19" author="Rock Kennedy" time="2026-12-14T18:07:07Z">
+        <changelog><![CDATA[Add global octave transpose (-3 to +3) to the global settings row; transpose generated notes and row preview without changing patterns or cues.]]></changelog>
+        <source>https://github.com/rockumk/AHS_Music_Tech/raw/6555da6a96fb00606b8c073e9f57660a29cb8436/Effects/N2N%20Step.jsfx</source>
       </version>
     </reapack>
     <reapack name="N2N_Chooser.jsfx" type="effect" desc="N2N Chooser">
