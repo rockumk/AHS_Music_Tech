@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<index version="1" name="AHS_Music_Tech" commit="6555da6a96fb00606b8c073e9f57660a29cb8436">
+<index version="1" name="AHS_Music_Tech" commit="60150aa6e069a2ef5cf547fdb4aa41dae4622160">
   <category name="Data/DrumArranger">
     <reapack name="[8-BIT] 01 Game Over.txt" type="midinotenames">
       <version name="1.2" author="Rock Kennedy" time="2026-03-31T03:52:35Z">
@@ -811,7 +811,7 @@
 {\colortbl;\red255\green0\blue0;\red0\green0\blue255;}
 \widowctrl\hyphauto
 
-{\pard \ql \f0 \sa180 \li0 \fi0 \outlinelevel0 \b \fs36 N2N Arp v12.4.2\par}
+{\pard \ql \f0 \sa180 \li0 \fi0 \outlinelevel0 \b \fs36 N2N Arp v12.4.22\par}
 {\pard \ql \f0 \sa0 \li360 \fi-360 \bullet \tx360\tab Shared song form, revised sections, independent OFF, and pattern library.\sa180\par}
 }
 ]]></description>
@@ -909,6 +909,10 @@
       </version>
       <version name="12.4.21" author="Rock Kennedy" time="2026-12-08T15:18:15Z">
         <source>https://github.com/rockumk/AHS_Music_Tech/raw/ac0102b599f6585624557cce456c69648ab0c222/Effects/N2N%20Arp.jsfx</source>
+      </version>
+      <version name="12.4.22" author="Rock Kennedy" time="2026-12-14T18:48:36Z">
+        <changelog><![CDATA[Use pixel-aligned grid boundaries and fixed separators across notes, velocity bars, measures and mouse hit testing.]]></changelog>
+        <source>https://github.com/rockumk/AHS_Music_Tech/raw/44400612d9c93297e18ccf8989d7c2b597a6c55a/Effects/N2N%20Arp.jsfx</source>
       </version>
     </reapack>
     <reapack name="N2N Drum Arranger.jsfx" type="effect" desc="N2N Drum Arranger">
@@ -1571,7 +1575,7 @@
 {\colortbl;\red255\green0\blue0;\red0\green0\blue255;}
 \widowctrl\hyphauto
 
-{\pard \ql \f0 \sa180 \li0 \fi0 \outlinelevel0 \b \fs36 N2N Step v0.1.19 -\par}
+{\pard \ql \f0 \sa180 \li0 \fi0 \outlinelevel0 \b \fs36 N2N Step v0.1.20 -\par}
 {\pard \ql \f0 \sa180 \li0 \fi0 GMEM song-form following, independent power switch, and pattern library.\par}
 }
 ]]></description>
@@ -1700,6 +1704,10 @@
       <version name="0.1.19" author="Rock Kennedy" time="2026-12-14T18:07:07Z">
         <changelog><![CDATA[Add global octave transpose (-3 to +3) to the global settings row; transpose generated notes and row preview without changing patterns or cues.]]></changelog>
         <source>https://github.com/rockumk/AHS_Music_Tech/raw/6555da6a96fb00606b8c073e9f57660a29cb8436/Effects/N2N%20Step.jsfx</source>
+      </version>
+      <version name="0.1.20" author="Rock Kennedy" time="2026-12-14T18:48:40Z">
+        <changelog><![CDATA[Use pixel-aligned grid boundaries and fixed separators across notes, velocity bars, measures and mouse hit testing.]]></changelog>
+        <source>https://github.com/rockumk/AHS_Music_Tech/raw/60150aa6e069a2ef5cf547fdb4aa41dae4622160/Effects/N2N%20Step.jsfx</source>
       </version>
     </reapack>
     <reapack name="N2N_Chooser.jsfx" type="effect" desc="N2N Chooser">
