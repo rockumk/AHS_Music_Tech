@@ -27,94 +27,94 @@ provides:
   [data] ../Data/DrumArranger/Scoring Synth - Standard 1.txt > AHS_Music_Tech/DrumArranger/Scoring Synth - Standard 1.txt
   [data] ../Data/DrumArranger/Scoring Synth - Standard 2.txt > AHS_Music_Tech/DrumArranger/Scoring Synth - Standard 2.txt
   [data] ../Data/DrumArranger/Scoring Synth - Standard 3.txt > AHS_Music_Tech/DrumArranger/Scoring Synth - Standard 3.txt
-  [data] ../Data/DrumArranger/[8-BIT] 01 Game Over.txt > AHS_Music_Tech/DrumArranger/[8-BIT] 01 Game Over.txt
-  [data] ../Data/DrumArranger/[8-BIT] 02 Krusty Kit.txt > AHS_Music_Tech/DrumArranger/[8-BIT] 02 Krusty Kit.txt
-  [data] ../Data/DrumArranger/[BEATBOX] 01 Street Jam.txt > AHS_Music_Tech/DrumArranger/[BEATBOX] 01 Street Jam.txt
-  [data] ../Data/DrumArranger/[BEATBOX] 02 Humana Hit.txt > AHS_Music_Tech/DrumArranger/[BEATBOX] 02 Humana Hit.txt
-  [data] ../Data/DrumArranger/[BEATBOX] 03 Disco Bee.txt > AHS_Music_Tech/DrumArranger/[BEATBOX] 03 Disco Bee.txt
-  [data] ../Data/DrumArranger/[BEATBOX] 04 Big Badda Boom.txt > AHS_Music_Tech/DrumArranger/[BEATBOX] 04 Big Badda Boom.txt
-  [data] ../Data/DrumArranger/[CINE] 01 Hellboy Cube.txt > AHS_Music_Tech/DrumArranger/[CINE] 01 Hellboy Cube.txt
-  [data] ../Data/DrumArranger/[CINE] 02 CineFlix Perc.txt > AHS_Music_Tech/DrumArranger/[CINE] 02 CineFlix Perc.txt
-  [data] ../Data/DrumArranger/[CINE] 03 Doomsday 2040.txt > AHS_Music_Tech/DrumArranger/[CINE] 03 Doomsday 2040.txt
-  [data] ../Data/DrumArranger/[DDUT] 01 Vian Dangdut Kit.txt > AHS_Music_Tech/DrumArranger/[DDUT] 01 Vian Dangdut Kit.txt
-  [data] ../Data/DrumArranger/[DDUT] 02 Paralon Yona.txt > AHS_Music_Tech/DrumArranger/[DDUT] 02 Paralon Yona.txt
-  [data] ../Data/DrumArranger/[DDUT] 03 Yonk Graffity Koplo.txt > AHS_Music_Tech/DrumArranger/[DDUT] 03 Yonk Graffity Koplo.txt
-  [data] ../Data/DrumArranger/[DISCO] 01 Discoria.txt > AHS_Music_Tech/DrumArranger/[DISCO] 01 Discoria.txt
-  [data] ../Data/DrumArranger/[DISCO] 02 Dance Club.txt > AHS_Music_Tech/DrumArranger/[DISCO] 02 Dance Club.txt
-  [data] ../Data/DrumArranger/[DRUM MC] 01 Roland R8.txt > AHS_Music_Tech/DrumArranger/[DRUM MC] 01 Roland R8.txt
-  [data] ../Data/DrumArranger/[DRUM MC] 02 Korg DDD-1.txt > AHS_Music_Tech/DrumArranger/[DRUM MC] 02 Korg DDD-1.txt
-  [data] ../Data/DrumArranger/[DRUM MC] 03 Casio VL-1.txt > AHS_Music_Tech/DrumArranger/[DRUM MC] 03 Casio VL-1.txt
-  [data] ../Data/DrumArranger/[DRUM MC] 04 Roland TR-606.txt > AHS_Music_Tech/DrumArranger/[DRUM MC] 04 Roland TR-606.txt
-  [data] ../Data/DrumArranger/[DRUM MC] 05 Roland TR-626.txt > AHS_Music_Tech/DrumArranger/[DRUM MC] 05 Roland TR-626.txt
-  [data] ../Data/DrumArranger/[DRUM MC] 06 Roland TR-707.txt > AHS_Music_Tech/DrumArranger/[DRUM MC] 06 Roland TR-707.txt
-  [data] ../Data/DrumArranger/[DRUM MC] 07 Roland TR-727.txt > AHS_Music_Tech/DrumArranger/[DRUM MC] 07 Roland TR-727.txt
-  [data] ../Data/DrumArranger/[DRUM MC] 08 Roland TR-808.txt > AHS_Music_Tech/DrumArranger/[DRUM MC] 08 Roland TR-808.txt
-  [data] ../Data/DrumArranger/[DRUM MC] 09 Roland TR-909.txt > AHS_Music_Tech/DrumArranger/[DRUM MC] 09 Roland TR-909.txt
-  [data] ../Data/DrumArranger/[DRUM MC] 10 Clavia Nord Drum.txt > AHS_Music_Tech/DrumArranger/[DRUM MC] 10 Clavia Nord Drum.txt
-  [data] ../Data/DrumArranger/[DRUM MC] 11 Linn LinnDrum.txt > AHS_Music_Tech/DrumArranger/[DRUM MC] 11 Linn LinnDrum.txt
-  [data] ../Data/DrumArranger/[DRUM MC] 12 Linn Linn9000.txt > AHS_Music_Tech/DrumArranger/[DRUM MC] 12 Linn Linn9000.txt
-  [data] ../Data/DrumArranger/[DRUM MC] 13 Alesis HR16.txt > AHS_Music_Tech/DrumArranger/[DRUM MC] 13 Alesis HR16.txt
-  [data] ../Data/DrumArranger/[DRUM MC] 14 E-mu Drumulator.txt > AHS_Music_Tech/DrumArranger/[DRUM MC] 14 E-mu Drumulator.txt
-  [data] ../Data/DrumArranger/[DRUM MC] 15 Yamaha RX5.txt > AHS_Music_Tech/DrumArranger/[DRUM MC] 15 Yamaha RX5.txt
-  [data] ../Data/DrumArranger/[DRUM MC] 16 Korg KR-55.txt > AHS_Music_Tech/DrumArranger/[DRUM MC] 16 Korg KR-55.txt
-  [data] ../Data/DrumArranger/[DRUM MC] 17 Oberheim DMX.txt > AHS_Music_Tech/DrumArranger/[DRUM MC] 17 Oberheim DMX.txt
-  [data] ../Data/DrumArranger/[DRUM MC] 18 Linn LM-1.txt > AHS_Music_Tech/DrumArranger/[DRUM MC] 18 Linn LM-1.txt
-  [data] ../Data/DrumArranger/[DRUM MC] 19 Boss DR-110.txt > AHS_Music_Tech/DrumArranger/[DRUM MC] 19 Boss DR-110.txt
-  [data] ../Data/DrumArranger/[DRUM MC] 20 SCI DrumTraks.txt > AHS_Music_Tech/DrumArranger/[DRUM MC] 20 SCI DrumTraks.txt
-  [data] ../Data/DrumArranger/[ELECTRO] 01 Futura Kit.txt > AHS_Music_Tech/DrumArranger/[ELECTRO] 01 Futura Kit.txt
-  [data] ../Data/DrumArranger/[ELECTRO] 02 ElectroGroove.txt > AHS_Music_Tech/DrumArranger/[ELECTRO] 02 ElectroGroove.txt
-  [data] ../Data/DrumArranger/[ELECTRO] 03 Dream Catcher.txt > AHS_Music_Tech/DrumArranger/[ELECTRO] 03 Dream Catcher.txt
-  [data] ../Data/DrumArranger/[ELECTRO] 04 Techa Kit.txt > AHS_Music_Tech/DrumArranger/[ELECTRO] 04 Techa Kit.txt
-  [data] ../Data/DrumArranger/[ELECTRO] 05 Matrix Kit.txt > AHS_Music_Tech/DrumArranger/[ELECTRO] 05 Matrix Kit.txt
-  [data] ../Data/DrumArranger/[ELECTRO] 06 Trappa Kit.txt > AHS_Music_Tech/DrumArranger/[ELECTRO] 06 Trappa Kit.txt
-  [data] ../Data/DrumArranger/[FUNK] 01 Funk It.txt > AHS_Music_Tech/DrumArranger/[FUNK] 01 Funk It.txt
-  [data] ../Data/DrumArranger/[FUNK] 02 SoulVibe.txt > AHS_Music_Tech/DrumArranger/[FUNK] 02 SoulVibe.txt
-  [data] ../Data/DrumArranger/[FUNK] 03 FonkaWonka.txt > AHS_Music_Tech/DrumArranger/[FUNK] 03 FonkaWonka.txt
-  [data] ../Data/DrumArranger/[FUNK] 04 Funky Flix.txt > AHS_Music_Tech/DrumArranger/[FUNK] 04 Funky Flix.txt
-  [data] ../Data/DrumArranger/[HIP HOP] 01 CocaCola Kit.txt > AHS_Music_Tech/DrumArranger/[HIP HOP] 01 CocaCola Kit.txt
-  [data] ../Data/DrumArranger/[HIP HOP] 02 Drop It, Hop It.txt > AHS_Music_Tech/DrumArranger/[HIP HOP] 02 Drop It, Hop It.txt
-  [data] ../Data/DrumArranger/[HIP HOP] 03 Groove Ghetto.txt > AHS_Music_Tech/DrumArranger/[HIP HOP] 03 Groove Ghetto.txt
-  [data] ../Data/DrumArranger/[INDUST] 01 Factory Reset.txt > AHS_Music_Tech/DrumArranger/[INDUST] 01 Factory Reset.txt
-  [data] ../Data/DrumArranger/[INDUST] 02 Barrel Beater.txt > AHS_Music_Tech/DrumArranger/[INDUST] 02 Barrel Beater.txt
-  [data] ../Data/DrumArranger/[JAZZ] 01 Tooth Brush Kit.txt > AHS_Music_Tech/DrumArranger/[JAZZ] 01 Tooth Brush Kit.txt
-  [data] ../Data/DrumArranger/[JAZZ] 02 Jive Kit.txt > AHS_Music_Tech/DrumArranger/[JAZZ] 02 Jive Kit.txt
-  [data] ../Data/DrumArranger/[JAZZ] 03 Jazz For You.txt > AHS_Music_Tech/DrumArranger/[JAZZ] 03 Jazz For You.txt
-  [data] ../Data/DrumArranger/[LOFI] 01 Summer Picnic.txt > AHS_Music_Tech/DrumArranger/[LOFI] 01 Summer Picnic.txt
-  [data] ../Data/DrumArranger/[METAL] 01 RacikSuara Metal.txt > AHS_Music_Tech/DrumArranger/[METAL] 01 RacikSuara Metal.txt
-  [data] ../Data/DrumArranger/[METAL] 02 Kalkal Tremor.txt > AHS_Music_Tech/DrumArranger/[METAL] 02 Kalkal Tremor.txt
-  [data] ../Data/DrumArranger/[METAL] 03 Caveman.txt > AHS_Music_Tech/DrumArranger/[METAL] 03 Caveman.txt
-  [data] ../Data/DrumArranger/[METAL] 04 Animus Monster.txt > AHS_Music_Tech/DrumArranger/[METAL] 04 Animus Monster.txt
-  [data] ../Data/DrumArranger/[METAL] 05 Metal Mayhem.txt > AHS_Music_Tech/DrumArranger/[METAL] 05 Metal Mayhem.txt
-  [data] ../Data/DrumArranger/[METAL] 06 Adun SG Djent Kit.txt > AHS_Music_Tech/DrumArranger/[METAL] 06 Adun SG Djent Kit.txt
-  [data] ../Data/DrumArranger/[ORCH] 01 Marching Ants.txt > AHS_Music_Tech/DrumArranger/[ORCH] 01 Marching Ants.txt
-  [data] ../Data/DrumArranger/[POP] 01 Acoustica Hits.txt > AHS_Music_Tech/DrumArranger/[POP] 01 Acoustica Hits.txt
-  [data] ../Data/DrumArranger/[POP] 02 Pidux Pop Kit.txt > AHS_Music_Tech/DrumArranger/[POP] 02 Pidux Pop Kit.txt
-  [data] ../Data/DrumArranger/[POP] 03 Pop Jam.txt > AHS_Music_Tech/DrumArranger/[POP] 03 Pop Jam.txt
-  [data] ../Data/DrumArranger/[POP] 04 eNKa Worship Kit.txt > AHS_Music_Tech/DrumArranger/[POP] 04 eNKa Worship Kit.txt
-  [data] ../Data/DrumArranger/[POP] 05 YPB Cajon Kit.txt > AHS_Music_Tech/DrumArranger/[POP] 05 YPB Cajon Kit.txt
-  [data] ../Data/DrumArranger/[POP] 06 Red Drums.txt > AHS_Music_Tech/DrumArranger/[POP] 06 Red Drums.txt
-  [data] ../Data/DrumArranger/[POP] 07 Pepadu Kit.txt > AHS_Music_Tech/DrumArranger/[POP] 07 Pepadu Kit.txt
-  [data] ../Data/DrumArranger/[POP] 08 Steven's LAS Kit.txt > AHS_Music_Tech/DrumArranger/[POP] 08 Steven's LAS Kit.txt
-  [data] ../Data/DrumArranger/[POP] 09 K Drum.txt > AHS_Music_Tech/DrumArranger/[POP] 09 K Drum.txt
-  [data] ../Data/DrumArranger/[POP] 10 Teffy's Kit.txt > AHS_Music_Tech/DrumArranger/[POP] 10 Teffy's Kit.txt
-  [data] ../Data/DrumArranger/[POP] 11 Emerald Kit.txt > AHS_Music_Tech/DrumArranger/[POP] 11 Emerald Kit.txt
-  [data] ../Data/DrumArranger/[PUNK] 01 Punkadelic Kit.txt > AHS_Music_Tech/DrumArranger/[PUNK] 01 Punkadelic Kit.txt
-  [data] ../Data/DrumArranger/[PUNK] 02 Altanative Kit.txt > AHS_Music_Tech/DrumArranger/[PUNK] 02 Altanative Kit.txt
-  [data] ../Data/DrumArranger/[REGGAE] 01 Adun SG Reggae Kit.txt > AHS_Music_Tech/DrumArranger/[REGGAE] 01 Adun SG Reggae Kit.txt
-  [data] ../Data/DrumArranger/[REGGAE] 02 Reggae Cezzo Kit.txt > AHS_Music_Tech/DrumArranger/[REGGAE] 02 Reggae Cezzo Kit.txt
-  [data] ../Data/DrumArranger/[REGGAE] 03 Zion Reggae Kit.txt > AHS_Music_Tech/DrumArranger/[REGGAE] 03 Zion Reggae Kit.txt
-  [data] ../Data/DrumArranger/[RNB] 01 Groove Nation.txt > AHS_Music_Tech/DrumArranger/[RNB] 01 Groove Nation.txt
-  [data] ../Data/DrumArranger/[RNB] 02 Soul N Joy.txt > AHS_Music_Tech/DrumArranger/[RNB] 02 Soul N Joy.txt
-  [data] ../Data/DrumArranger/[ROCK] 01 Sonic Rock.txt > AHS_Music_Tech/DrumArranger/[ROCK] 01 Sonic Rock.txt
-  [data] ../Data/DrumArranger/[ROCK] 02 Dragon Yao Gun.txt > AHS_Music_Tech/DrumArranger/[ROCK] 02 Dragon Yao Gun.txt
-  [data] ../Data/DrumArranger/[ROCK] 03 Water Jug Kit.txt > AHS_Music_Tech/DrumArranger/[ROCK] 03 Water Jug Kit.txt
-  [data] ../Data/DrumArranger/[ROCK] 04 RacikSuara V-Rock.txt > AHS_Music_Tech/DrumArranger/[ROCK] 04 RacikSuara V-Rock.txt
-  [data] ../Data/DrumArranger/[ROCK] 05 Pulse Rock.txt > AHS_Music_Tech/DrumArranger/[ROCK] 05 Pulse Rock.txt
-  [data] ../Data/DrumArranger/[ROCK] 06 Heavy Hitter.txt > AHS_Music_Tech/DrumArranger/[ROCK] 06 Heavy Hitter.txt
-  [data] ../Data/DrumArranger/[ROCK] 07 Boom Bang Kit.txt > AHS_Music_Tech/DrumArranger/[ROCK] 07 Boom Bang Kit.txt
-  [data] ../Data/DrumArranger/[SYNWAV] 01 G-Linn Kit.txt > AHS_Music_Tech/DrumArranger/[SYNWAV] 01 G-Linn Kit.txt
-  [data] ../Data/DrumArranger/[SYNWAV] 02 Groovebox Story.txt > AHS_Music_Tech/DrumArranger/[SYNWAV] 02 Groovebox Story.txt
-  [data] ../Data/DrumArranger/[SYNWAV] 03 Midnight Glow.txt > AHS_Music_Tech/DrumArranger/[SYNWAV] 03 Midnight Glow.txt
+  [data] ../Data/DrumArranger/[[]8-BIT] 01 Game Over.txt > AHS_Music_Tech/DrumArranger/[8-BIT] 01 Game Over.txt
+  [data] ../Data/DrumArranger/[[]8-BIT] 02 Krusty Kit.txt > AHS_Music_Tech/DrumArranger/[8-BIT] 02 Krusty Kit.txt
+  [data] ../Data/DrumArranger/[[]BEATBOX] 01 Street Jam.txt > AHS_Music_Tech/DrumArranger/[BEATBOX] 01 Street Jam.txt
+  [data] ../Data/DrumArranger/[[]BEATBOX] 02 Humana Hit.txt > AHS_Music_Tech/DrumArranger/[BEATBOX] 02 Humana Hit.txt
+  [data] ../Data/DrumArranger/[[]BEATBOX] 03 Disco Bee.txt > AHS_Music_Tech/DrumArranger/[BEATBOX] 03 Disco Bee.txt
+  [data] ../Data/DrumArranger/[[]BEATBOX] 04 Big Badda Boom.txt > AHS_Music_Tech/DrumArranger/[BEATBOX] 04 Big Badda Boom.txt
+  [data] ../Data/DrumArranger/[[]CINE] 01 Hellboy Cube.txt > AHS_Music_Tech/DrumArranger/[CINE] 01 Hellboy Cube.txt
+  [data] ../Data/DrumArranger/[[]CINE] 02 CineFlix Perc.txt > AHS_Music_Tech/DrumArranger/[CINE] 02 CineFlix Perc.txt
+  [data] ../Data/DrumArranger/[[]CINE] 03 Doomsday 2040.txt > AHS_Music_Tech/DrumArranger/[CINE] 03 Doomsday 2040.txt
+  [data] ../Data/DrumArranger/[[]DDUT] 01 Vian Dangdut Kit.txt > AHS_Music_Tech/DrumArranger/[DDUT] 01 Vian Dangdut Kit.txt
+  [data] ../Data/DrumArranger/[[]DDUT] 02 Paralon Yona.txt > AHS_Music_Tech/DrumArranger/[DDUT] 02 Paralon Yona.txt
+  [data] ../Data/DrumArranger/[[]DDUT] 03 Yonk Graffity Koplo.txt > AHS_Music_Tech/DrumArranger/[DDUT] 03 Yonk Graffity Koplo.txt
+  [data] ../Data/DrumArranger/[[]DISCO] 01 Discoria.txt > AHS_Music_Tech/DrumArranger/[DISCO] 01 Discoria.txt
+  [data] ../Data/DrumArranger/[[]DISCO] 02 Dance Club.txt > AHS_Music_Tech/DrumArranger/[DISCO] 02 Dance Club.txt
+  [data] ../Data/DrumArranger/[[]DRUM MC] 01 Roland R8.txt > AHS_Music_Tech/DrumArranger/[DRUM MC] 01 Roland R8.txt
+  [data] ../Data/DrumArranger/[[]DRUM MC] 02 Korg DDD-1.txt > AHS_Music_Tech/DrumArranger/[DRUM MC] 02 Korg DDD-1.txt
+  [data] ../Data/DrumArranger/[[]DRUM MC] 03 Casio VL-1.txt > AHS_Music_Tech/DrumArranger/[DRUM MC] 03 Casio VL-1.txt
+  [data] ../Data/DrumArranger/[[]DRUM MC] 04 Roland TR-606.txt > AHS_Music_Tech/DrumArranger/[DRUM MC] 04 Roland TR-606.txt
+  [data] ../Data/DrumArranger/[[]DRUM MC] 05 Roland TR-626.txt > AHS_Music_Tech/DrumArranger/[DRUM MC] 05 Roland TR-626.txt
+  [data] ../Data/DrumArranger/[[]DRUM MC] 06 Roland TR-707.txt > AHS_Music_Tech/DrumArranger/[DRUM MC] 06 Roland TR-707.txt
+  [data] ../Data/DrumArranger/[[]DRUM MC] 07 Roland TR-727.txt > AHS_Music_Tech/DrumArranger/[DRUM MC] 07 Roland TR-727.txt
+  [data] ../Data/DrumArranger/[[]DRUM MC] 08 Roland TR-808.txt > AHS_Music_Tech/DrumArranger/[DRUM MC] 08 Roland TR-808.txt
+  [data] ../Data/DrumArranger/[[]DRUM MC] 09 Roland TR-909.txt > AHS_Music_Tech/DrumArranger/[DRUM MC] 09 Roland TR-909.txt
+  [data] ../Data/DrumArranger/[[]DRUM MC] 10 Clavia Nord Drum.txt > AHS_Music_Tech/DrumArranger/[DRUM MC] 10 Clavia Nord Drum.txt
+  [data] ../Data/DrumArranger/[[]DRUM MC] 11 Linn LinnDrum.txt > AHS_Music_Tech/DrumArranger/[DRUM MC] 11 Linn LinnDrum.txt
+  [data] ../Data/DrumArranger/[[]DRUM MC] 12 Linn Linn9000.txt > AHS_Music_Tech/DrumArranger/[DRUM MC] 12 Linn Linn9000.txt
+  [data] ../Data/DrumArranger/[[]DRUM MC] 13 Alesis HR16.txt > AHS_Music_Tech/DrumArranger/[DRUM MC] 13 Alesis HR16.txt
+  [data] ../Data/DrumArranger/[[]DRUM MC] 14 E-mu Drumulator.txt > AHS_Music_Tech/DrumArranger/[DRUM MC] 14 E-mu Drumulator.txt
+  [data] ../Data/DrumArranger/[[]DRUM MC] 15 Yamaha RX5.txt > AHS_Music_Tech/DrumArranger/[DRUM MC] 15 Yamaha RX5.txt
+  [data] ../Data/DrumArranger/[[]DRUM MC] 16 Korg KR-55.txt > AHS_Music_Tech/DrumArranger/[DRUM MC] 16 Korg KR-55.txt
+  [data] ../Data/DrumArranger/[[]DRUM MC] 17 Oberheim DMX.txt > AHS_Music_Tech/DrumArranger/[DRUM MC] 17 Oberheim DMX.txt
+  [data] ../Data/DrumArranger/[[]DRUM MC] 18 Linn LM-1.txt > AHS_Music_Tech/DrumArranger/[DRUM MC] 18 Linn LM-1.txt
+  [data] ../Data/DrumArranger/[[]DRUM MC] 19 Boss DR-110.txt > AHS_Music_Tech/DrumArranger/[DRUM MC] 19 Boss DR-110.txt
+  [data] ../Data/DrumArranger/[[]DRUM MC] 20 SCI DrumTraks.txt > AHS_Music_Tech/DrumArranger/[DRUM MC] 20 SCI DrumTraks.txt
+  [data] ../Data/DrumArranger/[[]ELECTRO] 01 Futura Kit.txt > AHS_Music_Tech/DrumArranger/[ELECTRO] 01 Futura Kit.txt
+  [data] ../Data/DrumArranger/[[]ELECTRO] 02 ElectroGroove.txt > AHS_Music_Tech/DrumArranger/[ELECTRO] 02 ElectroGroove.txt
+  [data] ../Data/DrumArranger/[[]ELECTRO] 03 Dream Catcher.txt > AHS_Music_Tech/DrumArranger/[ELECTRO] 03 Dream Catcher.txt
+  [data] ../Data/DrumArranger/[[]ELECTRO] 04 Techa Kit.txt > AHS_Music_Tech/DrumArranger/[ELECTRO] 04 Techa Kit.txt
+  [data] ../Data/DrumArranger/[[]ELECTRO] 05 Matrix Kit.txt > AHS_Music_Tech/DrumArranger/[ELECTRO] 05 Matrix Kit.txt
+  [data] ../Data/DrumArranger/[[]ELECTRO] 06 Trappa Kit.txt > AHS_Music_Tech/DrumArranger/[ELECTRO] 06 Trappa Kit.txt
+  [data] ../Data/DrumArranger/[[]FUNK] 01 Funk It.txt > AHS_Music_Tech/DrumArranger/[FUNK] 01 Funk It.txt
+  [data] ../Data/DrumArranger/[[]FUNK] 02 SoulVibe.txt > AHS_Music_Tech/DrumArranger/[FUNK] 02 SoulVibe.txt
+  [data] ../Data/DrumArranger/[[]FUNK] 03 FonkaWonka.txt > AHS_Music_Tech/DrumArranger/[FUNK] 03 FonkaWonka.txt
+  [data] ../Data/DrumArranger/[[]FUNK] 04 Funky Flix.txt > AHS_Music_Tech/DrumArranger/[FUNK] 04 Funky Flix.txt
+  [data] ../Data/DrumArranger/[[]HIP HOP] 01 CocaCola Kit.txt > AHS_Music_Tech/DrumArranger/[HIP HOP] 01 CocaCola Kit.txt
+  [data] ../Data/DrumArranger/[[]HIP HOP] 02 Drop It, Hop It.txt > AHS_Music_Tech/DrumArranger/[HIP HOP] 02 Drop It, Hop It.txt
+  [data] ../Data/DrumArranger/[[]HIP HOP] 03 Groove Ghetto.txt > AHS_Music_Tech/DrumArranger/[HIP HOP] 03 Groove Ghetto.txt
+  [data] ../Data/DrumArranger/[[]INDUST] 01 Factory Reset.txt > AHS_Music_Tech/DrumArranger/[INDUST] 01 Factory Reset.txt
+  [data] ../Data/DrumArranger/[[]INDUST] 02 Barrel Beater.txt > AHS_Music_Tech/DrumArranger/[INDUST] 02 Barrel Beater.txt
+  [data] ../Data/DrumArranger/[[]JAZZ] 01 Tooth Brush Kit.txt > AHS_Music_Tech/DrumArranger/[JAZZ] 01 Tooth Brush Kit.txt
+  [data] ../Data/DrumArranger/[[]JAZZ] 02 Jive Kit.txt > AHS_Music_Tech/DrumArranger/[JAZZ] 02 Jive Kit.txt
+  [data] ../Data/DrumArranger/[[]JAZZ] 03 Jazz For You.txt > AHS_Music_Tech/DrumArranger/[JAZZ] 03 Jazz For You.txt
+  [data] ../Data/DrumArranger/[[]LOFI] 01 Summer Picnic.txt > AHS_Music_Tech/DrumArranger/[LOFI] 01 Summer Picnic.txt
+  [data] ../Data/DrumArranger/[[]METAL] 01 RacikSuara Metal.txt > AHS_Music_Tech/DrumArranger/[METAL] 01 RacikSuara Metal.txt
+  [data] ../Data/DrumArranger/[[]METAL] 02 Kalkal Tremor.txt > AHS_Music_Tech/DrumArranger/[METAL] 02 Kalkal Tremor.txt
+  [data] ../Data/DrumArranger/[[]METAL] 03 Caveman.txt > AHS_Music_Tech/DrumArranger/[METAL] 03 Caveman.txt
+  [data] ../Data/DrumArranger/[[]METAL] 04 Animus Monster.txt > AHS_Music_Tech/DrumArranger/[METAL] 04 Animus Monster.txt
+  [data] ../Data/DrumArranger/[[]METAL] 05 Metal Mayhem.txt > AHS_Music_Tech/DrumArranger/[METAL] 05 Metal Mayhem.txt
+  [data] ../Data/DrumArranger/[[]METAL] 06 Adun SG Djent Kit.txt > AHS_Music_Tech/DrumArranger/[METAL] 06 Adun SG Djent Kit.txt
+  [data] ../Data/DrumArranger/[[]ORCH] 01 Marching Ants.txt > AHS_Music_Tech/DrumArranger/[ORCH] 01 Marching Ants.txt
+  [data] ../Data/DrumArranger/[[]POP] 01 Acoustica Hits.txt > AHS_Music_Tech/DrumArranger/[POP] 01 Acoustica Hits.txt
+  [data] ../Data/DrumArranger/[[]POP] 02 Pidux Pop Kit.txt > AHS_Music_Tech/DrumArranger/[POP] 02 Pidux Pop Kit.txt
+  [data] ../Data/DrumArranger/[[]POP] 03 Pop Jam.txt > AHS_Music_Tech/DrumArranger/[POP] 03 Pop Jam.txt
+  [data] ../Data/DrumArranger/[[]POP] 04 eNKa Worship Kit.txt > AHS_Music_Tech/DrumArranger/[POP] 04 eNKa Worship Kit.txt
+  [data] ../Data/DrumArranger/[[]POP] 05 YPB Cajon Kit.txt > AHS_Music_Tech/DrumArranger/[POP] 05 YPB Cajon Kit.txt
+  [data] ../Data/DrumArranger/[[]POP] 06 Red Drums.txt > AHS_Music_Tech/DrumArranger/[POP] 06 Red Drums.txt
+  [data] ../Data/DrumArranger/[[]POP] 07 Pepadu Kit.txt > AHS_Music_Tech/DrumArranger/[POP] 07 Pepadu Kit.txt
+  [data] ../Data/DrumArranger/[[]POP] 08 Steven's LAS Kit.txt > AHS_Music_Tech/DrumArranger/[POP] 08 Steven's LAS Kit.txt
+  [data] ../Data/DrumArranger/[[]POP] 09 K Drum.txt > AHS_Music_Tech/DrumArranger/[POP] 09 K Drum.txt
+  [data] ../Data/DrumArranger/[[]POP] 10 Teffy's Kit.txt > AHS_Music_Tech/DrumArranger/[POP] 10 Teffy's Kit.txt
+  [data] ../Data/DrumArranger/[[]POP] 11 Emerald Kit.txt > AHS_Music_Tech/DrumArranger/[POP] 11 Emerald Kit.txt
+  [data] ../Data/DrumArranger/[[]PUNK] 01 Punkadelic Kit.txt > AHS_Music_Tech/DrumArranger/[PUNK] 01 Punkadelic Kit.txt
+  [data] ../Data/DrumArranger/[[]PUNK] 02 Altanative Kit.txt > AHS_Music_Tech/DrumArranger/[PUNK] 02 Altanative Kit.txt
+  [data] ../Data/DrumArranger/[[]REGGAE] 01 Adun SG Reggae Kit.txt > AHS_Music_Tech/DrumArranger/[REGGAE] 01 Adun SG Reggae Kit.txt
+  [data] ../Data/DrumArranger/[[]REGGAE] 02 Reggae Cezzo Kit.txt > AHS_Music_Tech/DrumArranger/[REGGAE] 02 Reggae Cezzo Kit.txt
+  [data] ../Data/DrumArranger/[[]REGGAE] 03 Zion Reggae Kit.txt > AHS_Music_Tech/DrumArranger/[REGGAE] 03 Zion Reggae Kit.txt
+  [data] ../Data/DrumArranger/[[]RNB] 01 Groove Nation.txt > AHS_Music_Tech/DrumArranger/[RNB] 01 Groove Nation.txt
+  [data] ../Data/DrumArranger/[[]RNB] 02 Soul N Joy.txt > AHS_Music_Tech/DrumArranger/[RNB] 02 Soul N Joy.txt
+  [data] ../Data/DrumArranger/[[]ROCK] 01 Sonic Rock.txt > AHS_Music_Tech/DrumArranger/[ROCK] 01 Sonic Rock.txt
+  [data] ../Data/DrumArranger/[[]ROCK] 02 Dragon Yao Gun.txt > AHS_Music_Tech/DrumArranger/[ROCK] 02 Dragon Yao Gun.txt
+  [data] ../Data/DrumArranger/[[]ROCK] 03 Water Jug Kit.txt > AHS_Music_Tech/DrumArranger/[ROCK] 03 Water Jug Kit.txt
+  [data] ../Data/DrumArranger/[[]ROCK] 04 RacikSuara V-Rock.txt > AHS_Music_Tech/DrumArranger/[ROCK] 04 RacikSuara V-Rock.txt
+  [data] ../Data/DrumArranger/[[]ROCK] 05 Pulse Rock.txt > AHS_Music_Tech/DrumArranger/[ROCK] 05 Pulse Rock.txt
+  [data] ../Data/DrumArranger/[[]ROCK] 06 Heavy Hitter.txt > AHS_Music_Tech/DrumArranger/[ROCK] 06 Heavy Hitter.txt
+  [data] ../Data/DrumArranger/[[]ROCK] 07 Boom Bang Kit.txt > AHS_Music_Tech/DrumArranger/[ROCK] 07 Boom Bang Kit.txt
+  [data] ../Data/DrumArranger/[[]SYNWAV] 01 G-Linn Kit.txt > AHS_Music_Tech/DrumArranger/[SYNWAV] 01 G-Linn Kit.txt
+  [data] ../Data/DrumArranger/[[]SYNWAV] 02 Groovebox Story.txt > AHS_Music_Tech/DrumArranger/[SYNWAV] 02 Groovebox Story.txt
+  [data] ../Data/DrumArranger/[[]SYNWAV] 03 Midnight Glow.txt > AHS_Music_Tech/DrumArranger/[SYNWAV] 03 Midnight Glow.txt
   [data] ../Data/DrumArranger/Clear All.txt > AHS_Music_Tech/DrumArranger/Clear All.txt
   [data] ../Data/DrumArranger/Drum8.txt > AHS_Music_Tech/DrumArranger/Drum8.txt
   [data] ../Data/DrumArranger/Drumtastic.txt > AHS_Music_Tech/DrumArranger/Drumtastic.txt
