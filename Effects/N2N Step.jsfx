@@ -1,8 +1,9 @@
 desc: N2N Step
-version: 0.1.18
+version: 0.1.19
+changelog: Add global octave transpose (-3 to +3) to the global settings row; transpose generated notes and row preview without changing patterns or cues.
 author: Rock Kennedy
 about:
-  # N2N Step v0.1.15 -
+  # N2N Step v0.1.19 -
   GMEM song-form following, independent power switch, and pattern library.
 
 
@@ -45,9 +46,10 @@ slider18:250<-500,500,1>-Visual Sync (ms)
 slider19:0<-50,60,1>-Global Push/Pull
 slider14:1<0,1,1{Chromatic,Diatonic}>-Note View
 slider20:1<0,2,1{Note,Number,Both}>-Note Labels
+slider21:0<-3,3,1>-Global Octave Transpose
 
 @init
-version_display = "v0.1.15";
+version_display = "v0.1.19";
 init_gate = 0;
 step_map_loaded = 0;
 
@@ -1864,6 +1866,10 @@ file_avail(0) > 0 ? (
 );
 
 @block
+// Snapshot one global octave offset for this audio block. Store pending
+// note-offs by the actual emitted pitch, so changing transpose does not
+// orphan notes already sounding. Cue MIDI and incoming MIDI are untouched.
+step_transpose_semitones=12*max(-3,min(3,floor(slider21+0.5)));
 // Panic runs on the audio thread, never sends MIDI directly from @gfx.
 // A local reset still works without the Numbers2Notes hub, while the
 // hub request invokes the project-wide native reset when available.
@@ -2241,12 +2247,16 @@ pos_in_bar = beat_position % 4.0;
 preview_trig && mem[ui_power_off] ? preview_trig=0;
 preview_trig ? (
     preview_chan < 1 ? preview_chan = 1 : preview_chan > 16 ? preview_chan = 16;
-    mem[kill_note + preview_note] > 0 ? ( k_ch = mem[kill_chan + preview_note]; midisend(0, 0x80 | (k_ch-1), preview_note); );
-    midisend(0, 0x90 | (preview_chan-1), preview_note | (preview_vel<<8));
-    l_val = mem[row_len_base+mem[ui_selected_row]];
-    l_ms = (l_val < 64) ? (10 + l_val * 3.75) : (250 + (l_val-64)*11.9);
-    mem[kill_note + preview_note] = srate * l_ms * 0.001;
-    mem[kill_chan + preview_note] = preview_chan;
+    preview_out_note=preview_note+step_transpose_semitones;
+    // Skip notes beyond the MIDI range rather than clamp to a different pitch class.
+    preview_out_note>=0 && preview_out_note<=127 ? (
+        mem[kill_note + preview_out_note] > 0 ? ( k_ch = mem[kill_chan + preview_out_note]; midisend(0, 0x80 | (k_ch-1), preview_out_note); );
+        midisend(0, 0x90 | (preview_chan-1), preview_out_note | (preview_vel<<8));
+        l_val = mem[row_len_base+mem[ui_selected_row]];
+        l_ms = (l_val < 64) ? (10 + l_val * 3.75) : (250 + (l_val-64)*11.9);
+        mem[kill_note + preview_out_note] = srate * l_ms * 0.001;
+        mem[kill_chan + preview_out_note] = preview_chan;
+    );
     preview_trig = 0;
 );
 
@@ -2394,7 +2404,8 @@ playing ? while(span_scan<=span_last && (!form_audio || mem[form_cache+span_scan
                         eff_h = eff_hum(t_pl); 
                         h_p = (mem[row_human_base+r_p]>=0 ? mem[row_human_base+r_p] : eff_h);
                         v_p = clamp(v_p + (rand(h_p*2)-h_p), 1, 127);
-                        note_to_play = mem[row_note_base+r_p]; 
+                        note_to_play = mem[row_note_base+r_p]+step_transpose_semitones;
+                         note_to_play>=0 && note_to_play<=127 ? ( 
                         chan_to_play = mem[row_chan_base+r_p];
                         final_vel = floor(v_p * (mem[row_level_base+r_p]/100));
                         final_vel < 1 ? final_vel = 1 : final_vel > 127 ? final_vel = 127;
@@ -2410,6 +2421,7 @@ playing ? while(span_scan<=span_last && (!form_audio || mem[form_cache+span_scan
                         l_ms = (step_len_val == 0) ? (mem[row_len_base+r_p]*10) : (step_len_val * ms_per_step_x * 0.98);
                         mem[kill_note + note_to_play] = (srate * (l_ms + (diff_samples * 1.0 / srate) * 1000.0) * 0.001);
                         mem[kill_chan + note_to_play] = chan_to_play;
+                         );
                    );
                );
             );
@@ -2956,6 +2968,25 @@ item_w = GW_INST_W + 23;
 tip_offer(draw_x,draw_y,item_w,20,"Unique instance ID used by Numbers2Notes.");
 dr_glob(15, draw_x, draw_y, item_w, "  INST ID:", slider5, 1, 512, 0, 0, -1, 0, 5); 
 draw_x += item_w + ui_gap_small;
+
+// Global octave transpose: same position and two-column width as Arp.
+// Independent of section selection; no changes to stored row pitches.
+item_w=2*ttabw-ui_gap_small;
+tip_offer(draw_x,draw_y,item_w,20,"Drag to transpose all generated notes by octaves (-3 to +3). Right-click resets to zero.");
+rect(draw_x,draw_y,item_w,20,0.2,0.2,0.2,1);
+draw_text(draw_x+5,draw_y+3,"TRANSP:",0.7,0.7,0.7);
+sprintf(#step_transpose_text,"%d",slider21);
+gfx_measurestr(#step_transpose_text,step_transpose_tw,step_transpose_th);
+draw_text(draw_x+item_w-step_transpose_tw-6,draw_y+3,#step_transpose_text,1,1,1);
+mx>=draw_x && mx<draw_x+item_w && my>=draw_y && my<draw_y+20 && !color_popup_active && !help_active ? (
+    mb && !p_mb && capture_id==0 ? (
+        capture_id=21; capture_min=-3; capture_max=3;
+        capture_slider_idx=21; capture_is_signed=0; capture_mode=0;
+        drag_accum_gen=0;
+    );
+    rmb && !p_rmb && capture_id==0 ? (slider21=0; slider_automate(21););
+);
+draw_x+=item_w+ui_gap_small;
 
 // Reload Kit
 item_w = 73;
