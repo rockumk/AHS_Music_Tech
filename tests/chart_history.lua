@@ -1,3 +1,4 @@
+-- @noindex
 -- Run with Lua 5.4 from repo root. Uses a virtual filesystem and mocked REAPER UI.
 local path=arg[1] or "Scripts/Notes2Numbers/Numbers2Notes.lua"
 local f=assert(io.open(path))

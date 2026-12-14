@@ -1,3 +1,4 @@
+-- @noindex
 local f=assert(io.open('Scripts/N2N Topline.lua'))
 local src=f:read("a")
 local test=assert(src:match("(state%.split_note_width = 20.-)\nlocal function find_manual_harmony_at"))
