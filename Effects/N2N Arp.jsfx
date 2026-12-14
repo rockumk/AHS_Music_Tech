@@ -1,8 +1,9 @@
 desc:N2N Arp
-version: 12.4.21
+version: 12.4.22
+changelog: Use pixel-aligned grid boundaries and fixed separators across notes, velocity bars, measures and mouse hit testing.
 author: Rock Kennedy
 about:
-  # N2N Arp v12.4.2
+  # N2N Arp v12.4.22
   - Shared song form, revised sections, independent OFF, and pattern library.
 provides:
   [main] .
@@ -33,7 +34,7 @@ slider18:250<-500,500,1>-Visual Sync (ms)
 @init
 scale_dirty = 0;
 last_input_mode = -1;
-thisversion = "v12.4.18";
+thisversion = "v12.4.22";
 
 
 fontsize = 12;       // use 12 for PC and 11 for Mac
@@ -2318,9 +2319,28 @@ function calc_vis_beat(t_in) local(sub_v, bar_v, p_l, playing_tab, offset_add, i
     play_state & 1 ? fmod_pos(visual_pos + offset_add + (p_l * 1000), p_l) * spd_m : 0;
 );
 lhs_width = 180; 
-btn_height = 18; grid_height = slider11; ROW_HEIGHT = grid_height; 
+btn_height = 18; grid_height = max(1,floor(slider11+0.5)); ROW_HEIGHT = grid_height; 
 function draw_text(x,y,s,r,g,b) ( gfx_set(r,g,b,1); gfx_x=x; gfx_y=y; gfx_drawstr(s); );
 function rect(x,y,w,h,r,g,b,a) ( gfx_set(r,g,b,a); gfx_rect(x,y,w,h); );
+
+// Pixel-aligned cumulative boundaries. Round edges, never independent
+// widths: adjacent cells share an edge, and the existing one-pixel gap
+// is subtracted only after computing the span between edges.
+function n2n_grid_edge(i,pitch) ( floor(i*pitch+0.5); );
+function n2n_grid_span(i,n,pitch) (
+    n2n_grid_edge(i+n,pitch)-n2n_grid_edge(i,pitch);
+);
+function n2n_grid_pick(rel,pitch) local(i,p) (
+    pitch>0 ? (
+        p=floor(rel);
+        i=ceil((p+0.5)/pitch)-1;
+        // Guard floating-point ties at exactly half a pixel.
+        n2n_grid_edge(i,pitch)>p ? i-=1;
+        n2n_grid_edge(i+1,pitch)<=p ? i+=1;
+        i;
+    ) : -1;
+);
+
 function draw_power_button(x,y) (
     gfx_setfont(1,os_font,fontsize,'b');
     rect(x,y,51,26,mem[ui_power_off]?0.75:0.22,0.2,0.2,1);
@@ -3529,7 +3549,7 @@ sl_y = edit_y + 65; sl_x = 10;
 ruler_h = 15; gap_h = 2; 
 // Dynamic Grid Start based on sidebar height
 nav_top_h=22*nav_show_above; nav_bottom_h=22*nav_show_below;
-grid_y = sl_y-3 + ruler_h + gap_h + nav_top_h; 
+grid_y = floor(sl_y-3 + ruler_h + gap_h + nav_top_h+0.5); 
 
 
 (t_e == 0) ? (
@@ -3692,7 +3712,7 @@ vel_x = 10 + lhs_width;
 
 
 v_i=0; loop(st_v, 
-    idx_v = sel_r*vel_stride_row + v_i; vx = vel_x + v_i*cw; 
+    idx_v = sel_r*vel_stride_row + v_i; vx = vel_x + n2n_grid_edge(v_i,cw); cell_px=n2n_grid_span(v_i,1,cw); 
     g_on = mem[curr_pat_g_ptr+idx_v]; v_val = mem[curr_pat_v_ptr+idx_v]; 
     v_disp = (v_val > 0) ? v_val : slider1;
     bar_h = floor((v_disp/127) * (vel_h-2)); bar_h < 2 ? bar_h = 2; 
@@ -3706,11 +3726,11 @@ v_i=0; loop(st_v,
                 cr += 0.3; cg += 0.3; cb += 0.3; cr>1?cr=1; cg>1?cg=1; cb>1?cb=1;
             ) : ( cr=0.8; cg=0.8; cb=0.8; );
         );
-        min_b = (c_idx == 0) ? 0.60 : 0.50; v_scale = min_b + ((1-min_b) * (v_disp / 127)); gfx_set(cr * v_scale, cg * v_scale, cb * v_scale, 1); gfx_rect(vx, edit_y + vel_h - bar_h, cw-1, bar_h); 
-    ) : ( rect(vx, edit_y, cw-1, vel_h, 0.15, 0.15, 0.15, 1); rect(vx, edit_y + vel_h - bar_h, cw-1, bar_h, 0.35, 0.35, 0.35, 1); );
+        min_b = (c_idx == 0) ? 0.60 : 0.50; v_scale = min_b + ((1-min_b) * (v_disp / 127)); gfx_set(cr * v_scale, cg * v_scale, cb * v_scale, 1); gfx_rect(vx, edit_y + vel_h - bar_h, max(0,cell_px-1), bar_h); 
+    ) : ( rect(vx, edit_y, max(0,cell_px-1), vel_h, 0.15, 0.15, 0.15, 1); rect(vx, edit_y + vel_h - bar_h, max(0,cell_px-1), bar_h, 0.35, 0.35, 0.35, 1); );
     
-    (mb && mx>=vx && mx<vx+cw && my>=edit_y && my<edit_y+vel_h && capture_id == 0) ? ( capture_id=3000; );
-    (capture_id==3000 && mb && mx>=vx && mx<vx+cw) ? ( 
+    (mb && mx>=vx && mx<vx+cell_px && my>=edit_y && my<edit_y+vel_h && capture_id == 0) ? ( capture_id=3000; );
+    (capture_id==3000 && mb && mx>=vx && mx<vx+cell_px) ? ( 
         new_v = floor((1 - (my-edit_y)/vel_h) * 127); new_v = clamp(new_v, 1, 127); 
         target_step = v_i; target_bar = floor(target_step / steps_per_bar); all_mode = mem[ui_vel_edit_all];
         loop_s = 0; loop(st_v,
@@ -3730,11 +3750,11 @@ bar_count = eff_bars(t_e) * (is_half ? 2 : 1);
 
 b_idx = 0; 
 loop(bar_count,
-    bx = grid_x + b_idx * vis_bar_w;
-    rect(bx, ruler_y, vis_bar_w-1, ruler_h, 0.3, 0.3, 0.3, 1);
+    bx = grid_x + n2n_grid_edge(b_idx*vis_steps_per_bar,cw); bar_px=n2n_grid_span(b_idx*vis_steps_per_bar,vis_steps_per_bar,cw);
+    rect(bx, ruler_y, max(0,bar_px-1), ruler_h, 0.3, 0.3, 0.3, 1);
     sprintf(#bnum, "%d", b_idx + 1);
     draw_text(bx + 5, ruler_y + 1, #bnum, 0.8, 0.8, 0.8);
-    (mb && p_mb == 0 && mx >= bx && mx < bx + vis_bar_w && my >= ruler_y && my < ruler_y + ruler_h) ? (
+    (mb && p_mb == 0 && mx >= bx && mx < bx + bar_px && my >= ruler_y && my < ruler_y + ruler_h) ? (
         gfx_x = mx; gfx_y = my;
         sel_menu = gfx_showmenu("Copy Bar|Paste Bar|Clear Bar");
         op_len = vis_steps_per_bar;
@@ -3777,7 +3797,7 @@ rect(sb_x, sb_y, sb_w, sb_h, 0.1,0.1,0.1,1); rect(sb_x+2, handle_y, sb_w-4, hand
 (capture_id==10000) ? ( target_y = my - capture_ptr; rel = target_y - sb_y; pct = rel / avail_track; val = floor(pct * max_scroll); val = clamp(val, 0, max_scroll); slider8 = val; );
 
 (rmb && capture_id == 0 && mx >= grid_x && mx < grid_x + grid_w && my >= grid_y && my < grid_y + sb_h && !chan_popup_active) ? (
-    rel_x = mx - grid_x; rel_y = my - grid_y; hov_col = floor(rel_x / cw); hov_vis_row = floor(rel_y / ROW_HEIGHT); hov_row = hov_vis_row + scroll_val;
+    rel_x = mx - grid_x; rel_y = my - grid_y; hov_col = n2n_grid_pick(rel_x,cw); hov_vis_row = floor(rel_y / ROW_HEIGHT); hov_row = hov_vis_row + scroll_val;
     (hov_col >= 0 && hov_col < st_v && hov_row >= 0 && hov_row < MAX_ROWS) ? (
         idx = hov_row * vel_stride_row + hov_col;
         found_head = -1; scan_k = 0; 
@@ -3787,7 +3807,7 @@ rect(sb_x, sb_y, sb_w, sb_h, 0.1,0.1,0.1,1); rect(sb_x+2, handle_y, sb_w-4, hand
     );
 );
 (rmb && capture_id == 88888) ? ( 
-    rel_x = mx - grid_x; curr_col = floor(rel_x / cw); 
+    rel_x = mx - grid_x; curr_col = n2n_grid_pick(rel_x,cw); 
     head_col = (len_drag_start_idx % vel_stride_row); clicked_row = floor(len_drag_start_idx / vel_stride_row);
     new_len = (curr_col - head_col) + 1; new_len < 1 ? new_len = 1; (head_col + new_len > st_v) ? new_len = st_v - head_col; 
     step_in_bar = head_col % steps_per_bar; step_in_beat = head_col % (steps_per_bar/4); target_bar = floor(head_col / steps_per_bar);
@@ -3807,7 +3827,7 @@ rect(sb_x, sb_y, sb_w, sb_h, 0.1,0.1,0.1,1); rect(sb_x+2, handle_y, sb_w-4, hand
 
 (mb && capture_id == 0 && mx >= grid_x && mx < grid_x + grid_w && my >= grid_y && my < grid_y + sb_h && !chan_popup_active && !color_popup_active) ? (
     p_mb == 0 ? last_paint_idx = -1;
-    rel_x = mx - grid_x; rel_y = my - grid_y; hov_col = floor(rel_x / cw); hov_vis_row = floor(rel_y / ROW_HEIGHT); hov_row = hov_vis_row + scroll_val;
+    rel_x = mx - grid_x; rel_y = my - grid_y; hov_col = n2n_grid_pick(rel_x,cw); hov_vis_row = floor(rel_y / ROW_HEIGHT); hov_row = hov_vis_row + scroll_val;
     (hov_col >= 0 && hov_col < st_v && hov_row >= 0 && hov_row < MAX_ROWS) ? (
         target_idx = hov_row * vel_stride_row + hov_col; 
         capture_id = 2000; 
@@ -3821,7 +3841,7 @@ rect(sb_x, sb_y, sb_w, sb_h, 0.1,0.1,0.1,1); rect(sb_x+2, handle_y, sb_w-4, hand
     );
 );
 (mb && capture_id == 2000 && mx >= grid_x && mx < grid_x + grid_w && my >= grid_y && my < grid_y + sb_h) ? (
-    rel_x = mx - grid_x; rel_y = my - grid_y; hov_col = floor(rel_x / cw); hov_vis_row = floor(rel_y / ROW_HEIGHT); hov_row = hov_vis_row + scroll_val;
+    rel_x = mx - grid_x; rel_y = my - grid_y; hov_col = n2n_grid_pick(rel_x,cw); hov_vis_row = floor(rel_y / ROW_HEIGHT); hov_row = hov_vis_row + scroll_val;
     (hov_col >= 0 && hov_col < st_v && hov_row >= 0 && hov_row < MAX_ROWS) ? (
         target_idx = hov_row * vel_stride_row + hov_col;
         (target_idx != last_paint_idx) ? (
@@ -3916,9 +3936,9 @@ gx_r = 0; loop(calc_rows,
         ); 
 
         memset(ownership_map, -1, st_v); gx_s=0; loop(st_v, idx = r_idx*vel_stride_row + gx_s; mem[curr_pat_g_ptr+idx] ? ( l = mem[curr_pat_l_ptr+idx]; l<1?l=1; k=0; loop(l, (gx_s+k<st_v)?mem[ownership_map+gx_s+k]=idx; k+=1; ); ); gx_s+=1; );
-        gx_s=0; loop(st_v, cx = grid_x + gx_s*cw; idx = r_idx*vel_stride_row + gx_s; owner = mem[ownership_map+gx_s]; is_head = (owner == idx); is_tail = (owner != -1 && !is_head);
+        gx_s=0; loop(st_v, cx = grid_x + n2n_grid_edge(gx_s,cw); cell_px=n2n_grid_span(gx_s,1,cw); idx = r_idx*vel_stride_row + gx_s; owner = mem[ownership_map+gx_s]; is_head = (owner == idx); is_tail = (owner != -1 && !is_head);
             is_head ? ( 
-                l = mem[curr_pat_l_ptr+idx]; w_px = (l<1?1:l) * cw; v_disp = mem[curr_pat_v_ptr+idx]; v_disp <= 0 ? v_disp = slider1;
+                l = mem[curr_pat_l_ptr+idx]; w_px = n2n_grid_span(gx_s,min(max(1,l),st_v-gx_s),cw); v_disp = mem[curr_pat_v_ptr+idx]; v_disp <= 0 ? v_disp = slider1;
                 c_idx = mem[row_color_base+r_idx]; get_palette_values(c_idx);
                 (c_idx == 0) ? (
                     is_main_row ? ( 
@@ -3928,9 +3948,9 @@ gx_r = 0; loop(calc_rows,
                 );
                 min_b = (c_idx == 0) ? 0.60 : 0.50; v_scale = min_b + ((1-min_b) * (v_disp / 127)); 
                 (gfx_highlight_actual && !mem[row_mute_base+r_idx] && gx_s==gfx_draw_step) ? ( gfx_set(1,1,1,0.95); ) : ( gfx_set(cr * v_scale, cg * v_scale, cb * v_scale, 1); );
-                gfx_rect(cx, ry+1, w_px-1, ROW_HEIGHT-2); 
+                gfx_rect(cx, ry+1, max(0,w_px-1), ROW_HEIGHT-2); 
             ) : (!is_tail) ? ( 
-                (gx_s % steps_per_bar == 0) ? rect(cx, ry, cw, ROW_HEIGHT, 1, 1, 1, 0.20) : (gx_s % (steps_per_bar/4) == 0) ? rect(cx, ry, cw, ROW_HEIGHT, 1, 1, 1, 0.04) : 0; 
+                (gx_s % steps_per_bar == 0) ? rect(cx, ry, cell_px, ROW_HEIGHT, 1, 1, 1, 0.20) : (gx_s % (steps_per_bar/4) == 0) ? rect(cx, ry, cell_px, ROW_HEIGHT, 1, 1, 1, 0.04) : 0; 
                 gfx_set(0.3, 0.3, 0.3, 0.4); gfx_rect(cx, ry, 1, ROW_HEIGHT); 
             );
 gx_s+=1;
@@ -3944,7 +3964,7 @@ gx_s+=1;
         loop(ghost_steps,
             idx_ghost = r_idx*vel_stride_row + s_g; 
             mem[fb_pat_g_ptr + idx_ghost] ? (
-                cx_g = grid_x + s_g*ghost_cw; 
+                cx_g = grid_x + n2n_grid_edge(s_g,ghost_cw); 
                 
                 c_idx = mem[row_color_base+r_idx];
                 get_palette_values(c_idx); 
@@ -3973,10 +3993,10 @@ gx_s+=1;
                 fb_l = mem[fb_pat_l_ptr + idx_ghost];
                 fb_l < 1 ? fb_l = 1;
                 
-                ghost_w = (ghost_cw * min(fb_l,ghost_steps-s_g)) - (ghost_cw * (2/3));
-                ghost_h = ROW_HEIGHT / 3;
-                g_x = cx_g + (ghost_cw / 3);
-                g_y = ry + (ROW_HEIGHT / 3);
+                ghost_w = max(0,n2n_grid_span(s_g+1/3,min(fb_l,ghost_steps-s_g)-2/3,ghost_cw));
+                ghost_h = n2n_grid_span(1/3,1/3,ROW_HEIGHT);
+                g_x = grid_x+n2n_grid_edge(s_g+1/3,ghost_cw);
+                g_y = ry+n2n_grid_edge(1/3,ROW_HEIGHT);
                 
                 gfx_rect(g_x, g_y, ghost_w, ghost_h);
             );
