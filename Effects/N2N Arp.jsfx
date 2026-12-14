@@ -2332,10 +2332,14 @@ function rect(x,y,w,h,r,g,b,a) ( gfx_set(r,g,b,a); gfx_rect(x,y,w,h); );
 // widths: adjacent cells share an edge, and the existing one-pixel gap
 // is subtracted only after computing the span between edges.
 function n2n_copy_pattern() (
-    memcpy(copy_tab_v_buf, curr_pat_v_ptr, vel_stride_tab); memcpy(copy_tab_g_buf, curr_pat_g_ptr, vel_stride_tab); memcpy(copy_tab_l_buf, curr_pat_l_ptr, vel_stride_tab
+    memcpy(copy_tab_v_buf, curr_pat_v_ptr, vel_stride_tab); memcpy(copy_tab_g_buf, curr_pat_g_ptr, vel_stride_tab); memcpy(copy_tab_l_buf, curr_pat_l_ptr, vel_stride_tab);
+        cp_valid=1; cp_mute=mem[tab_mute_base+t_e]; cp_bars=mem[bars_ov_base+t_e]; cp_sub=mem[subdiv_ov_base+t_e]; cp_hum=mem[hum_ov_base+t_e]; cp_sw=mem[swing_ov_base+t_e]; cp_half=mem[half_speed_ov_base+t_e];
 );
 function n2n_paste_pattern() (
-    memcpy(curr_pat_v_ptr, copy_tab_v_buf, vel_stride_tab); memcpy(curr_pat_g_ptr, copy_tab_g_buf, vel_stride_tab); memcpy(curr_pat_l_ptr, copy_tab_l_buf, vel_stride_tab
+    cp_valid ? (
+        memcpy(curr_pat_v_ptr, copy_tab_v_buf, vel_stride_tab); memcpy(curr_pat_g_ptr, copy_tab_g_buf, vel_stride_tab); memcpy(curr_pat_l_ptr, copy_tab_l_buf, vel_stride_tab);
+        mem[tab_mute_base+t_e]=cp_mute; mem[bars_ov_base+t_e]=cp_bars; mem[subdiv_ov_base+t_e]=cp_sub; mem[hum_ov_base+t_e]=cp_hum; mem[swing_ov_base+t_e]=cp_sw; mem[half_speed_ov_base+t_e]=cp_half; scan_active_tab();
+    );
 );
 function n2n_clear_pattern() (
     memset(curr_pat_g_ptr, 0, vel_stride_tab); memset(curr_pat_v_ptr, 0, vel_stride_tab); memset(curr_pat_l_ptr, 0, vel_stride_tab); mem[tab_mute_base+t_e]=0; scan_active_tab();
@@ -3345,14 +3349,10 @@ is_ghosting ? (
 
     item_w = 112;
     btn(x2, ctrl_y, item_w, 18, "   COPY PATTERN") ? n2n_copy_pattern();
-        cp_valid=1; cp_mute=mem[tab_mute_base+t_e]; cp_bars=mem[bars_ov_base+t_e]; cp_sub=mem[subdiv_ov_base+t_e]; cp_hum=mem[hum_ov_base+t_e]; cp_sw=mem[swing_ov_base+t_e]; cp_half=mem[half_speed_ov_base+t_e];
-    ); 
     x2+=item_w + ui_gap_small;
     
     item_w = 113;  
     btn(x2, ctrl_y, item_w, 18, "   PASTE PATTERN") && cp_valid ? n2n_paste_pattern();
-        mem[tab_mute_base+t_e]=cp_mute; mem[bars_ov_base+t_e]=cp_bars; mem[subdiv_ov_base+t_e]=cp_sub; mem[hum_ov_base+t_e]=cp_hum; mem[swing_ov_base+t_e]=cp_sw; mem[half_speed_ov_base+t_e]=cp_half; scan_active_tab();
-    ); 
     x2+=item_w + ui_gap_small;
     
     item_w = 112;
