@@ -240,40 +240,65 @@ local function harmony_take(project,id,name)
     end
     return take,take and nil or "No rendered MIDI on "..name
 end
--- The rendered relative grid is always in C. Compare its notes with the
--- master MIDI (same positions/velocities), not the current chart or UI mode.
+-- Match simultaneous notes independent of MIDI sort order. Full-spectrum grids
+-- repeat each source note at every MIDI octave. Only collapse complete sets.
+local function harmony_events(take,n,expanded)
+    local r=reaper
+    local events={}
+    for i=0,n-1 do
+        local good,_,_,st,en,ch,p,v=r.MIDI_GetNote(take,i)
+        if not good or p<0 or p>127 then return end
+        local sq=r.MIDI_GetProjQNFromPPQPos(take,st)
+        local eq=r.MIDI_GetProjQNFromPPQPos(take,en)
+        local k=string.format("%.6f:%.6f:%d:%d",sq,eq,ch,v)
+        local pitches=events[k]
+        if not pitches then pitches={};events[k]=pitches end
+        local pitch=expanded and p or p%12
+        pitches[pitch]=(pitches[pitch] or 0)+1
+    end
+    if expanded then
+        for k,pitches in pairs(events) do
+            local compact={}
+            for pitch,times in pairs(pitches) do
+                local pc=pitch%12
+                if not compact[pc] then
+                    for octave=pc,127,12 do
+                        if pitches[octave]~=times then return end
+                    end
+                    compact[pc]=times
+                end
+            end
+            events[k]=compact
+        end
+    end
+    return events
+end
+
 local function harmony_key(project,take,count)
     local r=reaper
     local grid=harmony_take(project,"15_1","N2N Rel. Bckgrd Grid")
     if grid then
         local ok,n=r.MIDI_CountEvts(grid)
-        if ok and n==count then
-            -- MIDI sorting may reorder simultaneous pitches. Match multisets
-            -- by time, velocity, channel and pitch class for each possible shift.
-            local function counts(t,shift)
-                local result={}
-                for i=0,count-1 do
-                    local good,_,_,st,en,ch,p,v=r.MIDI_GetNote(t,i)
-                    if not good then return nil end
-                    local sq=r.MIDI_GetProjQNFromPPQPos(t,st)
-                    local eq=r.MIDI_GetProjQNFromPPQPos(t,en)
-                    local k=string.format("%.6f:%.6f:%d:%d:%d",sq,eq,ch,(p+shift)%12,v)
-                    result[k]=(result[k] or 0)+1
-                end
-                return result
-            end
-            local master=counts(take,0)
+        -- Each pitch class has 10 or 11 representatives in MIDI 0..127.
+        if ok and (n==count or (n>=10*count and n<=11*count)) then
+            local relative=harmony_events(grid,n,n~=count)
+            local master=relative and harmony_events(take,count,false)
             if master then
-                local match
-                for shift=0,11 do
-                    local candidate=counts(grid,shift)
-                    local same=candidate~=nil
-                    if same then
-                        for k,v in pairs(master) do
-                            if candidate[k]~=v then same=false;break end
+                local function matches(shift)
+                    local total=0
+                    for k,pitches in pairs(relative) do
+                        local target=master[k]
+                        if not target then return false end
+                        for pc,times in pairs(pitches) do
+                            if target[(pc+shift)%12]~=times then return false end
+                            total=total+times
                         end
                     end
-                    if same then
+                    return total==count
+                end
+                local match
+                for shift=0,11 do
+                    if matches(shift) then
                         if match~=nil then return nil,"Rendered key is ambiguous" end
                         match=shift
                     end
@@ -957,6 +982,165 @@ function export.ServiceArrangerUIRequests(stretched_index,panic)
     service_pending_arranger_play(project,now)
     return raise,mix
 end
+-- Track claims only while observed on real, running track FX. The active
+-- inventory is evidence of presence, never sufficient evidence of absence.
+local maintain_claims
+do
+    local r=reaper
+    local watched, released, last, last_report={},0,0,nil
+    local section="N2N_SLOT_WATCH"
+    local function report(text)
+        if text~=last_report then
+            r.SetExtState(section,"status",text,false)
+            last_report=text
+        end
+    end
+    local function protect_chain(obj,api,first,count,protected,guids,depth)
+        if depth>32 or count<0 then return false end
+        local named=r[api.."GetNamedConfigParm"]
+        for fx=first,first+count-1 do
+            local guid=r[api.."GetFXGUID"](obj,fx)
+            if not guid or guid=="" then return false end
+            guids[guid]=true
+            local container,n=named(obj,fx,"container_count")
+            if container then
+                n=tonumber(n)
+                if not n or n<0 or n>65536 then return false end
+                for j=0,n-1 do
+                    local ok,index=named(obj,fx,"container_item."..j)
+                    if not ok or not tonumber(index) or not protect_chain(obj,api,tonumber(index),1,protected,guids,depth+1) then return false end
+                end
+            end
+            -- Count even offline, bypassed, renamed and unrecognized clients.
+            local ok,file=named(obj,fx,"fx_ident")
+            local _,label=r[api.."GetFXName"](obj,fx,"")
+            local identity=((ok and file or "").." "..(label or "")):lower()
+            local candidate=identity:find("n2n arp",1,true) or identity:find("n2n step",1,true)
+                or identity:find("n2n drum arranger",1,true) or identity:find("n2n rhythm",1,true)
+            if r[api.."GetNumParams"](obj,fx)>4 then
+                local _,name=r[api.."GetParamName"](obj,fx,4,"")
+                name=(name or ""):lower():gsub("^%-","")
+                if candidate or name=="instance id" or name:match("^n2n/") then
+                    local v=r[api.."GetParam"](obj,fx,4)
+                    if not v or v~=v then return false end
+                    protected[math.floor(v+.5)]=true
+                end
+            end
+        end
+        return true
+    end
+
+    -- Expensive paths (other tabs, takes, containers) only when a previously
+    -- live claim is about to retire. An incomplete walk postpones cleanup.
+    local function census()
+        local protected,guids={},{}
+        for tab=0,1024 do
+            local project=r.EnumProjects(tab,"")
+            if not project then
+                if tab>0 then return protected,guids end
+                return
+            end
+            if r.GetPlayStateEx(project)~=0 then return end
+            local revision=r.GetProjectStateChangeCount(project)
+            for i=-1,r.CountTracks(project)-1 do
+                local tr
+                if i==-1 then tr=r.GetMasterTrack(project) else tr=r.GetTrack(project,i) end
+                if not tr or not protect_chain(tr,"TrackFX_",0,r.TrackFX_GetCount(tr),protected,guids,0)
+                    or not protect_chain(tr,"TrackFX_",0x1000000,r.TrackFX_GetRecCount(tr),protected,guids,0) then return end
+            end
+            for i=0,r.CountMediaItems(project)-1 do
+                local item=r.GetMediaItem(project,i)
+                if not item then return end
+                for j=0,r.CountTakes(item)-1 do
+                    local take=r.GetTake(item,j)
+                    if take and not protect_chain(take,"TakeFX_",0,r.TakeFX_GetCount(take),protected,guids,0) then return end
+                end
+            end
+            if revision~=r.GetProjectStateChangeCount(project) then return end
+        end
+    end
+
+    local function unchanged(id,w)
+        return r.gmem_read(REG_BASE+id)==w.key and r.gmem_read(w.addr)==w.key
+            and r.gmem_read(w.addr+1)==w.beat
+    end
+    local function retire(id,w)
+        if not unchanged(id,w) then return end
+        local z=id-1
+        -- Invalidate the previous lock/play cache, one-shot cue, type and
+        -- occupancy before making this slot available. Never touch patterns.
+        r.gmem_write(7000000+16*z,0)
+        r.gmem_write(7100500+z,0)
+        r.gmem_write(8100000+z,0)
+        for i=0,3 do r.gmem_write(INV_BASE+4*z+i,0) end
+        if unchanged(id,w) then
+            r.gmem_write(REG_BASE+id,0)
+            released,last=released+1,id
+            watched[id]=nil
+        end
+    end
+    local function update(now,inventory,counts,project)
+        local due,pending={},0
+        -- An owner in another open tab is expected to vanish from this
+        -- inventory. Don't schedule repeated deep scans for ordinary switches.
+        local inactive={}
+        for tab=0,1024 do
+            local p=r.EnumProjects(tab,"")
+            if not p then break end
+            if p~=project then inactive[p]=true end
+        end
+        for _,t in ipairs(inventory) do
+            local id=t.id
+            if id and id>=1 and id<=512 and counts[id]==1 and t.guid and t.guid~="" then
+                local addr=(t.kind=="ARP" and 6700000 or 6600000)+32+4*(id-1)
+                local key,beat=r.gmem_read(REG_BASE+id),r.gmem_read(addr+1)
+                if key>0 and r.gmem_read(addr)==key and beat>0 and math.abs(now-beat)<2 then
+                    watched[id]={addr=addr,key=key,beat=beat,guid=t.guid,project=project}
+                end
+            end
+        end
+        for id,w in pairs(watched) do
+            if counts[id] then
+                if counts[id]~=1 then watched[id]=nil else w.missing=nil end
+            elseif r.gmem_read(REG_BASE+id)~=w.key or r.gmem_read(w.addr)~=w.key then
+                watched[id]=nil
+            elseif inactive[w.project] then
+                w.missing=nil
+            else
+                local beat=r.gmem_read(w.addr+1)
+                if not w.missing or beat~=w.beat then
+                    w.missing,w.beat,w.retry=now,beat,now+3
+                end
+                pending=pending+1
+                if now>=w.retry and now-beat>=3 then
+                    due[id]=w
+                    w.retry=now+10
+                end
+            end
+        end
+        -- Numbers2Notes owns the global render_co while rebuilding the song.
+        if next(due) and not render_co and not r.EnumProjects(0x40000000,"") and not (transfer_busy and transfer_busy())
+            and not (r.GetCurrentProjectInLoadSave and r.GetCurrentProjectInLoadSave()) then
+            local protected,guids=census()
+            if protected then
+                for id,w in pairs(due) do
+                    if not protected[id] and not guids[w.guid] and r.gmem_read(w.addr+2)==0 then
+                        retire(id,w)
+                        if not watched[id] then pending=pending-1 end
+                    end
+                end
+            end
+        end
+        report(("released %d, last ID %s, pending %d"):format(released,last>0 and last or "-",pending))
+    end
+    maintain_claims=function(now,inventory,counts,project)
+        if not r.SetExtState or not r.GetMasterTrack or not r.TrackFX_GetRecCount then return end
+        local ok=pcall(update,now,inventory,counts,project)
+        if not ok then report("cleanup deferred (incomplete host scan)") end
+    end
+end
+
+
 function export.PublishTrackIdentity(force)
     local r=reaper
     local now=r.time_precise()
@@ -968,6 +1152,7 @@ function export.PublishTrackIdentity(force)
     identity_last_poll,last_project_tracks=now,project
     r.gmem_attach("N2N_Ecosystem_RSKennedy")
     local inventory,counts,generation=scan(project,force)
+    if project and r.GetPlayStateEx(project)==0 then maintain_claims(now,inventory,counts,project) end
     if not force and not project_changed and generation and generation==identity_generation then return end
     tracks,duplicate,identity_generation=inventory,counts,generation
     local slots={}

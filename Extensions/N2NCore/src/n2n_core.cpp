@@ -1,4 +1,4 @@
-// N2N Core Stage 1 — Rock Kennedy / Numbers2Notes.
+// N2N Core foundation — Rock Kennedy / Numbers2Notes.
 // Original implementation using Cockos's documented extension SDK.
 // No direct native EEL/gmem access; the existing Lua hub owns those services.
 #include <algorithm>
@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
+#include <cstdio>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -49,6 +50,7 @@
 #define REAPERAPI_WANT_TrackFX_GetParam
 #define REAPERAPI_WANT_TrackFX_Show
 #include "reaper_plugin.h"
+#include "foundation.hpp"
 #include "reaper_plugin_functions.h"
 #ifdef _WIN32
 #include <commctrl.h>
@@ -56,7 +58,9 @@
 
 namespace {
 namespace fs = std::filesystem;
-constexpr const char* kVersion = "0.2.0";
+constexpr const char* kVersion = "0.2.0 + foundation (development, slots v2, actions)";
+constexpr const char* kV2 = "N2N_CORE_REGISTRY_V2";
+unsigned menuDisplays=0, menuMatches=0, menuErrors=0;
 constexpr const char* kControl = "N2N_CORE_STAGE1";
 constexpr const char* kWindows = "N2N_EDITOR_WINDOWS";
 constexpr const char* kTopline = "N2N_TOPLINE_HUB";
@@ -224,6 +228,7 @@ bool apiToggle() {
     return guiOpen()?apiClose():apiOpen();
 }
 bool apiRefreshRegistry();
+bool apiRegistryV2();
 bool apiRefreshRegistryNow();
 bool apiQuit() {
     bootAttempted=true;
@@ -245,6 +250,7 @@ struct ApiEntry {
     const char* definition;
 };
 const ApiEntry apis[]={
+    {"N2N_RegistryV2",apiRegistryV2,vararg0<apiRegistryV2>,"bool\0\0\0Refresh and check active-project V2 inventory. Read N2N_CORE_REGISTRY_V2 snapshot from session ExtState."},
     {"N2N_OpenGUI",apiOpen,vararg0<apiOpen>,"bool\0\0\0Request Numbers2Notes GUI open/focus; start the hub if necessary. Returns request accepted."},
     {"N2N_ToggleGUI",apiToggle,vararg0<apiToggle>,"bool\0\0\0Show or hide Numbers2Notes without stopping background services."},
     {"N2N_RefreshRegistry",apiRefreshRegistry,vararg0<apiRefreshRegistry>,"bool\0\0\0Refresh active-project shared registry on its normal schedule. Snapshot is session-only ExtState."},
@@ -285,6 +291,7 @@ bool contains(const std::string& value,const char* needle) {
 enum class Kind { Other, Arp, Drum };
 struct Fx {
     std::string name, id, ident;
+    n2n::Component component;
     Kind kind=Kind::Other;
     int index=-1, arrangerID=0;
     bool instrument=false;
@@ -295,7 +302,29 @@ struct Track {
     bool topline=false,visible=false;
     std::vector<Fx> fx;
 };
+// These host functions are optional. Never prevent startup on an older host.
+using ProjectInLoad = ReaProject* (*)();
+using ParamName = bool (*)(MediaTrack*,int,int,char*,int);
+ProjectInLoad projectInLoad=nullptr;
+ParamName paramName=nullptr;
+bool loadHook=false;
+n2n::Sessions<ReaProject*> sessions;
 ReaProject* registryProject=nullptr;
+double lastPublished=0, nextPrune=0;
+bool registryDirty=true;
+void beginProjectLoad(bool undo,project_config_extension_t*) {
+    if(undo) { registryDirty=true;return; }
+    // Host may reuse the same ReaProject pointer for a new file. Do not call
+    // inventory APIs or write ExtState while the host is loading a project.
+    auto* owner=projectInLoad ? projectInLoad() : nullptr;
+    sessions.invalidate(owner);
+    registryDirty=true;
+}
+project_config_extension_t projectHook={
+    [](const char*,ProjectStateContext*,bool,project_config_extension_t*){return false;},
+    [](ProjectStateContext*,bool,project_config_extension_t*){},
+    beginProjectLoad,nullptr
+};
 int registryChange=-1;
 double registryNext=0.0;
 std::vector<Track> tracks;
@@ -306,14 +335,26 @@ unsigned registryIdleSkips=0, registryTransportSkips=0, registryForcedScans=0;
 
 void publishRegistry() {
     std::ostringstream snapshot;
+    std::ostringstream modern;
+    modern<<"V2\t"<<sessions.token<<"\t"<<sessions.activation<<"\t"<<(registryGeneration+1)
+          <<"\t"<<registryChange<<"\n";
     snapshot<<"V1\n";
     for(const auto& t:tracks) {
+        modern<<"T\t"<<t.number<<"\t"<<t.id<<"\n";
+        for(const auto& f:t.fx) if(f.component) {
+            modern<<"F\t"<<t.number<<"\t"<<f.index<<"\t"<<f.id<<"\t"<<f.arrangerID
+                  <<"\t"<<f.component.key<<"\t"<<f.component.build<<"\t"<<f.component.capabilities<<"\n";
+        }
         snapshot<<"T\t"<<t.number<<"\t"<<t.id<<"\n";
         for(const auto& f:t.fx) if(f.kind!=Kind::Other)
             snapshot<<"F\t"<<t.number<<"\t"<<f.index<<"\t"<<f.id<<"\t"
                     <<(f.kind==Kind::Arp?"ARP":"DRUM")<<"\t"<<f.arrangerID<<"\n";
     }
     snapshot<<"END\n";
+    modern<<"END\n";
+    set(kV2,"snapshot",modern.str());
+    set(kV2,"generation",std::to_string(registryGeneration+1));
+    lastPublished=time_precise();
     set(kRegistrySection,"snapshot",snapshot.str());
     set(kRegistrySection,"generation",std::to_string(++registryGeneration));
 }
@@ -327,7 +368,7 @@ bool cachedArrangerIDsMatch(ReaProject* project) {
     for(const auto& t:tracks) {
         auto* tr=GetTrack(project,t.number-1);
         if(!tr || guid(GetTrackGUID(tr))!=t.id || TrackFX_GetCount(tr)!=static_cast<int>(t.fx.size())) return false;
-        for(const auto& f:t.fx) if(f.kind!=Kind::Other) {
+        for(const auto& f:t.fx) if(f.component || f.kind!=Kind::Other) {
             if(guid(TrackFX_GetFXGUID(tr,f.index))!=f.id || arrangerID(tr,f.index)!=f.arrangerID) return false;
         }
     }
@@ -352,10 +393,17 @@ bool knownInstrument(const std::string& ident) {
 void refreshRegistry(bool force=false) {
     const double now=time_precise();
     auto* project=EnumProjects(-1,nullptr,0);
-    if(!force && project==registryProject && now<registryNext) return;
+    if(now>=nextPrune) {
+        nextPrune=now+1;
+        sessions.prune([](int i){return EnumProjects(i,nullptr,0);});
+    }
+    const bool switched=sessions.select(project);
+    if(!switched && !registryDirty && !force && project==registryProject && now<registryNext) return;
+    const bool invalidated=switched || registryDirty;
+    registryDirty=false;
     registryNext=now+1.0;
     if(!project) {
-        if(registryProject) {
+        if(registryProject || invalidated) {
             tracks.clear(); arrangerCounts.clear(); registryProject=nullptr; registryChange=-1;
             publishRegistry();
         }
@@ -364,11 +412,11 @@ void refreshRegistry(bool force=false) {
     // Refresh immediately on a project switch, but avoid routine inventory scans
     // in the active project during playback/recording. Explicit operations may
     // request an immediate read-only scan to validate a target.
-    if(!force && project==registryProject && (GetPlayStateEx(project)&5)!=0) {
+    if(!force && !invalidated && project==registryProject && (GetPlayStateEx(project)&5)!=0) {
         ++registryTransportSkips;return;
     }
     const int change=GetProjectStateChangeCount(project);
-    if(!force && project==registryProject && change==registryChange && cachedArrangerIDsMatch(project)) {
+    if(!force && !invalidated && project==registryProject && change==registryChange && cachedArrangerIDsMatch(project)) {
         ++registryIdleSkips;return;
     }
     if(force) ++registryForcedScans;
@@ -408,7 +456,14 @@ void refreshRegistry(bool force=false) {
             effect.ident=lower(effect.name+" "+identity);
             effect.kind=kindOf(effect.ident);
             effect.instrument=f==inst;
-            if(effect.kind!=Kind::Other) {
+            // Read identity from the plug-in file before considering the display alias.
+            char param[256]{};
+            if(paramName && (contains(effect.ident,".jsfx") || lower(effect.name).rfind("js:",0)==0)
+               && TrackFX_GetNumParams(tr,f)>4 && paramName(tr,f,4,param,sizeof(param)))
+                effect.component=n2n::describe(identity,label,param);
+            if(!effect.component && effect.kind!=Kind::Other)
+                effect.component={effect.kind==Kind::Arp?"arp":"drum","-","slot"};
+            if(effect.component || effect.kind!=Kind::Other) {
                 if(!internal) entry.visible=true;
                 // Same parameter index and ID range as numbers2notes_gmem.lua.
                 effect.arrangerID=arrangerID(tr,f);
@@ -429,6 +484,9 @@ void refreshRegistry(bool force=false) {
 bool apiRefreshRegistry() {
     refreshRegistry();
     return registryProject && registryProject==EnumProjects(-1,nullptr,0) && registryGeneration>0;
+}
+bool apiRegistryV2() {
+    return apiRefreshRegistry() && sessions.token!=0 && !registryDirty;
 }
 bool apiRefreshRegistryNow() {
     refreshRegistry(true);
@@ -494,14 +552,22 @@ void openToplineTrack(ReaProject* project,const std::string& id) {
     set(kControl,"topline_stamp",std::to_string(time_precise()));
     set(kControl,"topline_request",id);
 }
+namespace action_menu { std::string report(); }
 void diagnostics() {
+    const double priorAge=lastPublished>0 ? time_precise()-lastPublished : -1;
     refreshRegistry(true);
     std::ostringstream report;
-    report<<"Numbers2Notes Core "<<kVersion<<" — Stage 2 test\n";
+    report<<"Numbers2Notes Core "<<kVersion<<"\n"<<action_menu::report();
+    report<<"Menu display callbacks: "<<menuDisplays<<", lifecycle items: "<<menuMatches
+          <<", state update failures: "<<menuErrors<<"\n";
+    report<<"Project session: "<<sessions.token<<" activation: "<<sessions.activation
+          <<" change: "<<registryChange<<" load notifications: "<<(loadHook?"on":"unavailable")<<"\n";
+    report<<"Registry: V1 + V2; slot metadata: "<<(paramName?"available":"legacy only")
+          <<"; previous snapshot age: "<<priorAge<<" s (-1 if none)\n";
     report<<"Hub: "<<(managedRunning()?(guiOpen()?"running, GUI open":"running, GUI closed"):
                    running()?"running, unmanaged":"stopped")<<"\n";
     report<<"Lifecycle: "<<lastStatus<<"\n";
-    report<<"Matched script: "<<(mainScriptPath.empty()?"not located":mainScriptPath.u8string())<<"\n";
+    report<<"Matched script: "<<(mainScriptPath.empty()?"not located":mainScriptPath.filename().u8string())<<"\n";
 #ifdef _WIN32
     report<<"Native popup state hook: "<<(menuSubclassInstalled?"installed":"unavailable")<<"\n";
 #endif
@@ -513,11 +579,13 @@ void diagnostics() {
     report<<"  Registry skipped (unchanged): "<<registryIdleSkips<<", transport: "<<registryTransportSkips<<", forced: "<<registryForcedScans<<"\n";
     report<<"  Shared inventory generation: "<<registryGeneration<<"\n";
     report<<"Active project tracks: "<<tracks.size()<<"\n";
-    report<<"Arp/drum instance IDs:\n";
+    const auto cleanup=ext("N2N_SLOT_WATCH","status");
+    report<<"Slot cleanup: "<<(running() && !cleanup.empty()?cleanup:"no current report")<<"\n";
+    report<<"Component slots (identifier, build, services):\n";
     int duplicates=0;
     for(const auto& entry:tracks)
-        for(const auto& fx:entry.fx) if(fx.kind!=Kind::Other)
-            report<<"  "<<entry.number<<". "<<entry.name<<" | "<<fx.name<<" | "<<fx.arrangerID<<"\n";
+        for(const auto& fx:entry.fx) if(fx.component)
+            report<<"  "<<entry.number<<". "<<"FX "<<fx.index+1<<" | "<<fx.component.key<<" "<<fx.component.build<<" "<<fx.component.capabilities<<" | "<<fx.arrangerID<<"\n";
     for(const auto& pair:arrangerCounts) if(pair.second>1) {
         ++duplicates;
         report<<"  CONFLICT: ID "<<pair.first<<" used "<<pair.second<<" times\n";
@@ -530,7 +598,7 @@ void diagnostics() {
 }
 
 enum ActionIndex { Open, Mix, Topline, Close, Start, Quit, Restart, Status,
-                   BindOpen, BindMix, BindTopline, OpenTracks, BindTracks, ToggleGUI, BindToggle, ActionCount };
+                   BindOpen, BindMix, BindTopline, OpenTracks, BindTracks, ToggleGUI, BindToggle, RefreshActions, CustomizeActions, ActionCount };
 struct Action { const char* key; const char* description; gaccel_register_t accel{}; int id=0; bool registered=false; };
 Action actions[ActionCount]={
     {"N2NCOREOpenGUI","Numbers2Notes: Open Numbers2Notes"},
@@ -547,7 +615,9 @@ Action actions[ActionCount]={
     {"N2NCORETrackList","Numbers2Notes: Open N2N Tracks"},
     {"N2NCOREBindTracks","Numbers2Notes: Assign shortcut to Open N2N Tracks"},
     {"N2NCOREToggleGUI","Numbers2Notes: Show / Hide Numbers2Notes"},
-    {"N2NCOREBindToggle","Numbers2Notes: Assign shortcut to Show / Hide Numbers2Notes"}
+    {"N2NCOREBindToggle","Numbers2Notes: Assign shortcut to Show / Hide Numbers2Notes"},
+    {"N2NCORERefreshActions","Numbers2Notes: Refresh N2N Actions"},
+    {"N2NCORECustomizeActions","Numbers2Notes: Customize Actions"}
 };
 bool registerActions() {
     for(auto& action:actions) {
@@ -613,6 +683,7 @@ HMENU appendSub(HMENU menu,const std::string& label) {
 void appendAction(HMENU menu,const char* label,ActionIndex which) {
     append(menu,label,actions[which].id);
 }
+#include "action_menu.hpp"
 bool actionAvailable(int which) {
     const bool busy=restartPending || (!running() && time_precise()<launchUntil);
     const bool managed=managedRunning();
@@ -625,26 +696,22 @@ bool actionAvailable(int which) {
 }
 void updateLifecycleMenu(HMENU menu,int depth=0) {
     if(!menu || depth>12) return;
+    action_menu::onDisplay(menu);
     for(int i=0;i<GetMenuItemCount(menu);++i) {
         const auto id=GetMenuItemID(menu,i);
         for(int which:{Close,Start,Restart,Quit}) {
-            if(id!=actions[which].id) continue;
-            NativeMenuInfo info{};
-            info.cbSize=sizeof(info);
-            info.fMask=MIIM_STATE;
+            if(static_cast<int>(id)!=actions[which].id) continue;
+            ++menuMatches;
+            // The SDK allows dynamic state changes only on display. SWELL
+            // implements EnableMenuItem via NSMenuItem.setEnabled (MF_GRAYED).
+            const bool enabled=actionAvailable(which);
 #ifdef _WIN32
-            if(GetMenuItemInfoW(menu,i,TRUE,&info)) {
+            if(EnableMenuItem(menu,i,MF_BYPOSITION|(enabled?MF_ENABLED:MF_GRAYED))==static_cast<UINT>(-1))
+                ++menuErrors;
 #else
-            if(GetMenuItemInfo(menu,i,TRUE,&info)) {
+            if(!EnableMenuItem(menu,i,MF_BYPOSITION|(enabled?MF_ENABLED:MF_GRAYED)))
+                ++menuErrors;
 #endif
-                info.fState &= ~(MFS_DISABLED | MFS_GRAYED);
-                if(!actionAvailable(which)) info.fState |= MFS_DISABLED;
-#ifdef _WIN32
-                SetMenuItemInfoW(menu,i,TRUE,&info);
-#else
-                SetMenuItemInfo(menu,i,TRUE,&info);
-#endif
-            }
             break;
         }
         if(auto sub=GetSubMenu(menu,i)) updateLifecycleMenu(sub,depth+1);
@@ -655,7 +722,7 @@ void updateLifecycleMenu(HMENU menu,int depth=0) {
 // Extensions submenus. The native popup notification is a second chance
 // to refresh only our own registered action IDs, never unrelated entries.
 LRESULT CALLBACK menuSubclass(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp,
-                             UINT_PTR id,DWORD_PTR) {
+                             UINT_PTR,DWORD_PTR) {
     const auto result=DefSubclassProc(hwnd,msg,wp,lp);
     if(msg==WM_INITMENUPOPUP && !HIWORD(lp))
         updateLifecycleMenu(reinterpret_cast<HMENU>(wp));
@@ -664,6 +731,7 @@ LRESULT CALLBACK menuSubclass(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp,
 #endif
 void menuHook(const char* name,HMENU menu,int flag) {
     if(flag==1) {
+        ++menuDisplays;
         // Match our own command IDs even when the host uses another menu name.
         updateLifecycleMenu(menu);
         return;
@@ -677,6 +745,8 @@ void menuHook(const char* name,HMENU menu,int flag) {
         appendAction(root,"Open N2N Topline",Topline);
         appendAction(root,"Open N2N Tracks",OpenTracks);
         append(root,"",0,nullptr,true);
+        action_menu::renderFactory(root);
+        action_menu::render(appendSub(root,"N2N Actions"),action_menu::tree,false);
         auto keys=appendSub(root,"Key Commands");
         appendAction(keys,"Open Numbers2Notes...",BindOpen);
         appendAction(keys,"Show / Hide Numbers2Notes...",BindToggle);
@@ -692,6 +762,7 @@ void menuHook(const char* name,HMENU menu,int flag) {
     }
 }
 bool commandHook(int id,int) {
+    if(action_menu::handle(id)) return true;
     if(mainScriptAction>0 && id==mainScriptAction && !launchingMain) {
         if(!apiOpen()) notifyFailure(lastStatus);
         return true;
@@ -711,6 +782,8 @@ bool commandHook(int id,int) {
                 restartDeadline=time_precise()+8.0;
             } else notifyFailure("Close the unmanaged Numbers2Notes script first.");
             break;
+        case CustomizeActions: action_menu::customizing=!action_menu::customizing;break;
+        case RefreshActions: action_menu::refresh();break;
         case Status: diagnostics();break;
         case BindOpen: case BindMix: case BindTopline: case BindTracks: case BindToggle: {
             const auto which=i==BindOpen?Open:i==BindMix?Mix:i==BindTopline?Topline:i==BindTracks?OpenTracks:ToggleGUI;
@@ -727,6 +800,7 @@ bool commandHook(int id,int) {
     return false;
 }
 void timer() {
+    action_menu::poll();
     refreshRegistry();
     const double now=time_precise();
     if(managedRunning()) {
@@ -759,6 +833,7 @@ void timer() {
 }
 void unload() {
     if(!reg) return;
+    action_menu::finish();
 #ifdef _WIN32
     if(menuSubclassInstalled) {
         RemoveWindowSubclass(mainHwnd,menuSubclass,kMenuSubclassID);
@@ -771,6 +846,10 @@ void unload() {
         reg("-hookcommand",reinterpret_cast<void*>(commandHook));
         hooksRegistered=false;
     }
+    if(loadHook) reg("-projectconfig",&projectHook);
+    loadHook=false;
+    sessions={};registryDirty=true;registryProject=nullptr;
+    clear(kV2,"snapshot");clear(kV2,"generation");clear(kV2,"capabilities");
     registerApis(false);
     unregisterActions();
     tracks.clear();
@@ -789,7 +868,15 @@ extern "C" REAPER_PLUGIN_DLL_EXPORT int REAPER_PLUGIN_ENTRYPOINT(
     mainHwnd=info->hwnd_main;
     bootAt=time_precise();
     if(!registerActions()) {unregisterActions();reg=nullptr;return 0;}
+    action_menu::init();
+    projectInLoad=reinterpret_cast<ProjectInLoad>(getApi("GetCurrentProjectInLoadSave"));
+    paramName=reinterpret_cast<ParamName>(getApi("TrackFX_GetParamName"));
+    loadHook=reg("projectconfig",&projectHook)!=0;
     registerApis(true);
+    std::string features="inventory-v2";
+    if(loadHook && projectInLoad) features+=",project-session-v1";
+    if(paramName) features+=",component-slot-v1";
+    set(kV2,"capabilities",features);
     reg("hookcommand",reinterpret_cast<void*>(commandHook));
     reg("hookcustommenu",reinterpret_cast<void*>(menuHook));
     reg("timer",reinterpret_cast<void*>(timer));

@@ -3875,31 +3875,28 @@ function state.draw_note_edit_hover(left_x,right_x,top_y,bot_y,qn_to_x,pitch_cy)
     end
     return
   end
-  local function bottom_tab(x)
-    if x2-x1>=state.split_note_width then return end
-    -- Narrow notes have lower-half resize handles.
-    -- Keep its full shape inside the grid when a row is clipped.
+  local function bottom_tab(x,dir)
     if x<left_x or x>=right_x then return end
-    local a,b=math.max(left_x,x-4),math.min(right_x-1,x+4)
-    if b-a<2 then return end
-    local base=math.min(y2-1,bot_y-7)
-    if base<top_y then return end
-    local tip=math.min(bot_y-1,base+6)
-    set_col({0.08,0.09,0.11}); gfx.triangle(math.max(left_x,a-1),base-1,math.min(right_x-1,b+1),base-1,x,math.min(bot_y-1,tip+1))
-    set_col(col); gfx.triangle(a,base,b,base,x,tip)
+    local reach=math.min(7,dir<0 and x-left_x or right_x-1-x)
+    local h=math.min(4,math.floor((y2-y1-1)/2))
+    if reach<3 or h<1 then return end
+    local mid=y2-1-h
+    set_col(col)
+    gfx.triangle(x,mid-h,x,mid+h,x+dir*reach,mid)
   end
-  local ax,ay
-  if edge=="division" and hov.other then
-    local ox1=bounds(hov.other)
-    lit_edge(x2-1); lit_edge(ox1)
-    ax=qn_to_x(n.end_qn); bottom_tab(ax)
-    ay=y1-9
-    if ay<top_y+8 then ay=y2+10 end
-  elseif edge=="left" then
-    lit_edge(x1); bottom_tab(x1); ax=x1-13; ay=(y1+y2)/2
-  else
-    lit_edge(x2-1); bottom_tab(x2-1); ax=x2+12; ay=(y1+y2)/2
+  if edge=="left" then
+    lit_edge(x1); bottom_tab(x1,-1)
+    return
+  elseif edge=="right" then
+    lit_edge(x2-1); bottom_tab(x2-1,1)
+    return
   end
+  -- Keep the two-way arrow for a shared boundary.
+  if edge~="division" or not hov.other then return end
+  local ox1=bounds(hov.other)
+  lit_edge(x2-1); lit_edge(ox1)
+  local ax,ay=qn_to_x(n.end_qn),y1-9
+  if ay<top_y+8 then ay=y2+10 end
   if right_x-left_x<24 or bot_y-top_y<16 then return end
   if ax<left_x+10 or ax>right_x-10 then ay=y1-9 end
   ax=clamp(ax,left_x+10,right_x-10); ay=clamp(ay,top_y+7,bot_y-8)

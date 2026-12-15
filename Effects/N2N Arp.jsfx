@@ -75,13 +75,29 @@ my_key == 0 ? (
     my_key = floor(rand(9000000))+1; 
 );
 
-reg_done = 0; curr_id = slider5;
-while (reg_done == 0 && curr_id <= 512) (
-    slot_val = gmem[reg_base + curr_id];
-    (slot_val == 0 || slot_val == my_key) ? ( gmem[reg_base + curr_id] = my_key; slider5 = curr_id; reg_done = 1; ) : ( curr_id += 1; );
+// N2N registration v2: bounded circular search, local playback on exhaustion.
+function n2n_try_slot(id) local(owner) (
+    owner=gmem[reg_base+id];
+    owner==0 ? atomic_setifequal(gmem[reg_base+id],0,my_key);
+    gmem[reg_base+id]==my_key;
 );
-slider5 > 512 ? slider5 = 512;
-my_slot=slider5;
+function n2n_find_slot(start_id) local(candidate,tries,found) (
+    candidate=start_id; tries=0; found=0;
+    while(!found && tries<512) (
+        n2n_try_slot(candidate) ? found=candidate;
+        candidate=candidate%512+1;
+        tries+=1;
+    );
+    found;
+);
+my_slot=max(1,min(512,floor(slider5+.5)));
+reg_choice=n2n_find_slot(my_slot);
+reg_choice ? my_slot=reg_choice;
+reg_ready=reg_choice>0;
+slider5=my_slot;
+reg_retry_at=time_precise()+1;
+reg_notify=1;
+// End N2N registration init
 
 // =========================================================
 // MEMORY ALLOCATION
@@ -1316,7 +1332,7 @@ function factory_pattern(p,t) local(i,r,step,role,ptr) (
     scan_active_tab();
 );
 function library_request(op,t,entry,revision) local(n,r,k,p,a) (
-    gmem[6400000]==0 && abs(time_precise()-gmem[6400008])<3 ? (
+    reg_ready && gmem[reg_base+my_slot]==my_key && gmem[6400000]==0 && abs(time_precise()-gmem[6400008])<3 ? (
         gmem[6400001]=slider5; gmem[6400002]=t;
         gmem[6400013]=slider14; gmem[6400014]=entry; gmem[6400015]=revision; gmem[6400011]=time_precise(); gmem[6400012]=my_key;
         gmem[6400003]=eff_bars(t); gmem[6400004]=eff_sub(t); gmem[6400005]=eff_hum(t); gmem[6400006]=eff_swing(t); gmem[6400007]=eff_half(t);
@@ -1594,26 +1610,47 @@ panic_local_request || (panic_local_due>0 && time_precise()>=panic_local_due) ? 
         panic_first && play_state==0 ? panic_local_due=time_precise()+0.075;
     );
 );
-// Accept deliberate host ID changes only when the destination slot is unowned.
-// Keep the pattern data and local playback/lock state intact.
-id_requested=max(1,min(512,floor(slider5+0.5)));
-id_requested!=my_slot ? (
-    (gmem[reg_base+id_requested]==0 || gmem[reg_base+id_requested]==my_key) ? (
-        id_old=my_slot;
-        gmem[reg_base+id_requested]=my_key;
-        gmem[reg_base+id_old]==my_key ? gmem[reg_base+id_old]=0;
-        my_slot=id_requested;
-        slider5=my_slot;
-        id_gm=7000000+(my_slot-1)*16;
-        gmem[id_gm]=0x44504531;
-        gmem[id_gm+1]=mem[ui_locked_tab];
-        gmem[id_gm+2]=mem[ui_play_prog_tab];
-        form_rev=-1;
-        flush_inventory_to_gmem();
-        needs_tab_update=1;
-    ) : slider5=my_slot;
-    sliderchange(slider5);
+// N2N registration refresh. Explicit edits never evict another owner.
+id_requested=max(1,min(512,floor(slider5+.5)));
+reg_choice=0;
+reg_ready && gmem[reg_base+my_slot]!=my_key ? (
+    reg_ready=0; reg_retry_at=0;
 );
+reg_ready ? (
+    id_requested!=my_slot ? (
+        n2n_try_slot(id_requested) ? reg_choice=id_requested;
+        reg_notify=1;
+    );
+) : (
+    // A restored undo state can encounter a different owner. Retry at most
+    // once a second when all 512 slots are occupied.
+    time_precise()>=reg_retry_at || id_requested!=my_slot ? (
+        reg_choice=n2n_find_slot(id_requested);
+        reg_retry_at=time_precise()+1;
+        reg_notify=1;
+    );
+);
+reg_choice ? (
+    id_old=my_slot;
+    my_slot=reg_choice;
+    reg_ready=1;
+    slider5=my_slot;
+    id_old!=my_slot ? atomic_setifequal(gmem[reg_base+id_old],my_key,0);
+    id_gm=7000000+(my_slot-1)*16;
+    gmem[id_gm]=0x44504531;
+    gmem[id_gm+1]=mem[ui_locked_tab];
+    gmem[id_gm+2]=mem[ui_play_prog_tab];
+    form_rev=-1;
+    flush_inventory_to_gmem();
+    needs_tab_update=1;
+);
+reg_notify ? (
+    slider5=my_slot;
+    sliderchange(slider5);
+    reg_notify=0;
+);
+last_reported_id=slider5;
+// End N2N registration refresh
 (gmem[6400000]==3 && gmem[6400001]==slider5 && gmem[6400012]==my_key) ? (
     lib_t=gmem[6400002]; lib_t>=1 && lib_t<TOTAL_TABS ? (
         memset(grid_base+lib_t*vel_stride_tab,0,vel_stride_tab); memset(vel_base+lib_t*vel_stride_tab,0,vel_stride_tab); memset(step_len_base+lib_t*vel_stride_tab,0,vel_stride_tab);
@@ -1682,10 +1719,12 @@ mem[LOCAL_GROOVE_DB + 32] = max_gr;
 
 
 // TRACK IDENTITY & TYPE REPORT
-GM_BASE = 7000000 + (slider5-1)*16; 
+GM_BASE = 7000000 + (my_slot-1)*16;
+reg_ready ? (
 gmem[GM_BASE] != 0x44504531 ? ( gmem[GM_BASE] = 0x44504531; gmem[GM_BASE+1] = -1; gmem[GM_BASE+2] = 2; );
 mem[ui_locked_tab] = gmem[GM_BASE+1];
-mem[ui_play_prog_tab]=gmem[GM_BASE+2]; 
+mem[ui_play_prog_tab]=gmem[GM_BASE+2];
+);
 
 // TRACK IDENTITY & TYPE REPORT
 // ... (GM_BASE logic) ...
@@ -1699,7 +1738,7 @@ track_r = gmem[my_info_idx + 1];
 track_g = gmem[my_info_idx + 2];
 track_b = gmem[my_info_idx + 3];
 
-(slider5 > 0) ? ( gmem[GMEM_TYPE_REPORT + slider5 - 1] = MY_TYPE_ID; );
+reg_ready ? ( gmem[GMEM_TYPE_REPORT + slider5 - 1] = MY_TYPE_ID; );
 
 // =========================================================
 // N2N SCALE LOGIC
@@ -1904,7 +1943,7 @@ while (midirecv(off, m1, m23)) (
 gmem_cue_tab = -1;
 gmem_source_addr = -1;
 
-c_inst = gmem[GMEM_INST_BASE + slider5 - 1];
+c_inst = reg_ready ? gmem[GMEM_INST_BASE + my_slot - 1] : 0;
 c_type = gmem[GMEM_TYPE_BASE + MY_TYPE_ID];
 c_glob = gmem[GMEM_GLOBAL_ADDR];
 // Discard broadcasts observed under a manual lock without consuming them
@@ -1938,7 +1977,7 @@ form_count>0 ? (
     form_at=form_find(beat_position);
     form_raw=form_at>=0?mem[form_cache+form_at*3+2]:0;
     !midi_form_override && mem[ui_play_prog_tab]!=form_raw ? (
-        mem[ui_play_prog_tab]=form_raw; gmem[GM_BASE+2]=form_raw;
+        mem[ui_play_prog_tab]=form_raw; reg_ready ? gmem[GM_BASE+2]=form_raw;
     );
 );
 // Three layers: live (Note or explicit instance mailbox), PC, automatic form.
@@ -1986,13 +2025,13 @@ current_bar_num = floor(check_pos / 4);
         cue_pending_midi && cue_matches_form ? (
             cue_armed=0; cue_pending_midi=0; cue_pending_priority=0;
             cue_clear_pending=1; midi_cue_tab=-1; midi_cue_source=-1;
-            mem[ui_play_prog_tab]=form_raw; gmem[GM_BASE+2]=form_raw;
+            mem[ui_play_prog_tab]=form_raw; reg_ready ? gmem[GM_BASE+2]=form_raw;
         ) : (
         cue_pending_midi=0; cue_pending_priority=0;
         mem[ui_play_prog_tab] = cue_target_tab;
         mem[ui_play_offset] = 0;
         playback_shift = 0;
-        gmem[GM_BASE+2] = cue_target_tab;
+        reg_ready ? gmem[GM_BASE+2] = cue_target_tab;
         
         sync_reset_req = 1;
         
@@ -2324,7 +2363,7 @@ function calc_vis_beat(t_in) local(sub_v, bar_v, p_l, playing_tab, offset_add, i
     play_state & 1 ? fmod_pos(visual_pos + offset_add + (p_l * 1000), p_l) * spd_m : 0;
 );
 lhs_width = 180; 
-btn_height = 18; grid_height = max(1,floor(slider11+0.5)); ROW_HEIGHT = grid_height; 
+btn_height = 18; grid_height = max(1,floor(slider11+0.5)); ROW_HEIGHT = grid_height;
 function draw_text(x,y,s,r,g,b) ( gfx_set(r,g,b,1); gfx_x=x; gfx_y=y; gfx_drawstr(s); );
 function rect(x,y,w,h,r,g,b,a) ( gfx_set(r,g,b,a); gfx_rect(x,y,w,h); );
 
@@ -2400,7 +2439,7 @@ function n2n_ruler_move(start,count,amount,kind) local(r,s,i,dst,j,k,len,other_l
         memcpy(curr_pat_v_ptr,n2n_move_v,vel_stride_tab);
         memcpy(curr_pat_g_ptr,n2n_move_g,vel_stride_tab);
         memcpy(curr_pat_l_ptr,n2n_move_l,vel_stride_tab);
-        scan_active_tab(); 
+        scan_active_tab();
     ) : !ok ? (
         gfx_x=mouse_x; gfx_y=mouse_y;
         gfx_showmenu("#Move cancelled: note range or collision");
@@ -2639,6 +2678,17 @@ local(bw, bh, i, r, c, bx, by, bit, is_set, current_mask, base_ptr)
 );
 
 mx=mouse_x; my=mouse_y; mb=mouse_cap&1; rmb=mouse_cap&2; p_mb=l_mb; l_mb=mb; p_rmb=l_rmb; l_rmb=rmb; gfx_clear = 0.05; p_mx=l_mx; l_mx=mx; 
+
+// Section click timing: pair only consecutive presses on the same label.
+// A single click still selects immediately. Only a label click arms the next press.
+section_pair_id=-1;
+(mb && !p_mb) || (rmb && !p_rmb) ? (
+    section_press=time_precise();
+    mb && !rmb && last_tab_clk>0 && section_press>=last_tab_clk &&
+        section_press-last_tab_clk<=0.500 ? section_pair_id=last_tab_idx;
+    last_tab_clk=0;
+);
+// End section click timing
 // Help is modal: preserve raw click edge but suppress all underlying controls.
 help_click=help_active && mb && !p_mb;
 !mb && !rmb ? help_block_until_release=0;
@@ -2979,7 +3029,7 @@ draw_power_button(power_x,power_y);
         gfx_setfont(1,os_font,fontsize,'b');
         tip_offer(follow_group_x,follow_group_y,follow_group_w,follow_group_h,"Follow song sections instead of locking to one pattern.");
 (mb && !p_mb && mx>=follow_group_x && mx<follow_group_x+follow_group_w && my>=follow_group_y && my<follow_group_y+follow_group_h) ? (
-            mem[ui_locked_tab]=-1; gmem[GM_BASE+1]=-1; mem[ui_follow_mode]=1; gfx_follow_target=-1; hub_browse=0; last_tab_clk=0; cue_release_requested=1; needs_tab_update=1;
+            mem[ui_locked_tab]=-1; reg_ready ? gmem[GM_BASE+1]=-1; mem[ui_follow_mode]=1; gfx_follow_target=-1; hub_browse=0; last_tab_clk=0; cue_release_requested=1; needs_tab_update=1;
         );
     );
 
@@ -3037,13 +3087,13 @@ draw_power_button(power_x,power_y);
                                     send_tab_trigger(gui_t);
                                     mem[tab_flash_base + gui_t] = 10;
                                 ) : (
-                        (time_precise() - last_tab_clk < 0.3 && last_tab_idx == gui_t) ? (
+                        (section_pair_id == gui_t) ? (
                             mem[ui_edit_tab]=gui_t; hub_browse=1; last_tab_clk=0; needs_tab_update=1;
                         !(play_state&4) ? section_play_request(gui_t,0); 
                         ) : (
                             mem[ui_edit_tab] = gui_t;
                             hub_browse=1; needs_tab_update=1; 
-                            last_tab_clk = time_precise(); last_tab_idx = gui_t;
+                            last_tab_clk = section_press; last_tab_idx = gui_t;
                         );
                     );
                 );
@@ -3060,7 +3110,7 @@ draw_power_button(power_x,power_y);
                     hub_browse=1; last_tab_clk=0; cue_release_requested=1;
                     mem[ui_locked_tab]>=0 ? mem[ui_edit_tab]=gui_t;
                     needs_tab_update=1; 
-                        gmem[GM_BASE+1]=mem[ui_locked_tab]; mem[ui_play_offset] = 0; playback_shift = 0; 
+                        reg_ready ? gmem[GM_BASE+1]=mem[ui_locked_tab]; mem[ui_play_offset] = 0; playback_shift = 0;
                     );
                 );
 
@@ -3153,12 +3203,12 @@ draw_power_button(power_x,power_y);
                             mem[tab_flash_base + i] = 10;
                         ) : (
                     (my > py + 20) ? (
-                        mem[ui_locked_tab]=(mem[ui_locked_tab]==i?-1:i); gmem[GM_BASE+1]=mem[ui_locked_tab]; hub_browse=1; cue_release_requested=1; last_tab_clk=0; mem[ui_locked_tab]>=0 ? mem[ui_edit_tab]=i; needs_tab_update=1;
+                        mem[ui_locked_tab]=(mem[ui_locked_tab]==i?-1:i); reg_ready ? gmem[GM_BASE+1]=mem[ui_locked_tab]; hub_browse=1; cue_release_requested=1; last_tab_clk=0; mem[ui_locked_tab]>=0 ? mem[ui_edit_tab]=i; needs_tab_update=1;
                     ) : (
-                        (time_precise() - last_tab_clk < 0.3 && last_tab_idx == i) ? ( 
+                        (section_pair_id == i) ? (
                             last_tab_clk=0; mem[ui_edit_tab]=i; hub_browse=1; needs_tab_update=1; !(play_state&4) && i>=1 && i<TOTAL_TABS ? section_play_request(i,0); 
                         ) : (
-                            mem[ui_edit_tab] = i; hub_browse=1; needs_tab_update=1; last_tab_clk = time_precise(); last_tab_idx = i; 
+                            mem[ui_edit_tab] = i; hub_browse=1; needs_tab_update=1; last_tab_clk = section_press; last_tab_idx = i;
                         ); 
                     ); 
                 );
@@ -3632,7 +3682,7 @@ sl_y = edit_y + 65; sl_x = 10;
 ruler_h = 15; gap_h = 2; 
 // Dynamic Grid Start based on sidebar height
 nav_top_h=22*nav_show_above; nav_bottom_h=22*nav_show_below;
-grid_y = floor(sl_y-3 + ruler_h + gap_h + nav_top_h+0.5); 
+grid_y = floor(sl_y-3 + ruler_h + gap_h + nav_top_h+0.5);
 
 
 (t_e == 0) ? (
@@ -3756,7 +3806,7 @@ vel_x = 10 + lhs_width;
                 idx = r_iter * vel_stride_row + s_iter;
                 mem[curr_pat_g_ptr + idx] ? (
                     // Multiply against the SNAPSHOT, but write to the REAL array
-                    orig_v = mem[n2n_vel_snapshot + idx]; 
+                    orig_v = mem[n2n_vel_snapshot + idx];
                     new_v = clamp(floor(orig_v * scale_factor), 1, 127);
                     mem[curr_pat_v_ptr + idx] = new_v;
                 );
@@ -3795,7 +3845,7 @@ vel_x = 10 + lhs_width;
 
 
 v_i=0; loop(st_v, 
-    idx_v = sel_r*vel_stride_row + v_i; vx = vel_x + n2n_grid_edge(v_i,cw); cell_px=n2n_grid_span(v_i,1,cw); 
+    idx_v = sel_r*vel_stride_row + v_i; vx = vel_x + n2n_grid_edge(v_i,cw); cell_px=n2n_grid_span(v_i,1,cw);
     g_on = mem[curr_pat_g_ptr+idx_v]; v_val = mem[curr_pat_v_ptr+idx_v]; 
     v_disp = (v_val > 0) ? v_val : slider1;
     bar_h = floor((v_disp/127) * (vel_h-2)); bar_h < 2 ? bar_h = 2; 
@@ -3809,11 +3859,11 @@ v_i=0; loop(st_v,
                 cr += 0.3; cg += 0.3; cb += 0.3; cr>1?cr=1; cg>1?cg=1; cb>1?cb=1;
             ) : ( cr=0.8; cg=0.8; cb=0.8; );
         );
-        min_b = (c_idx == 0) ? 0.60 : 0.50; v_scale = min_b + ((1-min_b) * (v_disp / 127)); gfx_set(cr * v_scale, cg * v_scale, cb * v_scale, 1); gfx_rect(vx, edit_y + vel_h - bar_h, max(0,cell_px-1), bar_h); 
+        min_b = (c_idx == 0) ? 0.60 : 0.50; v_scale = min_b + ((1-min_b) * (v_disp / 127)); gfx_set(cr * v_scale, cg * v_scale, cb * v_scale, 1); gfx_rect(vx, edit_y + vel_h - bar_h, max(0,cell_px-1), bar_h);
     ) : ( rect(vx, edit_y, max(0,cell_px-1), vel_h, 0.15, 0.15, 0.15, 1); rect(vx, edit_y + vel_h - bar_h, max(0,cell_px-1), bar_h, 0.35, 0.35, 0.35, 1); );
     
     (mb && mx>=vx && mx<vx+cell_px && my>=edit_y && my<edit_y+vel_h && capture_id == 0) ? ( capture_id=3000; );
-    (capture_id==3000 && mb && mx>=vx && mx<vx+cell_px) ? ( 
+    (capture_id==3000 && mb && mx>=vx && mx<vx+cell_px) ? (
         new_v = floor((1 - (my-edit_y)/vel_h) * 127); new_v = clamp(new_v, 1, 127); 
         target_step = v_i; target_bar = floor(target_step / steps_per_bar); all_mode = mem[ui_vel_edit_all];
         loop_s = 0; loop(st_v,
@@ -3857,7 +3907,7 @@ loop(bar_count,
         op_len = vis_steps_per_bar;
         op_start = b_idx * op_len;
         sel_menu == 1 ? (
-                n2n_bar_copy_len=op_len; 
+                n2n_bar_copy_len=op_len;
             r_it = 0; loop(MAX_ROWS,
                 src_offset = r_it * vel_stride_row + op_start;
                 dst_offset = r_it * 32 * 3; 
@@ -3867,7 +3917,7 @@ loop(bar_count,
                 r_it += 1;
             );
         );
-        sel_menu == 2 && n2n_bar_copy_len==op_len ? ( 
+        sel_menu == 2 && n2n_bar_copy_len==op_len ? (
             r_it = 0; loop(MAX_ROWS,
                 src_offset = r_it * 32 * 3;
                 dst_offset = r_it * vel_stride_row + op_start;
@@ -3906,7 +3956,7 @@ rect(sb_x, sb_y, sb_w, sb_h, 0.1,0.1,0.1,1); rect(sb_x+2, handle_y, sb_w-4, hand
     );
 );
 (rmb && capture_id == 88888) ? ( 
-    rel_x = mx - grid_x; curr_col = n2n_grid_pick(rel_x,cw); 
+    rel_x = mx - grid_x; curr_col = n2n_grid_pick(rel_x,cw);
     head_col = (len_drag_start_idx % vel_stride_row); clicked_row = floor(len_drag_start_idx / vel_stride_row);
     new_len = (curr_col - head_col) + 1; new_len < 1 ? new_len = 1; (head_col + new_len > st_v) ? new_len = st_v - head_col; 
     step_in_bar = head_col % steps_per_bar; step_in_beat = head_col % (steps_per_bar/4); target_bar = floor(head_col / steps_per_bar);
@@ -4047,9 +4097,9 @@ gx_r = 0; loop(calc_rows,
                 );
                 min_b = (c_idx == 0) ? 0.60 : 0.50; v_scale = min_b + ((1-min_b) * (v_disp / 127)); 
                 (gfx_highlight_actual && !mem[row_mute_base+r_idx] && gx_s==gfx_draw_step) ? ( gfx_set(1,1,1,0.95); ) : ( gfx_set(cr * v_scale, cg * v_scale, cb * v_scale, 1); );
-                gfx_rect(cx, ry+1, max(0,w_px-1), ROW_HEIGHT-2); 
+                gfx_rect(cx, ry+1, max(0,w_px-1), ROW_HEIGHT-2);
             ) : (!is_tail) ? ( 
-                (gx_s % steps_per_bar == 0) ? rect(cx, ry, cell_px, ROW_HEIGHT, 1, 1, 1, 0.20) : (gx_s % (steps_per_bar/4) == 0) ? rect(cx, ry, cell_px, ROW_HEIGHT, 1, 1, 1, 0.04) : 0; 
+                (gx_s % steps_per_bar == 0) ? rect(cx, ry, cell_px, ROW_HEIGHT, 1, 1, 1, 0.20) : (gx_s % (steps_per_bar/4) == 0) ? rect(cx, ry, cell_px, ROW_HEIGHT, 1, 1, 1, 0.04) : 0;
                 gfx_set(0.3, 0.3, 0.3, 0.4); gfx_rect(cx, ry, 1, ROW_HEIGHT); 
             );
 gx_s+=1;
@@ -4063,7 +4113,7 @@ gx_s+=1;
         loop(ghost_steps,
             idx_ghost = r_idx*vel_stride_row + s_g; 
             mem[fb_pat_g_ptr + idx_ghost] ? (
-                cx_g = grid_x + n2n_grid_edge(s_g,ghost_cw); 
+                cx_g = grid_x + n2n_grid_edge(s_g,ghost_cw);
                 
                 c_idx = mem[row_color_base+r_idx];
                 get_palette_values(c_idx); 
@@ -4297,7 +4347,7 @@ help_active ? (
     draw_text(help_x+20,help_y+48,"SCOPE OF SETTINGS:",1,1,1);
     draw_text(help_x+20,help_y+66," - Global / Pattern / Row settings apply to their respective scopes.",.85,.85,.85);
     draw_text(help_x+20,help_y+94,"SECTIONS & TRANSPORT:",1,1,1);
-    draw_text(help_x+20,help_y+112," - Click a section to view it; click its lock to lock playback.",.85,.85,.85);
+    draw_text(help_x+20,help_y+112," - Click to view a section. Double-click its name to play. Click the lock to lock playback.",.85,.85,.85);
     draw_text(help_x+20,help_y+128," - Shift-click: Play from one bar before the section.",.85,.85,.85);
     draw_text(help_x+20,help_y+144," - Right-click: -2, -1, Play, Stop, Pause.",.85,.85,.85);
     draw_text(help_x+20,help_y+160," - Follow Song Structure releases the lock; MIDI cues can override.",.85,.85,.85);

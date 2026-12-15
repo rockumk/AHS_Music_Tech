@@ -40,3 +40,9 @@ EFFECTS
 - Wait-A-Moment - Sets a short delay compensation for MIDI arpeggiators.
 
 - Many more...
+
+## Numbers2Notes development
+
+Start with the [development handoff](docs/HANDOFF.md), then consult the [roadmap](docs/ROADMAP.md) and [architecture](docs/ARCHITECTURE.md).
+See [Core](Extensions/N2NCore/README.md), [shared memory](docs/GMEM_PROTOCOL.md),
+[build and release tests](docs/BUILD_AND_RELEASE.md) and [update coordination](docs/JSFX_UPDATE_PLAN.md).

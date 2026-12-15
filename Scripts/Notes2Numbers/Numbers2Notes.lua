@@ -6186,8 +6186,8 @@ function place_TEXT_data(dynamic_table)
             text_targets,
             {
                 tr = G_RENDER_TARGETS[6][1],
-                shift = musictheory.key_table[current_key] or 0,
-                use_flats = musictheory.is_it_flat_table[current_key]
+                shift = musictheory.key_table[real_song_key] or 0,
+                use_flats = musictheory.is_it_flat_table[real_song_key]
             }
         )
     end
@@ -6629,14 +6629,10 @@ function place_MIDI_data(
             local abs_root = (pmd_root + processing_keyshift) % 12
             local abs_bass = (bass_note + processing_keyshift) % 12
 
-            -- Calculate the exact shift the JSFX will apply (-5 to +6)
-            local jsfx_shift = 0
-            if G_render_mode ~= 0 then
-                jsfx_shift = real_keyshift
-                if jsfx_shift > 6 then
-                    jsfx_shift = jsfx_shift - 12
-                end
-            end
+            -- Source MIDI follows processing_key. Each grid has its own fixed
+            -- destination key before the spectrum expands notes across octaves.
+            local absolute_grid_shift = real_keyshift - processing_keyshift
+            local relative_grid_shift = -processing_keyshift
 
             pmd_note_end_ppqpos = pmd_running_ppqpos_total + value[3]
             tiny_table_of_chord_tones = musictheory.type_table[chord_type]
@@ -6746,9 +6742,7 @@ function place_MIDI_data(
 
                     local pitch = (v + abs_root > 10) and (60 + abs_root + v - 12) or (60 + abs_root + v)
 
-                    -- Visually reverse the JSFX shift for Relative modes so it sits cleanly on C in the editor!
-                    local visual_pitch = (G_render_mode == 0) and (pitch - jsfx_shift) or pitch
-                    local rel_grid_pitch = pitch - jsfx_shift -- Type 15 is ALWAYS in C
+                    local rel_grid_pitch = pitch + relative_grid_shift
 
                     if chord_item_first_take then
                         reaper.MIDI_InsertNote(chord_item_first_take, 0, 0, final_start, final_end, chan, pitch, vel)
@@ -6759,7 +6753,7 @@ function place_MIDI_data(
 
                     -- Explicitly populate BOTH grids!
                     if grid_item_first_take then
-                        reaper.MIDI_InsertNote(grid_item_first_take, 0, 0, final_start, final_end, chan, pitch, vel)
+                        reaper.MIDI_InsertNote(grid_item_first_take, 0, 0, final_start, final_end, chan, pitch + absolute_grid_shift, vel)
                     end
                     if lead_item_first_take then
                         reaper.MIDI_InsertNote(
@@ -6776,8 +6770,7 @@ function place_MIDI_data(
 
                     if v == 0 then
                         local bp = (v + abs_root > 10) and (60 + abs_bass + v - 36) or (60 + abs_bass + v - 24)
-                        local visual_bp = (G_render_mode == 0) and (bp - jsfx_shift) or bp
-                        local rel_grid_bp = bp - jsfx_shift
+                        local rel_grid_bp = bp + relative_grid_shift
 
                         if bass_item_first_take then
                             reaper.MIDI_InsertNote(
@@ -6813,7 +6806,7 @@ function place_MIDI_data(
                                 final_start,
                                 final_end,
                                 chan,
-                                bp,
+                                bp + absolute_grid_shift,
                                 vel_bass
                             )
                         end

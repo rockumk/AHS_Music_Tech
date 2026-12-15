@@ -1,11 +1,12 @@
 name: N2N Core Stage 1 test build
 on:
   push:
-    branches: [n2n-core-stage1]
+    branches: [n2n-core-stage1, dev/n2n-core-foundation]
     paths:
       - 'Extensions/N2NCore/**'
       - 'Effects/N2N Arp.jsfx'
       - 'Effects/N2N Drum Arranger.jsfx'
+      - 'Effects/N2N Step.jsfx'
       - 'Scripts/Notes2Numbers/Numbers2Notes.lua'
       - 'Scripts/Notes2Numbers/numbers2notes_gmem.lua'
       - '.github/workflows/n2n-core-stage1.yml'
@@ -26,6 +27,7 @@ jobs:
           luac5.4 -p Scripts/Notes2Numbers/numbers2notes_gmem.lua
           luac5.4 -p Extensions/N2NCore/tests/N2N_Core_Smoke_Test.lua
           lua5.4 Extensions/N2NCore/tests/N2N_Pattern_Set_Protocol_Test.lua
+          lua5.4 Extensions/N2NCore/tests/N2N_Slot_Test.lua
   build:
     strategy:
       fail-fast: false
@@ -45,11 +47,13 @@ jobs:
         if: runner.os == 'macOS'
         run: cmake -S Extensions/N2NCore -B build/n2n-core -DCMAKE_BUILD_TYPE=Release '-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64' -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
       - run: cmake --build build/n2n-core --config Release --parallel
+      - run: ctest --test-dir build/n2n-core -C Release --output-on-failure
       - run: cmake --install build/n2n-core --config Release --prefix stage1-package
       - name: Verify macOS architectures
         if: runner.os == 'macOS'
         run: lipo -info stage1-package/UserPlugins/reaper_n2n_core.dylib && lipo stage1-package/UserPlugins/reaper_n2n_core.dylib -verify_arch arm64 x86_64
       - name: Upload matched test package
+        if: github.ref != 'refs/heads/dev/n2n-core-foundation'
         uses: actions/upload-artifact@v4
         with:
           name: N2N-Core-Stage1-${{ matrix.platform }}

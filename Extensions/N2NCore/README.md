@@ -1,116 +1,32 @@
-# N2N Core — Stage 2A (0.2.0 development)
+# N2N Core
 
-**TEST ONLY.** This branch is not a classroom/ReaPack publication. It contains a
-matched native extension and Numbers2Notes 2.0.9 replacement. It does not modify
-the Arp or Drum Arranger JSFX, their serialized patterns, or the existing gmem
-addresses/protocols. The Lua hub retains ownership of the musical and background
-services.
+Production 0.2.0 is distributed with Numbers2Notes for both Mac architectures. [Release provenance](https://github.com/rockumk/AHS_Music_Tech/releases/tag/n2n-core-v0.2.0). Windows packaging remains planned. The historical Stage 2A test overlay is not a complete installation.
 
-## Build
-Use CMake 3.21+, Git, and MSVC x64 on Windows, or Xcode on macOS.
-From the repository root:
+Core registers actions and manages the Lua hub. It does not own the chart, generate harmony, assign IDs or write JSFX memory. The production hub uses its Lua inventory to retain Step. See [architecture](../../docs/ARCHITECTURE.md), [API and wire formats](../../docs/GMEM_PROTOCOL.md) and [platform build instructions](../../docs/BUILD_AND_RELEASE.md#build-and-installation).
 
-Windows:
-```
-cmake -S Extensions/N2NCore -B build/n2n-core -A x64
-cmake --build build/n2n-core --config Release
-cmake --install build/n2n-core --config Release --prefix stage1-package
-```
+## Phase 1 development branch
 
-macOS (universal Intel/Apple Silicon):
-```
-cmake -S Extensions/N2NCore -B build/n2n-core -DCMAKE_BUILD_TYPE=Release '-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64' -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
-cmake --build build/n2n-core --config Release
-cmake --install build/n2n-core --config Release --prefix stage1-package
-```
+The lifecycle menu now applies enabled states by position after matching command IDs at display time. Diagnostics show callback, match and failure counts, session identity, inventory timing and slot conflicts. Windows retains the native popup hook. macOS behavior needs verification. Registry V2 adds optional component discovery and session tracking. Step discovery needs no new type, shortcut or gmem range. V1 remains available.
 
-The build downloads pinned versions of Cockos's REAPER SDK and WDL/SWELL.
-Their original license notices are retained by the upstream sources.
-No ReaPackLab/ReaPack LGPL source is copied into this extension.
+After building, run `ctest --test-dir build/n2n-core -C Release --output-on-failure` from the repository root. The portable foundation test checks session and descriptor logic. Windows also loads the actual DLL into a simulated host with full and reduced APIs. No profile required.
 
-## Install on a test REAPER configuration
-1. Use a portable Windows REAPER or a separate macOS test resource directory.
-   Make a copy of the existing REAPER project for testing.
-2. With REAPER closed, copy the binary from the package's UserPlugins folder
-   into the test REAPER resource directory's UserPlugins folder.
-3. Replace **both** Lua files in the installed Numbers2Notes package's
-   Notes2Numbers folder. Keep all other existing companion files, including
-   the song/config modules and resources. The common ReaPack path is
-   Scripts/AHS_Music_Tech/Scripts/Notes2Numbers; a direct installation may
-   use Scripts/Notes2Numbers instead. Do not create a second active copy.
-4. Ensure ReaImGui and the existing N2N dependencies are installed.
-5. Restart REAPER. The extension waits for REAPER and ReaImGui, then starts
-   the compatible script in background mode once. It will not run an old,
-   incompatible Numbers2Notes automatically.
-6. Open Extensions > Numbers2Notes > System Status / Diagnostics; copy the
-   report from the REAPER console if troubleshooting.
+Inside the disposable host run [the registry comparison](tests/N2N_Registry_V2_Test.lua) with Arp, Drum Arranger and Step on separate tracks. Check each PASS or SKIP. Repeat after reordering, renaming, duplicating, deleting, undoing and switching A → B → A. Compare session and activation numbers. Reopen a copy in the same tab to verify rotation. Check Diagnostics before forcing a scan to assess idle caching. Test menus while stopped, starting, headless, visible and quitting. A zero callback count after opening Extensions is useful evidence if menu states fail.
 
-The release is not signed/notarized or published through ReaPack. macOS host
-loading and code-signing behavior must be checked on an actual test computer.
+## N2N Actions (development)
 
-## API (main-thread ReaScript calls)
-```lua
-reaper.N2N_Start()       -- start hidden, no-op if already running
-reaper.N2N_OpenGUI()     -- start/open or bring the GUI forward
-reaper.N2N_OpenTracks()  -- reveal GUI and select Tracks
-reaper.N2N_ToggleGUI()   -- show/hide without stopping background services
-reaper.N2N_RefreshRegistry() -- use the scheduled shared inventory
-reaper.N2N_RefreshRegistryNow() -- explicit fresh read-only inventory
-reaper.N2N_CloseGUI()    -- hide GUI; leave background services running
-reaper.N2N_Quit()        -- stop the hub; no automatic restart
-reaper.N2N_IsRunning()   -- live heartbeat
-reaper.N2N_IsGUIOpen()   -- live managed GUI status
-```
-All functions return booleans. The six lifecycle control functions report request
-acceptance, not completed asynchronous state. Allow the next defer cycle
-before checking the status functions. Repeated calls are intended to be safe.
-The managed window X hides rather than quits. Without the extension, the
-replacement script retains its standalone closing behavior.
+Open Extensions → Numbers2Notes. After Open N2N Tracks, Core inserts the contents of the package folder `Scripts/AHS_Music_Tech/Scripts/N2N Factory Actions`. A Lua file becomes a command and a directory becomes a submenu. The development package includes Samples. Core reads this section at startup, omits it when empty and never offers editing commands there. Restart REAPER after a package change. Earlier development samples under the package's old N2N Actions folder are ignored and left intact.
 
-## Stage 2A design
-- Native menu, action registration and shortcut dialogs; startup and registry timing in diagnostics.
-- Native active-project inventory reused by Lua. One-second change checks, no routine scans during playback/recording, immediate read-only refresh for explicit requests. Native IDs are checked even if the project state-change counter is unchanged. Standalone Lua falls back to its own inventory.
-- Open N2N Tracks opens the existing Numbers2Notes Tracks tab, with a native action and shortcut. Lifecycle menu options are enabled only when applicable.
-- Existing mixer/topline focus mailboxes and track-specific Topline protocol.
-  The track-specific action starts the background hub if explicitly stopped.
-  Topline retains its existing one-draft-per-project protection.
-- Registry does not assign IDs or change FX state. Duplicate IDs are diagnosed
-  and explicit repair in Tracks revalidates GUID, old ID, free ID, stopped transport and pattern-transfer state before writing. No automatic ID changes. FX access covers the regular
-  top-level track FX chain. Known N2N JSFX instruments are recognized if the
-  native instrument API cannot identify one.
-- Existing background service loop runs when hidden; the ImGui drawing path
-  is skipped. ImGui resources are validated/recreated on reveal. A genuine
-  drum instrument selection request may reveal the GUI for the modal.
-- No startup plug-in-audit track is created while hidden. The existing plug-in
-  audit is deferred until the first GUI opening. Headless startup does not
-  publish the global last chart's groove into an unrelated project.
-- Closing the managed GUI saves the last chart, but does not generate a new
-  timestamped chart backup merely because the interface is hidden.
-- Stage 2A throttles arranger requests to 30 ms, pattern-library polls to 100 ms, drum kit sync to 500 ms, and identity publishing to one second when changed. Song-form publishing reuses the inventory. The Lua heartbeat is one second; the JSFX mailbox heartbeats keep their service-specific cadence.
-- This does not migrate native gmem or implement Stage 3 persistent harmony. Restarting REAPER can still expose the existing harmony/gmem limits.
-  Multiple project tabs still use the legacy active-project gmem behavior.
+**N2N Actions** uses the personal folder `Scripts/N2N Actions` under the REAPER resource path. **Customize Actions** toggles editing until turned off or Core reloads. Hold Shift while opening N2N Actions for temporary access without changing the checkmark. Both modes show **+ Add Action...** and **+ Add Folder...** in every personal folder. Changes appear when reopening the menu. Use **Refresh Actions** for external edits to personal files. Refresh and Customize are assignable Main actions.
 
-## Manual acceptance tests (in REAPER, not simulated)
-- Boot an empty test REAPER; the status says running / GUI closed, with no
-  unexpected new track, dialog, or Build/Render.
-- Open Numbers2Notes from menu; X closes the GUI but the status remains running.
-  Repeat quickly and after idle time; confirm no ReaImGui resource/stack errors.
-- Run the included registry/lifecycle smoke test; verify the snapshot and the Show / Hide action, then exercise the lifecycle APIs from a test ReaScript; verify start/open/close/quit
-  transitions. Repeated calls must not launch duplicate instances. After Quit,
-  wait and confirm it stays stopped. Start and Restart should work.
-- Verify existing script action/shortcuts and new Key Commands dialogs.
-- Open Mix and Topline twice; existing windows should be focused, not duplicated.
-- On a saved N2N project copy, test the Tracks-tab launcher and shortcut, then the existing Tracks controls. Test reorder,
-  delete, undo, rename, add/remove FX, and duplicate while the GUI is hidden.
-  Verify duplicate IDs appear in diagnostics and patterns remain unchanged.
-- In hidden mode, test Arp/Drum playback, transport, Save/Load, instrument
-  opening, and kit selection. Check pending instrument dialog behavior.
-- Switch projects, including non-N2N projects; do not Build/Render automatically.
-- Save/reopen an existing project and compare patterns and project files.
-- Test Windows x64 and macOS Apple Silicon separately before classroom use.
+Choose a Main action and edit its title to save a personal .n2naction file with a stable named command or built-in number. Existing files are preserved. If the picker API is missing, Lua files still work. Scripts register in Main and run only on selection. Use trusted scripts. Moving a registered script may leave its separate REAPER action behind.
 
-## Rollback
-Quit REAPER; remove reaper_n2n_core.dll/dylib from UserPlugins and restore the
-two previous Lua files (or reinstall the published ReaPack version). Existing
-project and JSFX data formats have not changed. Keep the master branch and
-public ReaPack index unchanged during this test.
+See [action_menu.hpp](src/action_menu.hpp). Scanning skips dot names, symbolic links, Windows hidden entries and junctions, and folders beyond 24 levels. Diagnostics list both paths. The picker polls only during selection. No continuous file watcher or project state.
+
+## Host acceptance
+
+Use only a spare REAPER profile with the matching released Lua modules and effects. Close that instance before installing the test binary. Confirm exactly one copy. Restore the original profile after testing.
+
+* Start empty. Check Extensions → Numbers2Notes → System Status / Diagnostics. Expect a hidden hub when dependencies are present. With missing dependencies ordinary REAPER remains usable.
+* Run tests/N2N_Core_Smoke_Test.lua on a disposable project. Manually check Tracks, Mix and Topline and all shortcut dialogs. Opening twice must not create duplicate windows. X hides a managed GUI. Quit stays stopped.
+* Test duplicate arranger IDs, bypass, rename, FX reorder, tab switches, close, reopen and undo. Verify no automatic repairs or edits. Confirm normal playback and recording. Compare snapshots with direct track enumeration.
+* Run the [full matrix](../../docs/BUILD_AND_RELEASE.md#acceptance-matrix) before release. Record host results separately for Windows, Apple Silicon and Intel macOS.
