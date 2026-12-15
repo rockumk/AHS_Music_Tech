@@ -1,8 +1,8 @@
 -- @description Numbers2Notes
--- @version 2.0.24
+-- @version 2.0.25
 -- @author Rock Kennedy
 -- @about
---   # Numbers2Notes 2.0.24
+--   # Numbers2Notes 2.0.25
 --   Nashville Number System Style Chord Charting for Reaper.
 --   Now includes automated setup wizard and non-destructive track handling.
 --   On macOS, includes signed and Apple-notarized N2N Core 0.2.0.
@@ -20,6 +20,7 @@
 --   [darwin-arm64 extension] reaper_n2n_core.dylib https://github.com/rockumk/AHS_Music_Tech/releases/download/n2n-core-v0.2.0/reaper_n2n_core.dylib
 
 -- @changelog
+--   + Temporary Font menu for live interface family and size comparisons.
 --   + Separate UI and chart fonts; improve button and panel text contrast.
 --   + HISTORY previews, saved chart search and save-before-load recovery.
 --   + Recover missing N2N Step tonal maps from MIDI note names; exclude all twelve from drum imports.
@@ -954,6 +955,70 @@ local font, fontsmall -- Existing monospaced chart and miniature annotation font
 -- Keep the additional handle on the existing lifecycle table (Lua local limit).
 N2N_Lifecycle.ui_family = (os_name:match("OSX") or os_name:match("macOS")) and "Helvetica Neue"
     or (os_name:match("Win") and "Segoe UI" or "sans-serif")
+-- Temporary visual evaluation controls. Do not persist to project or ExtState.
+N2N_Lifecycle.ui_default_family = N2N_Lifecycle.ui_family
+N2N_Lifecycle.ui_size = font_size
+
+function N2N_Lifecycle.init_ui_fonts(context)
+    local L = N2N_Lifecycle
+    L.ui_families = {}
+    L.ui_fonts = {}
+    local alternate = os_name:match("Win") and "Tahoma" or "Helvetica"
+    -- Attach every candidate before the first frame; switching fonts never
+    -- changes the atlas while drawing, or recreates the chart editor.
+    for _,family in ipairs({L.ui_default_family,"Arial","Verdana",alternate,"sans-serif",font_name}) do
+        if not L.ui_fonts[family] then
+            local sizes = {}
+            L.ui_fonts[family] = sizes
+            L.ui_families[#L.ui_families+1] = family
+            for size=11,18 do
+                if family==font_name and size==font_size then
+                    sizes[size]=font
+                else
+                    local ok,candidate = pcall(r.ImGui_CreateFont,family,size)
+                    if ok and candidate then
+                        local attached=pcall(r.ImGui_Attach,context,candidate)
+                        if attached then sizes[size]=candidate end
+                    end
+                end
+            end
+        end
+    end
+    L.ui_font = L.ui_fonts[L.ui_family] and L.ui_fonts[L.ui_family][L.ui_size]
+    if not L.ui_font then
+        L.ui_family,L.ui_size,L.ui_font=font_name,font_size,font
+    end
+end
+
+function N2N_Lifecycle.draw_font_menu(context)
+    local L=N2N_Lifecycle
+    if not r.ImGui_BeginMenu(context,"Font") then return end
+    r.ImGui_Text(context,"Interface only - temporary")
+    r.ImGui_Separator(context)
+    for _,family in ipairs(L.ui_families) do
+        local label=family==font_name and (family.." (original)") or family
+        local candidate=L.ui_fonts[family][L.ui_size]
+        if r.ImGui_MenuItem(context,label,nil,L.ui_family==family,candidate~=nil) then
+            L.ui_family,L.ui_font=family,candidate
+        end
+    end
+    r.ImGui_Separator(context)
+    if r.ImGui_BeginMenu(context,("Size: %d"):format(L.ui_size)) then
+        for size=11,18 do
+            local candidate=L.ui_fonts[L.ui_family][size]
+            if r.ImGui_MenuItem(context,tostring(size),nil,L.ui_size==size,candidate~=nil) then
+                L.ui_size,L.ui_font=size,candidate
+            end
+        end
+        r.ImGui_EndMenu(context)
+    end
+    r.ImGui_Separator(context)
+    local default=L.ui_fonts[L.ui_default_family][font_size]
+    if r.ImGui_MenuItem(context,"Reset to default",nil,false,default~=nil) then
+        L.ui_family,L.ui_size,L.ui_font=L.ui_default_family,font_size,default
+    end
+    r.ImGui_EndMenu(context)
+end
 
 -- Choose a readable foreground using the actual composited RGB background.
 function N2N_Lifecycle.foreground(color, background)
@@ -2092,10 +2157,9 @@ function N2N_Lifecycle.create_gui()
     ctx = r.ImGui_CreateContext("Numbers2Notes")
     font = r.ImGui_CreateFont(font_name,font_size)
     fontsmall = r.ImGui_CreateFont(font_name,font_small_size)
-    N2N_Lifecycle.ui_font = r.ImGui_CreateFont(N2N_Lifecycle.ui_family,font_size)
-    r.ImGui_Attach(ctx,N2N_Lifecycle.ui_font)
     r.ImGui_Attach(ctx,font)
     r.ImGui_Attach(ctx,fontsmall)
+    N2N_Lifecycle.init_ui_fonts(ctx)
     if gmem_export.InitTrackFonts then gmem_export.InitTrackFonts(ctx,font_name,font_size,font_small_size) end
     chart_callback=r.ImGui_CreateFunctionFromEEL([[
     callback_ran=1;
@@ -2135,6 +2199,7 @@ function N2N_Lifecycle.hide_gui()
     if not r.ImGui_ValidatePtr then
         ctx,font,fontsmall,chart_callback=nil,nil,nil,nil
         N2N_Lifecycle.ui_font=nil
+        N2N_Lifecycle.ui_fonts=nil
     end
     if r.JS_Window_Find and r.JS_Window_Show then
         local hwnd=r.JS_Window_Find("Numbers2Notes - Nashville Number Charts for Reaper",true)
@@ -3131,6 +3196,7 @@ Form: I V C V C B C O]]
                 --end
                 r.ImGui_EndMenu(ctx)
             end
+            N2N_Lifecycle.draw_font_menu(ctx)
             --[[if r.ImGui_BeginMenu(ctx, "Edit") then
                 if r.ImGui_MenuItem(ctx, "Select All") then             -- MENU ITEMS
                     r.ShowConsoleMsg("Selecting...\n")
