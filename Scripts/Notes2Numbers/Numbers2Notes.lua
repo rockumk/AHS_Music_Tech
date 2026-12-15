@@ -1,8 +1,8 @@
 -- @description Numbers2Notes
--- @version 2.0.23
+-- @version 2.0.24
 -- @author Rock Kennedy
 -- @about
---   # Numbers2Notes 2.0.23
+--   # Numbers2Notes 2.0.24
 --   Nashville Number System Style Chord Charting for Reaper.
 --   Now includes automated setup wizard and non-destructive track handling.
 --   On macOS, includes signed and Apple-notarized N2N Core 0.2.0.
@@ -20,6 +20,7 @@
 --   [darwin-arm64 extension] reaper_n2n_core.dylib https://github.com/rockumk/AHS_Music_Tech/releases/download/n2n-core-v0.2.0/reaper_n2n_core.dylib
 
 -- @changelog
+--   + Separate UI and chart fonts; improve button and panel text contrast.
 --   + HISTORY previews, saved chart search and save-before-load recovery.
 --   + Recover missing N2N Step tonal maps from MIDI note names; exclude all twelve from drum imports.
 --   + Section control refinements and recording-safe arranger navigation.
@@ -949,7 +950,68 @@ if os_name:match("OSX") or os_name:match("macOS") then
     font_small_size = 9
 end
 
-local font, fontsmall
+local font, fontsmall -- Existing monospaced chart and miniature annotation fonts.
+-- Keep the additional handle on the existing lifecycle table (Lua local limit).
+N2N_Lifecycle.ui_family = (os_name:match("OSX") or os_name:match("macOS")) and "Helvetica Neue"
+    or (os_name:match("Win") and "Segoe UI" or "sans-serif")
+
+-- Choose a readable foreground using the actual composited RGB background.
+function N2N_Lifecycle.foreground(color, background)
+    local a = (color & 0xFF) / 255
+    local function channel(shift)
+        local c = ((color >> shift) & 0xFF) * a + ((background >> shift) & 0xFF) * (1-a)
+        c = c / 255
+        return c <= 0.04045 and c / 12.92 or ((c + 0.055) / 1.055)^2.4
+    end
+    local lum = 0.2126*channel(24) + 0.7152*channel(16) + 0.0722*channel(8)
+    return lum > 0.179 and 0x000000FF or 0xFFFFFFFF
+end
+
+-- Scope chart typography to the field, not the surrounding UI.
+function N2N_Lifecycle.mono_input(context, label, ...)
+    local fg = N2N_Lifecycle.foreground(r.ImGui_GetStyleColor(context,r.ImGui_Col_FrameBg()),0x506070FF)
+    r.ImGui_PushFont(context,font)
+    r.ImGui_PushStyleColor(context,r.ImGui_Col_Text(),fg)
+    local visible_label = label:sub(1,2) ~= "##"
+    local changed, value = r.ImGui_InputTextMultiline(context,visible_label and ("##"..label) or label,...)
+    r.ImGui_PopStyleColor(context)
+    r.ImGui_PopFont(context)
+    if visible_label then
+        r.ImGui_SameLine(context)
+        r.ImGui_TextColored(context,0xECEFF4FF,label)
+    end
+    return changed,value
+end
+
+function N2N_Lifecycle.mono_text(context, value)
+    r.ImGui_PushFont(context,font)
+    r.ImGui_TextColored(context,0xECEFF4FF,value)
+    r.ImGui_PopFont(context)
+end
+
+-- Preserve semantic chord/section colors. Hover/press colors must keep the
+-- same foreground readable rather than inheriting a bright global hover.
+function N2N_Lifecycle.push_musical_button(context,color)
+    local fg = N2N_Lifecycle.foreground(color,0x506070FF)
+    local dark = fg == 0x000000FF
+    r.ImGui_PushStyleColor(context,r.ImGui_Col_Text(),fg)
+    r.ImGui_PushStyleColor(context,r.ImGui_Col_Button(),color)
+    r.ImGui_PushStyleColor(context,r.ImGui_Col_ButtonHovered(),dark and 0xD4EAF5FF or 0x344A61FF)
+    r.ImGui_PushStyleColor(context,r.ImGui_Col_ButtonActive(),dark and 0xB6D9E9FF or 0x27394BFF)
+end
+
+-- Dark dialogs are deliberately distinct from the light main controls.
+function N2N_Lifecycle.push_dialog_colors(context)
+    r.ImGui_PushStyleColor(context,r.ImGui_Col_PopupBg(),0x2E3440FF)
+    r.ImGui_PushStyleColor(context,r.ImGui_Col_Text(),0xFFFFFFFF)
+    r.ImGui_PushStyleColor(context,r.ImGui_Col_FrameBg(),0x4C566AFF)
+    r.ImGui_PushStyleColor(context,r.ImGui_Col_InputTextCursor(),0xFFFFFFFF)
+    r.ImGui_PushStyleColor(context,r.ImGui_Col_Button(),0x345C82FF)
+    r.ImGui_PushStyleColor(context,r.ImGui_Col_ButtonHovered(),0x436E99FF)
+    r.ImGui_PushStyleColor(context,r.ImGui_Col_ButtonActive(),0x294B70FF)
+    r.ImGui_PushStyleColor(context,r.ImGui_Col_FrameBgHovered(),0x56647AFF)
+    r.ImGui_PushStyleColor(context,r.ImGui_Col_FrameBgActive(),0x46536AFF)
+end
 
 local click_count, text = 0, ""
 local window_flags =  r.ImGui_WindowFlags_NoResize() | r.ImGui_WindowFlags_MenuBar()
@@ -1343,10 +1405,7 @@ function Draw_Track_Builder_Modal()
     local drum_arp_mode_options = config.drum_arp_mode_options
 
     -- Force standard colors for the modal so it's readable
-    reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_PopupBg(), 0x2E3440FF)
-    reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_Text(), 0xECEFF4FF)
-    reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_FrameBg(), 0x4C566AFF)
-    reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_Button(), 0x5E81ACFF)
+    N2N_Lifecycle.push_dialog_colors(ctx)
 
     local vp_x, vp_y = reaper.ImGui_Viewport_GetCenter(reaper.ImGui_GetMainViewport(ctx))
     reaper.ImGui_SetNextWindowPos(ctx, vp_x, vp_y, reaper.ImGui_Cond_Appearing(), 0.5, 0.5)
@@ -1599,7 +1658,7 @@ function Draw_Track_Builder_Modal()
         is_track_builder_open = false
     end
 
-    reaper.ImGui_PopStyleColor(ctx, 4) -- Pop the 4 dialog colors we pushed!
+    reaper.ImGui_PopStyleColor(ctx, 9) -- Dialog palette
 end
 
 local last_audition_validate_time = 0
@@ -1624,17 +1683,19 @@ local n2n_styles = {
     {reaper.ImGui_Col_InputTextCursor(), 0x000000FF},
     {reaper.ImGui_Col_Text(), 0x000000FF},
     {reaper.ImGui_Col_ChildBg(), 0xC8858500},
-    {reaper.ImGui_Col_PopupBg(), 0x77B384F0},
+    {reaper.ImGui_Col_PopupBg(), 0xE3E8EEFF},
     {reaper.ImGui_Col_BorderShadow(), 0x466C9000},
     {reaper.ImGui_Col_FrameBg(), 0xFFFFFFFE},
+    {reaper.ImGui_Col_FrameBgHovered(), 0xD7EAF4FF},
+    {reaper.ImGui_Col_FrameBgActive(), 0xC0DBEAFF},
     {reaper.ImGui_Col_ScrollbarBg(), 0x82589E87},
-    {reaper.ImGui_Col_Button(), 0x2A9AC0FF},
-    {reaper.ImGui_Col_ButtonHovered(), 0xFFF06FCC},
-    {reaper.ImGui_Col_ButtonActive(), 0xFFFFFFFF},
+    {reaper.ImGui_Col_Button(), 0x82C7E3FF},
+    {reaper.ImGui_Col_ButtonHovered(), 0xD0E9F5FF},
+    {reaper.ImGui_Col_ButtonActive(), 0xADD8EBFF},
     {reaper.ImGui_Col_Tab(), 0xEEEFEEDC},
     {reaper.ImGui_Col_TabHovered(), 0xFFFFFFFF},
-    {reaper.ImGui_Col_TabActive(), 0xFFF06FCC},
-    {reaper.ImGui_Col_TabUnfocused(), 0x834568F8},
+    {reaper.ImGui_Col_TabActive(), 0xB6DDF0FF},
+    {reaper.ImGui_Col_TabUnfocused(), 0xB7C4D0FF},
     {reaper.ImGui_Col_TableHeaderBg(), 0xC9BB00FF},
     {reaper.ImGui_Col_DockingEmptyBg(), 0x00F2FFFF},
     {reaper.ImGui_Col_TableRowBg(), 0xFF000000},
@@ -1937,18 +1998,22 @@ do
         if H.refresh then rebuild() end
         for i,name in ipairs(views) do
             if i>1 then r.ImGui_SameLine(ctx) end
+            r.ImGui_PushStyleColor(ctx,r.ImGui_Col_Text(),0xECEFF4FF)
             if r.ImGui_RadioButton(ctx,name,view==i) then view=i;rebuild() end
+            r.ImGui_PopStyleColor(ctx)
         end
         if view==3 then
             r.ImGui_SetNextItemWidth(ctx,380)
-            local changed,s=r.ImGui_InputText(ctx,"Search file names",filter)
+            local changed,s=r.ImGui_InputText(ctx,"##Search file names",filter)
+            r.ImGui_SameLine(ctx)
+            r.ImGui_TextColored(ctx,0xECEFF4FF,"Search file names")
             if changed then filter=s;rebuild() end
         end
         if button("Back",index<#list) then choose(index+1) end
         r.ImGui_SameLine(ctx)
         if button("Forward",index>1) then choose(index-1) end
         r.ImGui_SameLine(ctx)
-        r.ImGui_Text(ctx,("%d of %d"):format(#list==0 and 0 or index,#list))
+        r.ImGui_TextColored(ctx,0xECEFF4FF,("%d of %d"):format(#list==0 and 0 or index,#list))
         r.ImGui_SameLine(ctx)
         if button("Load Chart",selected and not render_co) then
             if needs_save() then
@@ -1969,16 +2034,16 @@ do
             if r.ImGui_Button(ctx,"Cancel") then H.pending=nil;r.ImGui_CloseCurrentPopup(ctx) end
             r.ImGui_EndPopup(ctx)
         end
-        if H.failed then r.ImGui_Text(ctx,"History could not save a copy. Use File > Save as...") end
+        if H.failed then r.ImGui_TextColored(ctx,0xECEFF4FF,"History could not save a copy. Use File > Save as...") end
         local entry=list[index]
         if entry then
             local label=entry.name
             if #label>72 then label=label:sub(1,69):gsub("[\194-\244][\128-\191]*$","").."..." end
-            r.ImGui_Text(ctx,label)
+            r.ImGui_TextColored(ctx,0xECEFF4FF,label)
         end
         local empty=entry and "This file could not be read. Try another chart." or
             (view==3 and "No matching chart files." or "No snapshots yet. Try Saved Files for earlier charts.")
-        r.ImGui_InputTextMultiline(ctx,"##history_preview"..view.."_"..index,selected and selected.preview or empty,
+        N2N_Lifecycle.mono_input(ctx,"##history_preview"..view.."_"..index,selected and selected.preview or empty,
             685,view==3 and 485 or 515,r.ImGui_InputTextFlags_ReadOnly())
     end
 end
@@ -2027,6 +2092,8 @@ function N2N_Lifecycle.create_gui()
     ctx = r.ImGui_CreateContext("Numbers2Notes")
     font = r.ImGui_CreateFont(font_name,font_size)
     fontsmall = r.ImGui_CreateFont(font_name,font_small_size)
+    N2N_Lifecycle.ui_font = r.ImGui_CreateFont(N2N_Lifecycle.ui_family,font_size)
+    r.ImGui_Attach(ctx,N2N_Lifecycle.ui_font)
     r.ImGui_Attach(ctx,font)
     r.ImGui_Attach(ctx,fontsmall)
     if gmem_export.InitTrackFonts then gmem_export.InitTrackFonts(ctx,font_name,font_size,font_small_size) end
@@ -2065,7 +2132,10 @@ function N2N_Lifecycle.hide_gui()
     if gmem_export.ResetDrumFallbackGUI then gmem_export.ResetDrumFallbackGUI() end
     -- Keep the handles only for an immediate reopen. ReaImGui will collect
     -- idle resources; create_gui validates them before reuse.
-    if not r.ImGui_ValidatePtr then ctx,font,fontsmall,chart_callback=nil,nil,nil,nil end
+    if not r.ImGui_ValidatePtr then
+        ctx,font,fontsmall,chart_callback=nil,nil,nil,nil
+        N2N_Lifecycle.ui_font=nil
+    end
     if r.JS_Window_Find and r.JS_Window_Show then
         local hwnd=r.JS_Window_Find("Numbers2Notes - Nashville Number Charts for Reaper",true)
         if hwnd then r.JS_Window_Show(hwnd,"HIDE") end
@@ -2083,7 +2153,7 @@ local function draw_chart_editor(mode,width,height)
     local state=chart_editors[mode]
     local buffer=get_chart_text(mode)
     r.ImGui_Function_SetValue(chart_callback,"callback_ran",0)
-    local changed,new_text=r.ImGui_InputTextMultiline(ctx,state.label.."_"..state.revision,buffer,width,height,
+    local changed,new_text=N2N_Lifecycle.mono_input(ctx,state.label.."_"..state.revision,buffer,width,height,
         r.ImGui_InputTextFlags_AllowTabInput()|r.ImGui_InputTextFlags_CallbackAlways(),chart_callback)
     if changed then set_chart_text(mode,new_text) end
     state.active=r.ImGui_IsItemActive(ctx)
@@ -2181,11 +2251,11 @@ local function Draw_Sticky_Mini_Chord_Bar(context)
         end
 
         local thecolor = reaper.ImGui_ColorConvertDouble4ToU32(r_val, g_val, b_val, 1)
-        reaper.ImGui_PushStyleColor(context, reaper.ImGui_Col_Button(), thecolor)
+        N2N_Lifecycle.push_musical_button(context,thecolor)
 
         -- Draw the Button
         reaper.ImGui_Button(context, c.label, button_width, button_height)
-        reaper.ImGui_PopStyleColor(context, 1)
+        r.ImGui_PopStyleColor(context, 4)
 
         -- Trigger logic on Mouse Click OR Keyboard Press
         if reaper.ImGui_IsItemActivated(context) or f_pressed then
@@ -2572,7 +2642,7 @@ function IM_GUI_Loop()
     audition_key_shift = musictheory.key_table[current_audition_key] or 0
 
     Push_N2N_Styles(ctx)
-    reaper.ImGui_PushFont(ctx, font)
+    reaper.ImGui_PushFont(ctx, N2N_Lifecycle.ui_font)
 
     -- Tracks and Theory own their scrolling regions; don't pass their wheel
     -- gestures to the outer Numbers2Notes window.
@@ -2640,10 +2710,7 @@ function IM_GUI_Loop()
         end -- Next
 
         if modal_on == true then
-            reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_PopupBg(), 0x2E3440FF)
-            reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_Text(), 0xECEFF4FF)
-            reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_FrameBg(), 0x4C566AFF)
-            reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_Button(), 0x5E81ACFF)
+            N2N_Lifecycle.push_dialog_colors(ctx)
 
             r.ImGui_OpenPopup(ctx, "Status:")
 
@@ -2669,7 +2736,7 @@ function IM_GUI_Loop()
 
                     -- 1. Scrollable, Selectable Text Box (Allows Copying)
                     if r.ImGui_BeginChild(ctx, "error_scroll", 700, 350) then
-                        r.ImGui_InputTextMultiline(
+                        N2N_Lifecycle.mono_input(
                             ctx,
                             "##report_display",
                             G_startup_missing_report,
@@ -2733,7 +2800,7 @@ function IM_GUI_Loop()
 
                 r.ImGui_EndPopup(ctx)
             end
-            reaper.ImGui_PopStyleColor(ctx, 4) -- Clean up the styles!
+            reaper.ImGui_PopStyleColor(ctx, 9) -- Dialog palette
         end
 
         -- Always center this window when appearing
@@ -2782,7 +2849,7 @@ function IM_GUI_Loop()
         end
 
 
-        if r.ImGui_BeginTabItem(ctx,"HISTORY",nil,History.goto_tab==8 and r.ImGui_TabItemFlags_SetSelected() or 0) then
+        if r.ImGui_BeginTabItem(ctx,"History",nil,History.goto_tab==8 and r.ImGui_TabItemFlags_SetSelected() or 0) then
             if charting_tab_mode~=8 or History.goto_tab==8 then History.refresh=true end
             if History.goto_tab==8 then History.goto_tab=nil end
             charting_tab_mode=8
@@ -2805,7 +2872,7 @@ function IM_GUI_Loop()
                         end
                         r.ImGui_SameLine(ctx)
                         local changed_h, new_h =
-                            r.ImGui_InputTextMultiline(ctx, "##header_area", header_area, 541, 102, reaper.ImGui_InputTextFlags_AllowTabInput())
+                            N2N_Lifecycle.mono_input(ctx, "##header_area", header_area, 541, 102, reaper.ImGui_InputTextFlags_AllowTabInput())
                         if changed_h then
                             header_area = new_h
                         end
@@ -2830,7 +2897,7 @@ function IM_GUI_Loop()
             History.draw()
         elseif charting_tab_mode == 2 then
             local changed_l1, new_l1 =
-                r.ImGui_InputTextMultiline(
+                N2N_Lifecycle.mono_input(
                 ctx,
                 "##lead1_charting_area",
                 lead1_charting_area,
@@ -2849,7 +2916,7 @@ function IM_GUI_Loop()
             end
         elseif charting_tab_mode == 3 then
             local changed_l2, new_l2 =
-                r.ImGui_InputTextMultiline(
+                N2N_Lifecycle.mono_input(
                 ctx,
                 "##lead2_charting_area",
                 lead2_charting_area,
@@ -2868,7 +2935,7 @@ function IM_GUI_Loop()
             end
         elseif charting_tab_mode == 4 then
             local changed_b, new_b =
-                r.ImGui_InputTextMultiline(
+                N2N_Lifecycle.mono_input(
                 ctx,
                 "##bass_charting_area",
                 bass_charting_area,
@@ -2887,7 +2954,7 @@ function IM_GUI_Loop()
             end
         elseif charting_tab_mode == 5 then
             local changed_ly, new_ly =
-                r.ImGui_InputTextMultiline(
+                N2N_Lifecycle.mono_input(
                 ctx,
                 "##lyrics_charting_area",
                 lyrics_charting_area,
@@ -2900,7 +2967,7 @@ function IM_GUI_Loop()
             end
         elseif charting_tab_mode == 6 then
             local changed_n, new_n =
-                r.ImGui_InputTextMultiline(
+                N2N_Lifecycle.mono_input(
                 ctx,
                 "##notes_charting_area",
                 notes_charting_area,
@@ -3256,7 +3323,7 @@ Form: I V C V C B C O]]
         end
         if feedback_tab_mode == 13 then
             r.ImGui_Dummy(ctx,0,8)
-            r.ImGui_Text(ctx,"Drum Maps")
+            r.ImGui_TextColored(ctx,0xECEFF4FF,"Drum Maps")
             r.ImGui_Separator(ctx)
             local midi_note_names_path = r.GetResourcePath() .. "/Data/AHS_Music_Tech/DrumArranger/MIDINoteNames"
             if r.ImGui_Button(ctx,"Open Drum Arranger Map Directory",0,30) then
@@ -3266,7 +3333,9 @@ Form: I V C V C B C O]]
                     r.ShowMessageBox("SWS Extension is required to open the folder automatically.\n\n" .. midi_note_names_path,"Drum Arranger Maps",0)
                 end
             end
+            r.ImGui_PushStyleColor(ctx,r.ImGui_Col_Text(),0xECEFF4FF)
             r.ImGui_TextWrapped(ctx,midi_note_names_path)
+            r.ImGui_PopStyleColor(ctx)
             if gmem_export.StartDrumCatalog and r.ImGui_Button(ctx,"Refresh Drum Library",0,30) then
                 gmem_export.StartDrumCatalog()
             end
@@ -3277,10 +3346,12 @@ Form: I V C V C B C O]]
         end
         if feedback_tab_mode == 12 then
             r.ImGui_Dummy(ctx,0,8)
-            r.ImGui_Text(ctx,"N2N Mix")
+            r.ImGui_TextColored(ctx,0xECEFF4FF,"N2N Mix")
             r.ImGui_Separator(ctx)
             r.ImGui_PushTextWrapPos(ctx,r.ImGui_GetCursorPosX(ctx)+560)
+            r.ImGui_PushStyleColor(ctx,r.ImGui_Col_Text(),0xECEFF4FF)
             r.ImGui_TextWrapped(ctx,"N2N Mix is a song-structure-aware mixer for Numbers2Notes. Set the musical prominence, dynamics and stereo position of each instrument by section or bar, then use Auto Mix to balance tracks and buses against a master loudness target.")
+            r.ImGui_PopStyleColor(ctx)
             r.ImGui_PopTextWrapPos(ctx)
             r.ImGui_Dummy(ctx,0,12)
             r.ImGui_PushStyleVar(ctx,r.ImGui_StyleVar_FrameRounding(),4)
@@ -3289,10 +3360,12 @@ Form: I V C V C B C O]]
             end
             r.ImGui_PopStyleVar(ctx)
             r.ImGui_Dummy(ctx,0,24)
-            r.ImGui_Text(ctx,"N2N Topline")
+            r.ImGui_TextColored(ctx,0xECEFF4FF,"N2N Topline")
             r.ImGui_Separator(ctx)
             r.ImGui_PushTextWrapPos(ctx,r.ImGui_GetCursorPosX(ctx)+560)
+            r.ImGui_PushStyleColor(ctx,r.ImGui_Col_Text(),0xECEFF4FF)
             r.ImGui_TextWrapped(ctx,"N2N Topline is ideal for melody creation. It displays the song's harmony in the background of the note editor, making it easy to compose melodies against the changing chords. It also supports MPE (MIDI Polyphonic Expression) for expressive, individual-note pitch bends and other per-note expression.")
+            r.ImGui_PopStyleColor(ctx)
             r.ImGui_PopTextWrapPos(ctx)
             r.ImGui_Dummy(ctx,0,12)
             r.ImGui_PushStyleVar(ctx,r.ImGui_StyleVar_FrameRounding(),4)
@@ -3306,7 +3379,7 @@ Form: I V C V C B C O]]
             reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_Text(), verylightgray)
             reaper.ImGui_Text(ctx, "Render Feedback:")
             reaper.ImGui_PopStyleColor(ctx, 1)
-            r.ImGui_InputTextMultiline(
+            N2N_Lifecycle.mono_input(
                 ctx,
                 "##feedback_zone",
                 render_feedback,
@@ -3336,7 +3409,7 @@ Form: I V C V C B C O]]
 
             reaper.ImGui_BeginGroup(ctx)
             reaper.ImGui_Dummy(ctx, 3, 5)
-            r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), thecolor)
+            N2N_Lifecycle.push_musical_button(ctx,thecolor)
             if r.ImGui_Button(ctx, "Rest", wx, hx) then
                 insert_number_text("-  ")
             end
@@ -3345,12 +3418,11 @@ Form: I V C V C B C O]]
                 insert_number_text(string.char(10))
             end
 
-            r.ImGui_PopStyleColor(ctx, 1)
+            r.ImGui_PopStyleColor(ctx, 4)
             reaper.ImGui_EndGroup(ctx)
             r.ImGui_SameLine(ctx)
             reaper.ImGui_Dummy(ctx, 55, 5)
             r.ImGui_SameLine(ctx)
-            reaper.ImGui_PopFont(ctx)
             reaper.ImGui_PushFont(ctx, fontsmall)
             reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_Text(), verylightgray)
 
@@ -3361,7 +3433,6 @@ Form: I V C V C B C O]]
 
             reaper.ImGui_PopStyleColor(ctx)
             reaper.ImGui_PopFont(ctx)
-            reaper.ImGui_PushFont(ctx, font)
 
 
             reaper.ImGui_Separator(ctx)
@@ -3417,11 +3488,11 @@ Form: I V C V C B C O]]
                     1
                 )
 
-                reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_Button(), thecolor)
+                N2N_Lifecycle.push_musical_button(ctx,thecolor)
 
                 play_button_midi(v_in, play_r, do_glow)
 
-                reaper.ImGui_PopStyleColor(ctx, 1)
+                r.ImGui_PopStyleColor(ctx, 4)
 
                 if i < #classics then
                     reaper.ImGui_SameLine(ctx)
@@ -3473,9 +3544,9 @@ Form: I V C V C B C O]]
                                 )
                             end
                         end
-                        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), thecolor)
+                        N2N_Lifecycle.push_musical_button(ctx,thecolor)
                         play_button_midi(v, play_root)
-                        r.ImGui_PopStyleColor(ctx, 1)
+                        r.ImGui_PopStyleColor(ctx, 4)
                         r.ImGui_SameLine(ctx)
 
                         flat_level = .59
@@ -3489,9 +3560,9 @@ Form: I V C V C B C O]]
                             the_root_colors[3] * (1.0 / 255.0),
                             flat_level
                         )
-                        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), thecolor)
+                        N2N_Lifecycle.push_musical_button(ctx,thecolor)
                         play_button_midi(v, play_root)
-                        r.ImGui_PopStyleColor(ctx, 1)
+                        r.ImGui_PopStyleColor(ctx, 4)
                         r.ImGui_SameLine(ctx)
 
                         play_root = "b3"
@@ -3503,9 +3574,9 @@ Form: I V C V C B C O]]
                             the_root_colors[3] * (1.0 / 255.0),
                             flat_level
                         )
-                        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), thecolor)
+                        N2N_Lifecycle.push_musical_button(ctx,thecolor)
                         play_button_midi(v, play_root)
-                        r.ImGui_PopStyleColor(ctx, 1)
+                        r.ImGui_PopStyleColor(ctx, 4)
                         r.ImGui_SameLine(ctx)
 
                         play_root = "4"
@@ -3531,9 +3602,9 @@ Form: I V C V C B C O]]
                                 )
                             end
                         end
-                        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), thecolor)
+                        N2N_Lifecycle.push_musical_button(ctx,thecolor)
                         play_button_midi(v, play_root)
-                        r.ImGui_PopStyleColor(ctx, 1)
+                        r.ImGui_PopStyleColor(ctx, 4)
                         r.ImGui_SameLine(ctx)
 
                         play_root = "b5"
@@ -3545,9 +3616,9 @@ Form: I V C V C B C O]]
                             the_root_colors[3] * (1.0 / 255.0),
                             flat_level
                         )
-                        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), thecolor)
+                        N2N_Lifecycle.push_musical_button(ctx,thecolor)
                         play_button_midi(v, play_root)
-                        r.ImGui_PopStyleColor(ctx, 1)
+                        r.ImGui_PopStyleColor(ctx, 4)
                         r.ImGui_SameLine(ctx)
 
                         play_root = "b6"
@@ -3559,9 +3630,9 @@ Form: I V C V C B C O]]
                             the_root_colors[3] * (1.0 / 255.0),
                             flat_level
                         )
-                        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), thecolor)
+                        N2N_Lifecycle.push_musical_button(ctx,thecolor)
                         play_button_midi(v, play_root)
-                        r.ImGui_PopStyleColor(ctx, 1)
+                        r.ImGui_PopStyleColor(ctx, 4)
                         r.ImGui_SameLine(ctx)
 
                         play_root = "b7"
@@ -3573,9 +3644,9 @@ Form: I V C V C B C O]]
                             the_root_colors[3] * (1.0 / 255.0),
                             flat_level
                         )
-                        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), thecolor)
+                        N2N_Lifecycle.push_musical_button(ctx,thecolor)
                         play_button_midi(v, play_root)
-                        r.ImGui_PopStyleColor(ctx, 1)
+                        r.ImGui_PopStyleColor(ctx, 4)
                     else
                         play_root = "1"
                         the_root_colors = musictheory.root_colors[play_root]
@@ -3600,9 +3671,9 @@ Form: I V C V C B C O]]
                                 )
                             end
                         end
-                        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), thecolor)
+                        N2N_Lifecycle.push_musical_button(ctx,thecolor)
                         play_button_midi(v, play_root)
-                        r.ImGui_PopStyleColor(ctx, 1)
+                        r.ImGui_PopStyleColor(ctx, 4)
                         r.ImGui_SameLine(ctx)
 
                         play_root = "2"
@@ -3628,9 +3699,9 @@ Form: I V C V C B C O]]
                                 )
                             end
                         end
-                        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), thecolor)
+                        N2N_Lifecycle.push_musical_button(ctx,thecolor)
                         play_button_midi(v, play_root)
-                        r.ImGui_PopStyleColor(ctx, 1)
+                        r.ImGui_PopStyleColor(ctx, 4)
                         r.ImGui_SameLine(ctx)
 
                         play_root = "3"
@@ -3657,9 +3728,9 @@ Form: I V C V C B C O]]
                             end
                         end
 
-                        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), thecolor)
+                        N2N_Lifecycle.push_musical_button(ctx,thecolor)
                         play_button_midi(v, play_root)
-                        r.ImGui_PopStyleColor(ctx, 1)
+                        r.ImGui_PopStyleColor(ctx, 4)
                         r.ImGui_SameLine(ctx)
 
                         play_root = "4"
@@ -3685,9 +3756,9 @@ Form: I V C V C B C O]]
                                 )
                             end
                         end
-                        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), thecolor)
+                        N2N_Lifecycle.push_musical_button(ctx,thecolor)
                         play_button_midi(v, play_root)
-                        r.ImGui_PopStyleColor(ctx, 1)
+                        r.ImGui_PopStyleColor(ctx, 4)
                         r.ImGui_SameLine(ctx)
 
                         play_root = "5"
@@ -3713,9 +3784,9 @@ Form: I V C V C B C O]]
                                 )
                             end
                         end
-                        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), thecolor)
+                        N2N_Lifecycle.push_musical_button(ctx,thecolor)
                         play_button_midi(v, play_root)
-                        r.ImGui_PopStyleColor(ctx, 1)
+                        r.ImGui_PopStyleColor(ctx, 4)
                         r.ImGui_SameLine(ctx)
 
                         play_root = "6"
@@ -3741,9 +3812,9 @@ Form: I V C V C B C O]]
                                 )
                             end
                         end
-                        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), thecolor)
+                        N2N_Lifecycle.push_musical_button(ctx,thecolor)
                         play_button_midi(v, play_root)
-                        r.ImGui_PopStyleColor(ctx, 1)
+                        r.ImGui_PopStyleColor(ctx, 4)
                         r.ImGui_SameLine(ctx)
 
                         play_root = "7"
@@ -3776,9 +3847,9 @@ Form: I V C V C B C O]]
                             end
                         end
 
-                        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), thecolor)
+                        N2N_Lifecycle.push_musical_button(ctx,thecolor)
                         play_button_midi(v, play_root)
-                        r.ImGui_PopStyleColor(ctx, 1)
+                        r.ImGui_PopStyleColor(ctx, 4)
                     end
                 end
             end
@@ -3787,10 +3858,10 @@ Form: I V C V C B C O]]
         end
 
         if feedback_tab_mode == 2 then
-            reaper.ImGui_Text(ctx, "Not yet implemented.")
+            r.ImGui_TextColored(ctx,0xECEFF4FF,"Not yet implemented.")
 
         --[[
-    --r.ImGui_InputTextMultiline(ctx,"##feedback_zone", render_feedback, 577, 520,reaper.ImGui_InputTextFlags_AllowTabInput())
+    --N2N_Lifecycle.mono_input(ctx,"##feedback_zone", render_feedback, 577, 520,reaper.ImGui_InputTextFlags_AllowTabInput())
         reaper.ImGui_BeginGroup(ctx)
     reaper.ImGui_Dummy(ctx, 3, 5)
         if not type(bol) then bol = true end                -- BUTTONS
@@ -3819,19 +3890,18 @@ Form: I V C V C B C O]]
     ]]
         end
         if feedback_tab_mode == 3 then
-            reaper.ImGui_Text(ctx, "Not yet implemented.")
+            r.ImGui_TextColored(ctx,0xECEFF4FF,"Not yet implemented.")
         end
 
         if feedback_tab_mode == 4 and import_tab_mode == 1 then
             reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_Text(), verylightgray)
-            reaper.ImGui_Text(
-                ctx,
+            N2N_Lifecycle.mono_text(ctx,
                 'Paste or type in lettered chord names. See "Help:Rhythm Help" for\nrhythmic formatting.  Then convert to Numbers2Notes System.\n'
             )
             reaper.ImGui_PopStyleColor(ctx)
             Link("https://en.wikipedia.org/wiki/Nashville_Number_System")
             rv, letter_import =
-                r.ImGui_InputTextMultiline(
+                N2N_Lifecycle.mono_input(
                 ctx,
                 "##letter_import",
                 letter_import,
@@ -3842,7 +3912,7 @@ Form: I V C V C B C O]]
             reaper.ImGui_Dummy(ctx, 0, 0)
             local midgray = reaper.ImGui_ColorConvertDouble4ToU32(1, .7, .5, 1)
             reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_Text(), midgray)
-            rv, letter_to_num_key = r.ImGui_InputTextMultiline(ctx, "Key", letter_to_num_key, 35, 20, nil)
+            rv, letter_to_num_key = N2N_Lifecycle.mono_input(ctx, "Key", letter_to_num_key, 35, 20, nil)
             reaper.ImGui_PopStyleColor(ctx)
             r.ImGui_SameLine(ctx)
             reaper.ImGui_Dummy(ctx, 44, 10)
@@ -3852,7 +3922,7 @@ Form: I V C V C B C O]]
             end
             reaper.ImGui_Dummy(ctx, 0, 0)
             rv, numbers_from_Letters =
-                r.ImGui_InputTextMultiline(
+                N2N_Lifecycle.mono_input(
                 ctx,
                 "##numbers_from_Letters",
                 numbers_from_Letters,
@@ -3862,20 +3932,18 @@ Form: I V C V C B C O]]
             )
         end
         if feedback_tab_mode == 4 and import_tab_mode == 2 then
-            reaper.ImGui_Text(ctx, "Not yet implemented.")
+            r.ImGui_TextColored(ctx,0xECEFF4FF,"Not yet implemented.")
         end
 
         if feedback_tab_mode == 4 and import_tab_mode == 3 then
             reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_Text(), verylightgray)
-            reaper.ImGui_Text(
-                ctx,
+            N2N_Lifecycle.mono_text(ctx,
                 "\nNumbers2Notes provides some support for importing from OneMotion.Com's \nChord Player.\n\n"
             )
             reaper.ImGui_PopStyleColor(ctx)
             Link("https://www.onemotion.com/chord-player/")
             reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_Text(), verylightgray)
-            reaper.ImGui_Text(
-                ctx,
+            N2N_Lifecycle.mono_text(ctx,
                 '\nIt does not support importing chords with inversions and can only\nimport songs with a 4/4 time signature.\n\nMake sure to copy the data from OneMotion\'s "Edit All" dialog with units \nset to "Beat."\n\n '
             )
             reaper.ImGui_PopStyleColor(ctx)
@@ -3883,7 +3951,7 @@ Form: I V C V C B C O]]
             local midorange = reaper.ImGui_ColorConvertDouble4ToU32(1, .7, .5, 1)
             reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_Text(), midorange)
             rv, import_key =
-                r.ImGui_InputTextMultiline(
+                N2N_Lifecycle.mono_input(
                 ctx,
                 "Import Key",
                 import_key,
@@ -3903,7 +3971,7 @@ Form: I V C V C B C O]]
             end
             reaper.ImGui_Dummy(ctx, 0, 0)
 
-            r.ImGui_InputTextMultiline(
+            N2N_Lifecycle.mono_input(
                 ctx,
                 "##onemotionimport",
                 onemotionimport,
@@ -3916,8 +3984,7 @@ Form: I V C V C B C O]]
         if feedback_tab_mode == 5 and export_tab_mode == 1 then
             local white_color = reaper.ImGui_ColorConvertDouble4ToU32(1, 1, 1, 1)
             reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_Text(), white_color)
-            reaper.ImGui_Text(
-                ctx,
+            N2N_Lifecycle.mono_text(ctx,
                 '\n1) Fill in all info including the BIAB style.\n2) In Band in a Box, go to the Edit menu.\n3) Select "Paste Special - from Clipboard text to Song(s) "Ctrl Shift V"\n4) Select "Paste as New Song"\n5) Click OK.\n6) Return to the Edit menu\n7) Again select "Paste Special - from Clipboard text to Song(s)...\n8) Select "Paste into Current Song"\n9) Click OK.\n'
             )
             reaper.ImGui_PopStyleColor(ctx)
@@ -3926,7 +3993,7 @@ Form: I V C V C B C O]]
             local midorange = reaper.ImGui_ColorConvertDouble4ToU32(1, .7, .5, 1)
             reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_Text(), midorange)
             rv, biab_style =
-                r.ImGui_InputTextMultiline(
+                N2N_Lifecycle.mono_input(
                 ctx,
                 "BIAB style",
                 biab_style,
@@ -3941,7 +4008,7 @@ Form: I V C V C B C O]]
             end
             reaper.ImGui_Dummy(ctx, 0, 0)
             rv, biab_export_area =
-                r.ImGui_InputTextMultiline(
+                N2N_Lifecycle.mono_input(
                 ctx,
                 "##biab_export_area",
                 biab_export_area,
@@ -3952,38 +4019,35 @@ Form: I V C V C B C O]]
             student = false
             beta = true
             if student then
-                reaper.ImGui_Text(ctx, "Students...\n")
-                reaper.ImGui_Text(ctx, "1) Audition and select your style here:\n")
+                N2N_Lifecycle.mono_text(ctx, "Students...\n")
+                N2N_Lifecycle.mono_text(ctx, "1) Audition and select your style here:\n")
                 Link("https://tinyurl.com/StylePick09844879") -- hidden database
-                reaper.ImGui_Text(
-                    ctx,
+                N2N_Lifecycle.mono_text(ctx,
                     '2) Copy your selected style\'s "Copy Code" in 1st column.\n3) Paste the code into the BIAB Style blank above.\n4) Press the blue "Convert song to BIAB..." button\n5) Copy the output data and paste it in the form at this site...\n'
                 )
                 Link("https://forms.office.com/r/Tt2D8u0M6c") -- hidden Form
-                reaper.ImGui_Text(ctx, "6) Download your files here...\n")
+                N2N_Lifecycle.mono_text(ctx, "6) Download your files here...\n")
                 Link(
                     "https://k12mnps-my.sharepoint.com/:f:/g/personal/rkennedy_mnps_org/EuickG4Y9Z1Ig1i9gU2CYqcBzAI28jkiDF3hUZHgO3IEDw?e=vq4nCH"
                 ) -- hidden files
             elseif beta then
                 reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_Text(), white_color)
-                reaper.ImGui_Text(
-                    ctx,
+                N2N_Lifecycle.mono_text(ctx,
                     "Students, you can send me your output and I will try to post your \nfiles online for you. Please be patient it is not an automated process.\n"
                 )
                 reaper.ImGui_PopStyleColor(ctx)
                 reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_Text(), white_color)
-                reaper.ImGui_Text(ctx, "1) Audition and select your style here:\n")
+                N2N_Lifecycle.mono_text(ctx, "1) Audition and select your style here:\n")
                 reaper.ImGui_PopStyleColor(ctx)
                 Link("https://tinyurl.com/StylePick") -- hidden database
                 reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_Text(), white_color)
-                reaper.ImGui_Text(
-                    ctx,
+                N2N_Lifecycle.mono_text(ctx,
                     '2) Copy your selected style\'s "Copy Code" in 1st column.\n3) Paste the code into the BIAB Style blank above.\n4) Press the blue "Convert song to BIAB..." button\n5) Copy the output data and paste it in the form at this site...\n'
                 )
                 reaper.ImGui_PopStyleColor(ctx)
                 Link("https://forms.office.com/r/Tt2D8u0M6c") -- hidden Form
                 reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_Text(), white_color)
-                reaper.ImGui_Text(ctx, "6) Download your files here...\n")
+                N2N_Lifecycle.mono_text(ctx, "6) Download your files here...\n")
                 Link(
                     "https://k12mnps-my.sharepoint.com/:f:/g/personal/rkennedy_mnps_org/EuickG4Y9Z1Ig1i9gU2CYqcBzAI28jkiDF3hUZHgO3IEDw?e=vq4nCH"
                 ) -- hidden files
@@ -3994,15 +4058,13 @@ Form: I V C V C B C O]]
         if feedback_tab_mode == 5 and export_tab_mode == 2 then
             local white_color = reaper.ImGui_ColorConvertDouble4ToU32(1, 1, 1, 1)
             reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_Text(), white_color)
-            reaper.ImGui_Text(
-                ctx,
+            N2N_Lifecycle.mono_text(ctx,
                 "\nNumbers2Notes provides some support for exporting to OneMotion.Com's \nChord Player.\n"
             )
             reaper.ImGui_PopStyleColor(ctx)
             Link("https://www.onemotion.com/chord-player/")
             reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_Text(), white_color)
-            reaper.ImGui_Text(
-                ctx,
+            N2N_Lifecycle.mono_text(ctx,
                 '\nIt does not support exporting chords with inversions. Make sure to copy\nthe data from OneMotion\'s "Edit All" dialog with units set to "Beat."\n\n'
             )
             reaper.ImGui_PopStyleColor(ctx)
@@ -4013,7 +4075,7 @@ Form: I V C V C B C O]]
                 Export_OM()
             end
             reaper.ImGui_Dummy(ctx, 0, 0)
-            r.ImGui_InputTextMultiline(
+            N2N_Lifecycle.mono_input(
                 ctx,
                 "##onemotionoutput",
                 onemotionoutput,
@@ -4026,8 +4088,7 @@ Form: I V C V C B C O]]
         if feedback_tab_mode == 5 and export_tab_mode == 3 then
             local white_color = reaper.ImGui_ColorConvertDouble4ToU32(1, 1, 1, 1)
             reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_Text(), white_color)
-            reaper.ImGui_Text(
-                ctx,
+            N2N_Lifecycle.mono_text(ctx,
                 "\nNumbers2Notes provides some support for exporting to Chordsheet.Com's \nfree chord chart PDF creation service.\n\nA few things to keep in mind.\n\n  - Only quarter note changes are supported.\n  - Up to 8 chords per bar can be shown but no rhythms will be\n       indicated. Of course you can manually add them by writing\n       them on your print-outs.\n  - Custom links have a 2000 character limit, so very long chord\n       charts may not transfer in their entirety. You may wish to\n       render them in smaller chunks\n  - When you open the link you will need to save to see your PDF.\n  - Download to print.\n  - If you want to save your chord chart at Chordsheet.com, you\n       will need to sign up for their free membership.\n  - The owner of the site has been super cooperative. Please\n       support his efforts.\n\n"
             )
             reaper.ImGui_PopStyleColor(ctx)
@@ -4036,7 +4097,7 @@ Form: I V C V C B C O]]
                     export_ccc()
                 end
 
-                reaper.ImGui_Text(ctx, "\n\nYour custom link...\n\n")
+                N2N_Lifecycle.mono_text(ctx, "\n\nYour custom link...\n\n")
                 Link(ccclink)
             else
                 if r.ImGui_Button(ctx, "Create my custom link.", nil, nil) then
@@ -4048,9 +4109,10 @@ Form: I V C V C B C O]]
         if feedback_tab_mode == 6 then
             -- Match the existing feedback panel and retain its transparent child background.
             if r.ImGui_BeginChild(ctx, "##N2NTheoryScroll", 592, 620, 0) then
-                reaper.ImGui_Text(ctx, "Chord and Progression Popularity")
+                r.ImGui_PushFont(ctx,font)
+                r.ImGui_TextColored(ctx,0xECEFF4FF,"Chord and Progression Popularity")
                 reaper.ImGui_Separator(ctx)
-                reaper.ImGui_Text(ctx, "For more detailed, up-to-date information see:\n")
+                r.ImGui_TextColored(ctx,0xECEFF4FF,"For more detailed, up-to-date information see:\n")
                 Link("https://www.hooktheory.com/trends")
                 reaper.ImGui_Separator(ctx)
                 reaper.ImGui_Dummy(ctx, 4, 10)
@@ -4060,6 +4122,7 @@ Form: I V C V C B C O]]
                     else
                         chordlabler = musictheory.major_trend_table[itt][1]
                     end
+                    reaper.ImGui_PushStyleColor(ctx,r.ImGui_Col_Text(),0xECEFF4FF)
                     if chosentheorychord == itt then
                         if reaper.ImGui_RadioButton(ctx, chordlabler, true) then
                             chosentheorychord = itt
@@ -4069,6 +4132,7 @@ Form: I V C V C B C O]]
                             chosentheorychord = itt
                         end
                     end
+                    r.ImGui_PopStyleColor(ctx)
 
                     reaper.ImGui_SameLine(ctx)
                     the_root_colors = musictheory.root_colors[musictheory.major_trend_table[itt][4]]
@@ -4093,7 +4157,7 @@ Form: I V C V C B C O]]
                 reaper.ImGui_Dummy(ctx, 4, 10)
                 reaper.ImGui_Separator(ctx)
                 reaper.ImGui_Dummy(ctx, 4, 10)
-                reaper.ImGui_Text(ctx, musictheory.major_trend_table[chosentheorychord][1] .. " Moves to...")
+                r.ImGui_TextColored(ctx,0xECEFF4FF,musictheory.major_trend_table[chosentheorychord][1] .. " Moves to...")
                 next_chords = musictheory.major_trend_table[chosentheorychord][3]
                 for i1, v1 in pairs(next_chords) do
                     if string.len(v1[1]) == 1 then
@@ -4108,7 +4172,7 @@ Form: I V C V C B C O]]
 
                         reaper.ImGui_Text(ctx, "   ")
                         reaper.ImGui_SameLine(ctx)
-                        reaper.ImGui_Text(ctx, v1[1])
+                        r.ImGui_TextColored(ctx,0xECEFF4FF,v1[1])
                         reaper.ImGui_SameLine(ctx)
                         --reaper.ImGui_ProgressBar(ctx, musictheory.major_trend_table[itt][2] / 50, 500, 20, musictheory
                         rooty = string.gsub(v1[1], "m", "")
@@ -4121,11 +4185,11 @@ Form: I V C V C B C O]]
                             the_root_colors[3] * (1.0 / 255.0),
                             1
                         )
-                        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), thecolor)
+                        N2N_Lifecycle.push_musical_button(ctx,thecolor)
                         r.ImGui_Button(ctx, v1[2] .. "% of the time", v1[2] * 10, nil)
-                        reaper.ImGui_PopStyleColor(ctx, 1)
+                        r.ImGui_PopStyleColor(ctx, 4)
                     else
-                        reaper.ImGui_Text(ctx, followchordlable)
+                        r.ImGui_TextColored(ctx,0xECEFF4FF,followchordlable)
                         reaper.ImGui_SameLine(ctx)
                         --reaper.ImGui_ProgressBar(ctx, musictheory.major_trend_table[itt][2] / 50, 500, 20, musictheory
                         rooty = string.gsub(v1[1], "m", "")
@@ -4138,15 +4202,15 @@ Form: I V C V C B C O]]
                             the_root_colors[3] * (1.0 / 255.0),
                             1
                         )
-                        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), thecolor)
+                        N2N_Lifecycle.push_musical_button(ctx,thecolor)
                         r.ImGui_Button(ctx, v1[2] .. "% of the time", v1[2] * 10, nil)
-                        reaper.ImGui_PopStyleColor(ctx, 1)
+                        r.ImGui_PopStyleColor(ctx, 4)
                     end
                 end
                 r.ImGui_Dummy(ctx, 0, 16)
                 r.ImGui_Separator(ctx)
                 r.ImGui_Dummy(ctx, 0, 8)
-                reaper.ImGui_Text(ctx, "Classic Chord Progressions")
+                r.ImGui_TextColored(ctx,0xECEFF4FF,"Classic Chord Progressions")
                 reaper.ImGui_SameLine(ctx)
                 Link("https://www.hooktheory.com/theorytab/common-chord-progressions")
 
@@ -4154,10 +4218,10 @@ Form: I V C V C B C O]]
 
                 for i, v in pairs(musictheory.chains_table) do
                     reaper.ImGui_Separator(ctx)
-                    reaper.ImGui_Text(ctx, "       #" .. i .. ") " .. v[1])
+                    r.ImGui_TextColored(ctx,0xECEFF4FF,"       #" .. i .. ") " .. v[1])
 
                     thecolor = reaper.ImGui_ColorConvertDouble4ToU32(.95, .95, .95, 1)
-                    r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), thecolor)
+                    N2N_Lifecycle.push_musical_button(ctx,thecolor)
                     if i < 10 then
                         if r.ImGui_Button(ctx, "Add #" .. i .. "  -->", nil) then
                             insert_number_text("\n" .. v[2] .. "\n")
@@ -4168,7 +4232,7 @@ Form: I V C V C B C O]]
                         end
                     end
 
-                    reaper.ImGui_PopStyleColor(ctx, 1)
+                    r.ImGui_PopStyleColor(ctx, 4)
 
                     for ji, kv in pairs(v[3]) do
                         reaper.ImGui_SameLine(ctx)
@@ -4181,17 +4245,18 @@ Form: I V C V C B C O]]
                             the_root_colors[3] * (1.0 / 255.0),
                             1
                         )
-                        r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Button(), thecolor)
+                        N2N_Lifecycle.push_musical_button(ctx,thecolor)
                         r.ImGui_Button(ctx, kv[2], 44)
-                        reaper.ImGui_PopStyleColor(ctx, 1)
+                        r.ImGui_PopStyleColor(ctx, 4)
                     end
                 end
+                r.ImGui_PopFont(ctx)
                 r.ImGui_EndChild(ctx)
             end
         end
 
         if feedback_tab_mode == 8 and help_tab_mode == 1 then
-            r.ImGui_InputTextMultiline(
+            N2N_Lifecycle.mono_input(
                 ctx,
                 "##helpsample",
                 help.Sample_song,
@@ -4201,7 +4266,7 @@ Form: I V C V C B C O]]
             )
         end
         if feedback_tab_mode == 8 and help_tab_mode == 2 then
-            r.ImGui_InputTextMultiline(
+            N2N_Lifecycle.mono_input(
                 ctx,
                 "##helptemplate",
                 help.Template,
@@ -4211,7 +4276,7 @@ Form: I V C V C B C O]]
             )
         end
         if feedback_tab_mode == 8 and help_tab_mode == 3 then
-            r.ImGui_InputTextMultiline(
+            N2N_Lifecycle.mono_input(
                 ctx,
                 "##helpcode",
                 help.Code_help,
@@ -4221,7 +4286,7 @@ Form: I V C V C B C O]]
             )
         end
         if feedback_tab_mode == 8 and help_tab_mode == 4 then
-            r.ImGui_InputTextMultiline(
+            N2N_Lifecycle.mono_input(
                 ctx,
                 "##helpsection",
                 help.Section_help,
@@ -4231,7 +4296,7 @@ Form: I V C V C B C O]]
             )
         end
         if feedback_tab_mode == 8 and help_tab_mode == 5 then
-            r.ImGui_InputTextMultiline(
+            N2N_Lifecycle.mono_input(
                 ctx,
                 "##helpchord",
                 help.Chord_help,
@@ -4241,7 +4306,7 @@ Form: I V C V C B C O]]
             )
         end
         if feedback_tab_mode == 8 and help_tab_mode == 6 then
-            r.ImGui_InputTextMultiline(
+            N2N_Lifecycle.mono_input(
                 ctx,
                 "##helpsrhythm",
                 help.Rhythm_help,
@@ -4574,11 +4639,7 @@ Form: I V C V C B C O]]
                     
                     reaper.ImGui_SetCursorPosY(ctx, 18)
                     
-                    local luminance = (sec.r * 0.299) + (sec.g * 0.587) + (sec.b * 0.114)
-                    local text_col = (luminance < 0.55) and white_color or black_color
-                    
-                    reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_Text(), text_col)
-                    reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_Button(), reaper.ImGui_ColorConvertDouble4ToU32(sec.r, sec.g, sec.b, 1.0))
+                    N2N_Lifecycle.push_musical_button(ctx,reaper.ImGui_ColorConvertDouble4ToU32(sec.r, sec.g, sec.b, 1.0))
                     
                     local tw, th = reaper.ImGui_CalcTextSize(ctx, sec.raw_text)
                     local btn_w = math.max(34, tw + 16)
@@ -4589,7 +4650,7 @@ Form: I V C V C B C O]]
                         Jump_To_Region_Index(sec.region_idx, sec.raw_text, 0)
                     end
                     
-                    reaper.ImGui_PopStyleColor(ctx, 2)
+                    reaper.ImGui_PopStyleColor(ctx, 4)
                     
                     if not sec.is_missing and active_region_index == sec.region_idx then
                         reaper.ImGui_DrawList_AddRect(draw_list,cx+1,cy+1,cx+btn_w-1,cy+btn_height-1,0xFFFF4055,3,0,5)
@@ -4626,7 +4687,7 @@ Form: I V C V C B C O]]
         r.ImGui_End(ctx) -- Close the Main Window
     end -- THIS ENDS 'if visible then'
 
-    reaper.ImGui_PopStyleColor(ctx, 23)
+    Pop_N2N_Styles(ctx)
     r.ImGui_PopFont(ctx)
     if open then
         r.defer(IM_GUI_Loop)
@@ -8364,7 +8425,9 @@ function play_button_midi(v_in, play_root_in, do_glow)
         reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_Border(), Get_Glowing_Border_Color())
     end
 
+    r.ImGui_PushFont(ctx,font)
     r.ImGui_Button(ctx, btn_label, wx, hx)
+    r.ImGui_PopFont(ctx)
 
     if do_glow then
         reaper.ImGui_PopStyleColor(ctx, 1)
