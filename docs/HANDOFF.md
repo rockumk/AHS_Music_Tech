@@ -10,7 +10,7 @@ Open the existing checkout **work/audit** in the Codex workspace. Read [AGENTS.m
 |---|---|---|
 | Numbers2Notes | 2.0.23 with HISTORY | Same version plus absolute label and grid fix `27b9207` |
 | Harmony library | Original equal-count comparison | `b0f6503` handles octave-expanded grids. Both say 1.9.73 |
-| Topline | 6.2 | Development adds outward lower-corner arrows. Full-height movement and 5 px end handles from 20 px. Windows Lua hit and drawing tests passed, live REAPER check pending. |
+| Topline | 6.2 | Development adds outward lower-corner arrows. Full-height movement and 5 px end handles from 20 displayed pixels, recalculated at 3x in the zoom loupe and again on exit. Windows Lua hit and drawing tests passed, live REAPER check pending. |
 | Arp / Drum Arranger / Step | 12.4.23 / 7.8.28 / 0.1.21 | Same versions with slot wrap, cleanup coordination and 500 ms double-clicks |
 | Core | Mac 0.2.0 is bundled. Windows package pending | Local x64 development DLL, V2 inventory, session tracking, slot reports and [N2N Actions](../Extensions/N2NCore/README.md#n2n-actions-development) |
 

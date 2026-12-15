@@ -2867,13 +2867,13 @@ end
 
 
 local function draw_zoom_loupe(canvas_w, grid_bottom_y)
-  if not is_z_zoom_held() then return end
+  local zoom_x = state.note_view_scale(canvas_w,grid_bottom_y)
+  if zoom_x == 1 then return end
   local mx, my = gfx.mouse_x, gfx.mouse_y
   local left_x, right_x, top_area = state.keyboard_w, get_grid_right_x(canvas_w), get_top_area_y()
   local d = state.drag
   local is_grid_drag = d and (d.type == "create_batch" or d.type == "resize" or d.type == "resize_left" or d.type == "resize_division" or d.type == "move" or d.type == "node4_drag" or d.type == "h_paint")
   if not is_grid_drag and (mx < left_x or mx >= right_x or my < top_area or my >= grid_bottom_y) then return end
-  if (right_x - left_x) < 120 or (grid_bottom_y - top_area) < 80 then return end
 
   local size = state.loupe_size_pct / 100
   local lw = math.floor(math.min(532 * size, right_x - left_x - 8))
@@ -2882,7 +2882,6 @@ local function draw_zoom_loupe(canvas_w, grid_bottom_y)
   -- The loupe must cover the very first and last editable pixel rows.
   local ly = math.floor(clamp(my - lh * 0.5, top_area, grid_bottom_y - lh))
 
-  local zoom_x = 3.0
   local z_px_per_qn = state.px_per_qn * zoom_x
   local q_cursor = screen_x_to_qn(mx)
   local cx_buf = mx - lx
@@ -3746,7 +3745,14 @@ end
 
 -- At 20 visible pixels the two 5px handles leave 10px for moving.
 state.split_note_width = 20
-local function find_note_at(sx, sy)
+function state.note_view_scale(canvas_w,grid_bottom_y)
+  if not is_z_zoom_held() or get_grid_right_x(canvas_w)-state.keyboard_w<120
+      or grid_bottom_y-get_top_area_y()<80 then return 1 end
+  return 3
+end
+
+local function find_note_at(sx, sy, project_x)
+  project_x=project_x or qn_to_screen_x
   local hh = get_note_visual_h() * 0.5 + 2
   -- Prefer the visible note over the small horizontal hit slop of neighbors.
   -- This matters for adjacent notes and minimum-width notes.
@@ -3756,8 +3762,8 @@ local function find_note_at(sx, sy)
       local n = state.notes[i]
       local cy = pitch_center_screen_y(n.pitch)
       if sy >= cy - hh and sy <= cy + hh then
-        local x1 = qn_to_screen_x(n.start_qn) + (state.note_pad_l or 0)
-        local x2 = math.max(x1+4, qn_to_screen_x(n.end_qn) - (state.note_pad_r or 0))
+        local x1 = project_x(n.start_qn) + (state.note_pad_l or 0)
+        local x2 = math.max(x1+4, project_x(n.end_qn) - (state.note_pad_r or 0))
         if sx >= x1-slop and sx <= x2+slop then
           local width=x2-x1
           local narrow=width<state.split_note_width
@@ -3775,18 +3781,25 @@ end
 
 -- The common hit test for hover feedback and note editing. A genuine shared
 -- boundary has priority over the two individual resize handles.
-function state.find_note_edit_at(sx,sy)
-  local n,edge=find_note_at(sx,sy)
+function state.find_note_edit_at(sx,sy,canvas_w,grid_bottom_y)
+  -- Magnify time around the pointer. Padding and handles stay in screen pixels.
+  local px=state.px_per_qn*state.note_view_scale(canvas_w,grid_bottom_y)
+  local project_x=qn_to_screen_x
+  if px~=state.px_per_qn then
+    local cursor_qn=screen_x_to_qn(sx)
+    project_x=function(qn) return sx+(qn-cursor_qn)*px end
+  end
+  local n,edge=find_note_at(sx,sy,project_x)
   if not n or edge=="body" or edge=="none" then return n,edge end
   local q=edge=="left" and n.start_qn or n.end_qn
-  local tol=math.min(5,math.max(1.5,(n.end_qn-n.start_qn)*state.px_per_qn*0.25))
-  if math.abs(sx-qn_to_screen_x(q))<=tol then
+  local tol=math.min(5,math.max(1.5,(n.end_qn-n.start_qn)*px*0.25))
+  if math.abs(sx-project_x(q))<=tol then
     for i=#state.notes,1,-1 do
       local other=state.notes[i]
       if other~=n and other.pitch==n.pitch then
         local oq=edge=="left" and other.end_qn or other.start_qn
-        local otol=math.min(5,math.max(1.5,(other.end_qn-other.start_qn)*state.px_per_qn*0.25))
-        if math.abs(oq-q)<=1e-5 and math.abs(sx-qn_to_screen_x(oq))<=otol then
+        local otol=math.min(5,math.max(1.5,(other.end_qn-other.start_qn)*px*0.25))
+        if math.abs(oq-q)<=1e-5 and math.abs(sx-project_x(oq))<=otol then
           if edge=="left" then return other,"division",n end
           return n,"division",other
         end
@@ -3820,7 +3833,7 @@ function state.update_note_edit_hover(canvas_w,grid_bottom_y)
   local mx,my=gfx.mouse_x,gfx.mouse_y
   if mx<state.keyboard_w or mx>=get_grid_right_x(canvas_w) or my<get_top_area_y() or my>=grid_bottom_y then return end
   if find_curve_handle_at(mx,my) then return end
-  local n,edge,other=state.find_note_edit_at(mx,my)
+  local n,edge,other=state.find_note_edit_at(mx,my,canvas_w,grid_bottom_y)
   if n and edge~="none" then state.note_edit_hover={note=n,edge=edge,other=other} end
 end
 
@@ -4263,7 +4276,7 @@ local function handle_mouse()
           state.drag=d; state.paint_harmony_range(d,q,q+snap_step); state.status_msg="Harmonic planning: paint"
         end
       else
-        local hit_note, hit_edge, joint_note = state.find_note_edit_at(mx, my)
+        local hit_note, hit_edge, joint_note = state.find_note_edit_at(mx,my,canvas_w,grid_bottom_y)
         if hit_note and hit_edge=="division" and joint_note then
           push_undo(); if not shift then deselect_all() end
           hit_note.selected=true; joint_note.selected=true
