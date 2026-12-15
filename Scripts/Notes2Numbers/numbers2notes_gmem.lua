@@ -1619,13 +1619,13 @@ local function draw_synth_patch_menu(ctx,track,fx,family)
         r.ImGui_EndPopup(ctx)
     end
 end
-function export.DrawTracks(ctx,font,open_topline)
+function export.DrawTracks(ctx,font,open_topline,ui_font)
     local r=reaper
     local percent=TRACK_SCALE_DEFAULT
     local main_x,main_y=r.ImGui_GetWindowPos(ctx)
     local main_w,main_h=r.ImGui_GetWindowSize(ctx)
     local scale=percent/100
-    local normal_font=track_fonts[percent]
+    local normal_font=ui_font or track_fonts[percent]
     local small_font=track_small_fonts[percent] or font
     local function px(n) return math.max(1,math.floor(n*scale+.5)) end
     export.PublishTrackIdentity(false)
@@ -1665,8 +1665,9 @@ function export.DrawTracks(ctx,font,open_topline)
     local track_gap=math.max(1,math.floor(4*percent/170+.5))
     r.ImGui_PushStyleVar(ctx,r.ImGui_StyleVar_ItemSpacing(),track_gap,track_gap)
     r.ImGui_PushStyleVar(ctx,r.ImGui_StyleVar_FramePadding(),px(2),0)
-    -- The monospace font's visible glyphs sit above its line-box center.
-    r.ImGui_PushStyleVar(ctx,r.ImGui_StyleVar_ButtonTextAlign(),.5,.85)
+    -- Modern UI fonts use centered labels; retain legacy alignment for older callers.
+    local text_y=ui_font and .5 or .85
+    r.ImGui_PushStyleVar(ctx,r.ImGui_StyleVar_ButtonTextAlign(),.5,text_y)
     r.ImGui_PushStyleVar(ctx,r.ImGui_StyleVar_WindowPadding(),4,4)
     r.ImGui_PushStyleColor(ctx,r.ImGui_Col_ChildBg(),0x000000FF)
     local row_height=math.floor(px(14)*.75+.5)
@@ -1722,7 +1723,7 @@ function export.DrawTracks(ctx,font,open_topline)
                 r.ImGui_PushStyleColor(ctx,r.ImGui_Col_ButtonHovered(),color(math.min(1,t.r+.12),math.min(1,t.g+.12),math.min(1,t.b+.12)))
                 r.ImGui_PushStyleColor(ctx,r.ImGui_Col_ButtonActive(),color(t.r*.85,t.g*.85,t.b*.85))
                 r.ImGui_PushStyleColor(ctx,r.ImGui_Col_Text(),lum>.55 and 0x101010FF or 0xFFFFFFFF)
-                r.ImGui_PushStyleVar(ctx,r.ImGui_StyleVar_ButtonTextAlign(),0,.85)
+                r.ImGui_PushStyleVar(ctx,r.ImGui_StyleVar_ButtonTextAlign(),0,text_y)
                 if r.ImGui_Button(ctx,label,namew,row_height) then
                     r.SetOnlyTrackSelected(t.track)
                     r.TrackList_AdjustWindows(false)
