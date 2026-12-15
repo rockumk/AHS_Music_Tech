@@ -1,8 +1,8 @@
 -- @description Numbers2Notes
--- @version 2.0.26
+-- @version 2.0.27
 -- @author Rock Kennedy
 -- @about
---   # Numbers2Notes 2.0.26
+--   # Numbers2Notes 2.0.27
 --   Nashville Number System Style Chord Charting for Reaper.
 --   Now includes automated setup wizard and non-destructive track handling.
 --   On macOS, includes signed and Apple-notarized N2N Core 0.2.0.
@@ -20,6 +20,7 @@
 --   [darwin-arm64 extension] reaper_n2n_core.dylib https://github.com/rockumk/AHS_Music_Tech/releases/download/n2n-core-v0.2.0/reaper_n2n_core.dylib
 
 -- @changelog
+--   + Preserve musical button colors on hover and press; two-pane History browser.
 --   + Default to Arial 14 for the interface, including Tracks headers.
 --   + Temporary Font menu for live interface family and size comparisons.
 --   + Separate UI and chart fonts; improve button and panel text contrast.
@@ -1060,12 +1061,31 @@ end
 -- Preserve semantic chord/section colors. Hover/press colors must keep the
 -- same foreground readable rather than inheriting a bright global hover.
 function N2N_Lifecycle.push_musical_button(context,color)
-    local fg = N2N_Lifecycle.foreground(color,0x506070FF)
-    local dark = fg == 0x000000FF
+    local bg=0x506070FF
+    local fg=N2N_Lifecycle.foreground(color,bg)
+    local alpha=(color & 0xFF)/255
+    -- Work from the visible color, including translucent out-of-key chords.
+    local function tint(target,amount)
+        local out=0xFF
+        for _,shift in ipairs({24,16,8}) do
+            local c=((color >> shift)&0xFF)*alpha+((bg >> shift)&0xFF)*(1-alpha)
+            local v=math.floor(c+(target-c)*amount+.5)
+            out=out | (v << shift)
+        end
+        return out
+    end
+    local hover=tint(255,.18)
+    if N2N_Lifecycle.foreground(hover,bg)~=fg then
+        hover=tint(0,.16)
+    end
+    local active=tint(0,.25)
+    if N2N_Lifecycle.foreground(active,bg)~=fg then
+        active=tint(255,.30)
+    end
     r.ImGui_PushStyleColor(context,r.ImGui_Col_Text(),fg)
     r.ImGui_PushStyleColor(context,r.ImGui_Col_Button(),color)
-    r.ImGui_PushStyleColor(context,r.ImGui_Col_ButtonHovered(),dark and 0xD4EAF5FF or 0x344A61FF)
-    r.ImGui_PushStyleColor(context,r.ImGui_Col_ButtonActive(),dark and 0xB6D9E9FF or 0x27394BFF)
+    r.ImGui_PushStyleColor(context,r.ImGui_Col_ButtonHovered(),hover)
+    r.ImGui_PushStyleColor(context,r.ImGui_Col_ButtonActive(),active)
 end
 
 -- Dark dialogs are deliberately distinct from the light main controls.
@@ -1798,6 +1818,7 @@ do
     local previous, saved, owner, next_check = nil, nil, nil, 0
     local list, view, index, selected, filter = {}, 1, 1, nil, ""
     local views = {"All Charts", "This Project", "Saved Files"}
+    local extra_files = {} -- Explicitly browsed files, for this session only.
     local function project()
         local p, path = r.EnumProjects(-1,"")
         if not path or path=="" then return session..tostring(p) end
@@ -1873,6 +1894,7 @@ do
         local tmp=path.."."..session..".tmp"
         if not write(tmp,record) or not os.rename(tmp,path) then os.remove(tmp);return false end
         previous=data
+        H.refresh=true
         -- Only retire verified snapshots in our private directory. Never prune .txt charts.
         for i=100,#names do
             local old=base.."/"..names[i]
@@ -2005,16 +2027,24 @@ do
         if selected.lyrics~="" then selected.preview=selected.preview.."\n\nLyrics\n"..selected.lyrics end
         if selected.notes~="" then selected.preview=selected.preview.."\n\nNotes\n"..selected.notes end
     end
-    local function rebuild()
+    local function rebuild(preferred_path)
         H.refresh=false
+        local old_path=preferred_path or (list[index] and list[index].path)
+        local query=filter:lower()
         list={}
         if view==3 then
-            for _,name in ipairs(files(charts,"%.[Tt][Xx][Tt]$")) do
-                if name:lower():find(filter:lower(),1,true) then
+            local seen={}
+            local function add(name,path)
+                if not seen[path] and name:lower():find(query,1,true) then
+                    seen[path]=true
                     local stamp=name:match("(%d%d%d%d%-%d%d%-%d%d %d%d%-%d%d%-%d%d)") or ""
-                    list[#list+1]={name=name,path=charts.."/"..name,order=stamp..name}
+                    list[#list+1]={name=name,path=path,order=stamp..name}
                 end
             end
+            for _,name in ipairs(files(charts,"%.[Tt][Xx][Tt]$")) do
+                add(name,charts.."/"..name)
+            end
+            for path,name in pairs(extra_files) do add(name,path) end
             table.sort(list,function(a,b) return a.order>b.order end)
         else
             local key=project()
@@ -2023,11 +2053,29 @@ do
                 local c,who=unpack_snapshot(read(path))
                 if c and (view==1 or who==key) then
                     local stamp=name:gsub("^n2n_(%d%d%d%d)(%d%d)(%d%d)(%d%d)(%d%d)(%d%d)_.*","%1-%2-%3  %4:%5:%6")
-                    list[#list+1]={name=stamp,path=path}
+                    local title=field(c.header,"Title")
+                    if title=="" then title="Untitled chart" end
+                    if (title.." "..stamp):lower():find(query,1,true) then
+                        list[#list+1]={name=title,stamp=stamp,path=path}
+                    end
                 end
             end
         end
-        choose(1)
+        local next_index=1
+        for i,entry in ipairs(list) do
+            if entry.path==old_path then next_index=i; break end
+        end
+        choose(next_index)
+    end
+    -- Truncate only the display label, never a file path or chart text.
+    local function fit_label(label,width)
+        label=label:gsub("##","# #"):gsub("[%c]"," ")
+        if r.ImGui_CalcTextSize(ctx,label)<=width then return label end
+        while #label>0 and r.ImGui_CalcTextSize(ctx,label.."…")>width do
+            local ok,p=pcall(utf8.offset,label,-1)
+            label=label:sub(1,(ok and p or #label)-1)
+        end
+        return label.."…"
     end
     local function needs_save()
         return not saved or saved.data~=pack(current()) or read(saved.path)~=saved.bytes
@@ -2064,33 +2112,106 @@ do
     end
     function H.draw()
         if H.refresh then rebuild() end
-        for i,name in ipairs(views) do
-            if i>1 then r.ImGui_SameLine(ctx) end
-            r.ImGui_PushStyleColor(ctx,r.ImGui_Col_Text(),0xECEFF4FF)
-            if r.ImGui_RadioButton(ctx,name,view==i) then view=i;rebuild() end
-            r.ImGui_PopStyleColor(ctx)
-        end
-        if view==3 then
-            r.ImGui_SetNextItemWidth(ctx,380)
-            local changed,s=r.ImGui_InputText(ctx,"##Search file names",filter)
+        local full_width=r.ImGui_GetContentRegionAvail(ctx)
+        local gap=8
+        local left_width=math.min(375,math.floor(full_width*.32))
+        local right_width=math.max(1,full_width-left_width-gap)
+        local height=618
+        local border=r.ImGui_ChildFlags_Borders and r.ImGui_ChildFlags_Borders()
+            or r.ImGui_ChildFlags_Border and r.ImGui_ChildFlags_Border() or true
+
+        -- Browser pane: scope, search, browse, and a conventional scrollable file list.
+        r.ImGui_PushStyleColor(ctx,r.ImGui_Col_ChildBg(),0x344454FF)
+        if r.ImGui_BeginChild(ctx,"##HistoryBrowser",left_width,height,border) then
+            r.ImGui_TextColored(ctx,0xECEFF4FF,"Chart History")
+            for i,name in ipairs(views) do
+                if i>1 then r.ImGui_SameLine(ctx) end
+                r.ImGui_PushStyleColor(ctx,r.ImGui_Col_Text(),0xECEFF4FF)
+                if r.ImGui_RadioButton(ctx,name,view==i) then
+                    if view~=i then view=i; list={}; choose(1); rebuild() end
+                end
+                r.ImGui_PopStyleColor(ctx)
+            end
+            local search_width=r.ImGui_GetContentRegionAvail(ctx)
+            r.ImGui_SetNextItemWidth(ctx,math.max(40,search_width-86))
+            local changed,value=r.ImGui_InputTextWithHint(ctx,"##history_search","Search charts...",filter)
+            if changed then filter=value; rebuild() end
             r.ImGui_SameLine(ctx)
-            r.ImGui_TextColored(ctx,0xECEFF4FF,"Search file names")
-            if changed then filter=s;rebuild() end
+            if r.ImGui_Button(ctx,"Browse...",78,0) then
+                local ok,path=r.GetUserFileNameForRead(charts.."/","Preview a saved chord chart","txt")
+                if ok and path and path~="" then
+                    path=path:gsub("\\","/")
+                    extra_files[path]=path:match("([^/]+)$") or path
+                    view,filter=3,""
+                    rebuild(path)
+                end
+            end
+            r.ImGui_TextColored(ctx,0xD2DCE6FF,("%d %s"):format(#list,#list==1 and "chart" or "charts"))
+            r.ImGui_SameLine(ctx)
+            if r.ImGui_SmallButton(ctx,"Refresh") then rebuild() end
+            r.ImGui_Separator(ctx)
+
+            r.ImGui_PushStyleColor(ctx,r.ImGui_Col_ChildBg(),0x263544FF)
+            r.ImGui_PushStyleColor(ctx,r.ImGui_Col_Text(),0xF0F4F8FF)
+            r.ImGui_PushStyleColor(ctx,r.ImGui_Col_Header(),0x365E83FF)
+            r.ImGui_PushStyleColor(ctx,r.ImGui_Col_HeaderHovered(),0x466C8BFF)
+            r.ImGui_PushStyleColor(ctx,r.ImGui_Col_HeaderActive(),0x284A69FF)
+            if r.ImGui_BeginChild(ctx,"##HistoryResults",0,0,0) then
+                local width=r.ImGui_GetContentRegionAvail(ctx)-12
+                for i,entry in ipairs(list) do
+                    r.ImGui_PushID(ctx,entry.path)
+                    local label=fit_label(entry.name,width)
+                    if entry.stamp then label=label.."\n"..entry.stamp end
+                    if r.ImGui_Selectable(ctx,label.."##history_file",i==index) then choose(i) end
+                    if r.ImGui_IsItemHovered(ctx) then
+                        r.ImGui_SetTooltip(ctx,entry.name..(entry.stamp and "\n"..entry.stamp or "").."\n"..entry.path)
+                    end
+                    r.ImGui_PopID(ctx)
+                end
+                if #list==0 then r.ImGui_Text(ctx,"No matching charts.") end
+                r.ImGui_EndChild(ctx)
+            end
+            r.ImGui_PopStyleColor(ctx,5)
+            r.ImGui_EndChild(ctx)
         end
-        if button("Back",index<#list) then choose(index+1) end
-        r.ImGui_SameLine(ctx)
-        if button("Forward",index>1) then choose(index-1) end
-        r.ImGui_SameLine(ctx)
-        r.ImGui_TextColored(ctx,0xECEFF4FF,("%d of %d"):format(#list==0 and 0 or index,#list))
-        r.ImGui_SameLine(ctx)
-        if button("Load Chart",selected and not render_co) then
-            if needs_save() then
-                H.pending=selected
-                r.ImGui_OpenPopup(ctx,"Save your current chart first")
-            else load_chart(selected) end
+        r.ImGui_PopStyleColor(ctx)
+
+        r.ImGui_SameLine(ctx,nil,gap)
+        -- Preview pane: selecting a file never modifies the working chart.
+        r.ImGui_PushStyleColor(ctx,r.ImGui_Col_ChildBg(),0x344454FF)
+        if r.ImGui_BeginChild(ctx,"##HistoryPreviewPane",right_width,height,border) then
+            local entry=list[index]
+            local width=r.ImGui_GetContentRegionAvail(ctx)
+            r.ImGui_TextColored(ctx,0xECEFF4FF,entry and fit_label(entry.name,width-4) or "Chart Preview")
+            if entry and r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx,entry.path) end
+            r.ImGui_TextColored(ctx,0xD2DCE6FF,entry and (entry.stamp or "Saved file") or "Select a chart to preview")
+            r.ImGui_Separator(ctx)
+            local empty=entry and "This file could not be read. Try another chart." or
+                (view==3 and "No matching chart files." or "No snapshots yet. Try Saved Files for earlier charts.")
+            local w,h=r.ImGui_GetContentRegionAvail(ctx)
+            local footer=r.ImGui_GetFrameHeightWithSpacing(ctx)*2+6
+            N2N_Lifecycle.mono_input(ctx,"##history_preview_"..(entry and entry.path or "empty"),
+                selected and selected.preview or empty,w,math.max(40,h-footer),r.ImGui_InputTextFlags_ReadOnly())
+            if button("Load Chart",selected and not render_co) then
+                if needs_save() then H.pending=selected; H.ask_to_load=true
+                else load_chart(selected) end
+            end
+            r.ImGui_SameLine(ctx)
+            if button("Save As...",selected~=nil) then
+                if save_as(selected) then H.refresh=true end
+            end
+            r.ImGui_SameLine(ctx)
+            r.ImGui_TextColored(ctx,0xD2DCE6FF,"Read-only preview")
+            if H.failed then r.ImGui_TextColored(ctx,0xFFD0A0FF,"History could not save a copy. Use File > Save as...") end
+            r.ImGui_EndChild(ctx)
         end
-        r.ImGui_SameLine(ctx)
-        if button("Save As...",selected~=nil) then save_as(selected) end
+        r.ImGui_PopStyleColor(ctx)
+
+        -- Keep the existing save-before-load protection, outside either child.
+        if H.ask_to_load then
+            H.ask_to_load=false
+            r.ImGui_OpenPopup(ctx,"Save your current chart first")
+        end
         if r.ImGui_BeginPopupModal(ctx,"Save your current chart first",nil,r.ImGui_WindowFlags_AlwaysAutoResize()) then
             r.ImGui_Text(ctx,"Save the chart you're working on before loading this one.")
             if r.ImGui_Button(ctx,"Save and Load") then
@@ -2102,17 +2223,6 @@ do
             if r.ImGui_Button(ctx,"Cancel") then H.pending=nil;r.ImGui_CloseCurrentPopup(ctx) end
             r.ImGui_EndPopup(ctx)
         end
-        if H.failed then r.ImGui_TextColored(ctx,0xECEFF4FF,"History could not save a copy. Use File > Save as...") end
-        local entry=list[index]
-        if entry then
-            local label=entry.name
-            if #label>72 then label=label:sub(1,69):gsub("[\194-\244][\128-\191]*$","").."..." end
-            r.ImGui_TextColored(ctx,0xECEFF4FF,label)
-        end
-        local empty=entry and "This file could not be read. Try another chart." or
-            (view==3 and "No matching chart files." or "No snapshots yet. Try Saved Files for earlier charts.")
-        N2N_Lifecycle.mono_input(ctx,"##history_preview"..view.."_"..index,selected and selected.preview or empty,
-            685,view==3 and 485 or 515,r.ImGui_InputTextFlags_ReadOnly())
     end
 end
 -- End HISTORY
@@ -3049,9 +3159,12 @@ function IM_GUI_Loop()
         end
 
         reaper.ImGui_EndGroup(ctx) -- THIS CLOSES THE LEFT PANEL!
-        r.ImGui_SameLine(ctx)
-
-        reaper.ImGui_BeginGroup(ctx) -- THIS STARTS THE RIGHT PANEL!
+        -- History temporarily occupies both editor panels, but the menu bar
+        -- and transport remain available. Retain feedback tab selection.
+        if charting_tab_mode~=8 then
+            r.ImGui_SameLine(ctx)
+            reaper.ImGui_BeginGroup(ctx) -- THIS STARTS THE RIGHT PANEL!
+        end
 
         if r.ImGui_BeginMenuBar(ctx) then
             if r.ImGui_BeginMenu(ctx, "Window") then
@@ -3263,6 +3376,7 @@ Form: I V C V C B C O]]
             r.ImGui_EndMenuBar(ctx)
         end
 
+        if charting_tab_mode~=8 then
         reaper.ImGui_Dummy(ctx, 0, 2) -- Adjust this number to push the Right tabs down!
 
         if r.ImGui_BeginTabBar(ctx, "Feedback", r.ImGui_TabBarFlags_None()) then
@@ -4517,6 +4631,7 @@ Form: I V C V C B C O]]
         end
 
         reaper.ImGui_EndGroup(ctx) -- THIS CLOSES THE RIGHT PANEL
+        end -- History uses the full editor width
 
         -- ==============================================================
         -- FULL WIDTH ACTION BUTTONS & MINI TRANSPORT
@@ -4692,8 +4807,7 @@ Form: I V C V C B C O]]
                     end
                     
                     reaper.ImGui_SetCursorPosY(ctx, 2)
-                    reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_Button(), 0xAAAAAAFF)
-                    reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_Text(), 0x000000FF)
+                    N2N_Lifecycle.push_musical_button(ctx,0xAAAAAAFF)
                     reaper.ImGui_PushStyleVar(ctx, reaper.ImGui_StyleVar_FramePadding(), 0, 0)
                     reaper.ImGui_PushFont(ctx, fontsmall)
                     
@@ -4704,7 +4818,7 @@ Form: I V C V C B C O]]
                     
                     reaper.ImGui_PopFont(ctx)
                     reaper.ImGui_PopStyleVar(ctx, 1)
-                    reaper.ImGui_PopStyleColor(ctx, 2)
+                    reaper.ImGui_PopStyleColor(ctx, 4)
                     
                     reaper.ImGui_SetCursorPosY(ctx, 18)
                     
