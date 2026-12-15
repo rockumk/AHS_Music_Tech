@@ -1,8 +1,8 @@
 -- @description Numbers2Notes
--- @version 2.0.25
+-- @version 2.0.26
 -- @author Rock Kennedy
 -- @about
---   # Numbers2Notes 2.0.25
+--   # Numbers2Notes 2.0.26
 --   Nashville Number System Style Chord Charting for Reaper.
 --   Now includes automated setup wizard and non-destructive track handling.
 --   On macOS, includes signed and Apple-notarized N2N Core 0.2.0.
@@ -20,6 +20,7 @@
 --   [darwin-arm64 extension] reaper_n2n_core.dylib https://github.com/rockumk/AHS_Music_Tech/releases/download/n2n-core-v0.2.0/reaper_n2n_core.dylib
 
 -- @changelog
+--   + Default to Arial 14 for the interface, including Tracks headers.
 --   + Temporary Font menu for live interface family and size comparisons.
 --   + Separate UI and chart fonts; improve button and panel text contrast.
 --   + HISTORY previews, saved chart search and save-before-load recovery.
@@ -953,11 +954,11 @@ end
 
 local font, fontsmall -- Existing monospaced chart and miniature annotation fonts.
 -- Keep the additional handle on the existing lifecycle table (Lua local limit).
-N2N_Lifecycle.ui_family = (os_name:match("OSX") or os_name:match("macOS")) and "Helvetica Neue"
-    or (os_name:match("Win") and "Segoe UI" or "sans-serif")
+N2N_Lifecycle.ui_family = "Arial"
 -- Temporary visual evaluation controls. Do not persist to project or ExtState.
-N2N_Lifecycle.ui_default_family = N2N_Lifecycle.ui_family
-N2N_Lifecycle.ui_size = font_size
+N2N_Lifecycle.ui_default_family = "Arial"
+N2N_Lifecycle.ui_default_size = 14
+N2N_Lifecycle.ui_size = N2N_Lifecycle.ui_default_size
 
 function N2N_Lifecycle.init_ui_fonts(context)
     local L = N2N_Lifecycle
@@ -966,7 +967,9 @@ function N2N_Lifecycle.init_ui_fonts(context)
     local alternate = os_name:match("Win") and "Tahoma" or "Helvetica"
     -- Attach every candidate before the first frame; switching fonts never
     -- changes the atlas while drawing, or recreates the chart editor.
-    for _,family in ipairs({L.ui_default_family,"Arial","Verdana",alternate,"sans-serif",font_name}) do
+    local native = (os_name:match("OSX") or os_name:match("macOS")) and "Helvetica Neue"
+        or (os_name:match("Win") and "Segoe UI" or "sans-serif")
+    for _,family in ipairs({L.ui_default_family,native,"Verdana",alternate,"sans-serif",font_name}) do
         if not L.ui_fonts[family] then
             local sizes = {}
             L.ui_fonts[family] = sizes
@@ -1013,9 +1016,9 @@ function N2N_Lifecycle.draw_font_menu(context)
         r.ImGui_EndMenu(context)
     end
     r.ImGui_Separator(context)
-    local default=L.ui_fonts[L.ui_default_family][font_size]
+    local default=L.ui_fonts[L.ui_default_family][L.ui_default_size]
     if r.ImGui_MenuItem(context,"Reset to default",nil,false,default~=nil) then
-        L.ui_family,L.ui_size,L.ui_font=L.ui_default_family,font_size,default
+        L.ui_family,L.ui_size,L.ui_font=L.ui_default_family,L.ui_default_size,default
     end
     r.ImGui_EndMenu(context)
 end
@@ -3385,7 +3388,7 @@ Form: I V C V C B C O]]
             end
         end
         if feedback_tab_mode == 11 then
-            gmem_export.DrawTracks(ctx, fontsmall, Open_N2N_Topline_Editor)
+            gmem_export.DrawTracks(ctx, fontsmall, Open_N2N_Topline_Editor, N2N_Lifecycle.ui_font)
         end
         if feedback_tab_mode == 13 then
             r.ImGui_Dummy(ctx,0,8)
