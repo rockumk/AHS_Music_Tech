@@ -1,6 +1,14 @@
 # Numbers2Notes | Build, distribution and verification
 [Decision brief](ROADMAP.md) · [Architecture](ARCHITECTURE.md) · [Protocol reference](GMEM_PROTOCOL.md)
 
+## Phase 1 consolidation
+
+16 December 2026 · Development 08811a6 plus production 37a5a53. Help and the index follow production. All three JSFX declare copy/paste/clear in @init and retain development slot and click behavior. The @serialize bodies match pre-merge development. No new native features were introduced.
+
+Windows checks passed using the existing Release build and Lua 5.4.8. Four CTest cases covered foundation, extracted sequencer EEL, full and limited simulated Windows hosts. Five Lua fixtures covered the updated HISTORY browser including search and save failures, Topline zoom, key rendering, slot cleanup and Arp/Drum pattern-set transfers. The old HISTORY mock could not draw the new browser and was updated to select rows. Syntax checks covered the hub, Help, gmem and Topline.
+
+**Live checks pending.** On Windows and Apple Silicon, plus Intel Mac where supported, use disposable older and new projects. Check all three effects compile, copy/paste/clear, saved patterns after reopening, single and full transfers including Step, duplicate/delete/undo, tab changes and 500 ms section double-clicks. Verify HISTORY previews leave the draft intact, cancellation preserves it and confirmed loads restore it. Check F Relative and Absolute with Topline and both grids. Toggle Z on a narrow note and verify full-height center movement only when wide. Avoid Full Recompile. Record host and build versions, results and failures. Do not infer live success from fixtures.
+
 ## Checkpoint · 14 December 2026
 
 [Production 8a31929](https://github.com/rockumk/AHS_Music_Tech/commit/8a3192941364502d22d8a8aae24d1d1d78aefad9) includes [HISTORY and Topline 6.2](https://github.com/rockumk/AHS_Music_Tech/commit/af9085cac7bddfffbc93301d830ddd87ec77369c). ReaPack [indexed 2.0.23 and 6.2](https://github.com/rockumk/AHS_Music_Tech/commit/a8fb469efd64a6a60e72b21e7dc3725b797ec86b). The release validation initially treated two Lua tests as packages. Adding `-- @noindex` fixed it. Both [check](https://github.com/rockumk/AHS_Music_Tech/actions/runs/49411864068) and [deploy](https://github.com/rockumk/AHS_Music_Tech/actions/runs/49411863293) passed at 8a31929. The older failure below is historical. Preserve the exclusion on future Lua fixtures.

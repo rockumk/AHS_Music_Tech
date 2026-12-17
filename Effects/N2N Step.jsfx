@@ -1,9 +1,9 @@
 desc: N2N Step
-version: 0.1.21
-changelog: Add pattern ruler menu, safe bar/pattern transposition.
+version: 0.1.22
+changelog: Fix macOS JSFX compilation by declaring pattern operations in @init.
 author: Rock Kennedy
 about:
-  # N2N Step v0.1.21 -
+  # N2N Step v0.1.22 -
   GMEM song-form following, independent power switch, and pattern library.
 
 
@@ -1725,6 +1725,39 @@ function show_pattern_library(t) local(base,rev,count,k,j,n,addr,builtins,first_
     );
 );
 
+// Pattern operations: declare in @init for cross-section compiler compatibility.
+function n2n_copy_pattern() (
+    memcpy(copy_tab_v_buf, curr_pat_v_ptr, vel_stride_tab);
+        memcpy(copy_tab_g_buf, curr_pat_g_ptr, vel_stride_tab);
+        memcpy(copy_tab_l_buf, curr_pat_l_ptr, vel_stride_tab);
+        cp_valid = 1; cp_mute = mem[tab_mute_base + t_e]; cp_bars = eff_bars(mem[ui_edit_tab]);
+        cp_sub = eff_sub(mem[ui_edit_tab]); cp_hum = eff_hum(mem[ui_edit_tab]);
+        cp_sw = eff_swing(mem[ui_edit_tab]); cp_half = eff_half(mem[ui_edit_tab]);
+);
+function n2n_paste_pattern() (
+    cp_valid ? (
+    memcpy(curr_pat_v_ptr, copy_tab_v_buf, vel_stride_tab);
+        memcpy(curr_pat_g_ptr, copy_tab_g_buf, vel_stride_tab);
+        memcpy(curr_pat_l_ptr, copy_tab_l_buf, vel_stride_tab);
+        cp_valid ? (
+            act_t = mem[ui_edit_tab];
+            mem[tab_mute_base + act_t] = cp_mute; mem[bars_ov_base+act_t] = cp_bars;
+            mem[subdiv_ov_base+act_t] = (cp_sub==8?0:cp_sub==12?1:cp_sub==16?2:cp_sub==24?3:4);
+            mem[hum_ov_base+act_t] = cp_hum; mem[swing_ov_base+act_t] = cp_sw; mem[half_speed_ov_base+act_t] = cp_half;
+            scan_active_tab(); needs_tab_update = 1;
+        );
+    );
+);
+function n2n_clear_pattern() (
+    memset(curr_pat_g_ptr, 0, vel_stride_tab); memset(curr_pat_v_ptr, 0, vel_stride_tab); memset(curr_pat_l_ptr, 0, vel_stride_tab);
+        mem[tab_mute_base+t_e]=0;
+        check_tab_population(t_e); flush_inventory_to_gmem(); needs_tab_update=1;
+        fb_tab=get_active_fallback(t_e); is_ghosting=(fb_tab!=t_e);
+        fb_pat_v_ptr=vel_base+fb_tab*vel_stride_tab;
+        fb_pat_g_ptr=grid_base+fb_tab*vel_stride_tab;
+        fb_pat_l_ptr=step_len_base+fb_tab*vel_stride_tab;
+);
+
 @serialize
 preserved_id = slider5; 
 
@@ -2540,37 +2573,6 @@ function rect(x,y,w,h,r,g,b,a) ( gfx_set(r,g,b,a); gfx_rect(x,y,w,h); );
 // Pixel-aligned cumulative boundaries. Round edges, never independent
 // widths: adjacent cells share an edge, and the existing one-pixel gap
 // is subtracted only after computing the span between edges.
-function n2n_copy_pattern() (
-    memcpy(copy_tab_v_buf, curr_pat_v_ptr, vel_stride_tab);
-        memcpy(copy_tab_g_buf, curr_pat_g_ptr, vel_stride_tab);
-        memcpy(copy_tab_l_buf, curr_pat_l_ptr, vel_stride_tab);
-        cp_valid = 1; cp_mute = mem[tab_mute_base + t_e]; cp_bars = eff_bars(mem[ui_edit_tab]);
-        cp_sub = eff_sub(mem[ui_edit_tab]); cp_hum = eff_hum(mem[ui_edit_tab]);
-        cp_sw = eff_swing(mem[ui_edit_tab]); cp_half = eff_half(mem[ui_edit_tab]);
-);
-function n2n_paste_pattern() (
-    cp_valid ? (
-    memcpy(curr_pat_v_ptr, copy_tab_v_buf, vel_stride_tab);
-        memcpy(curr_pat_g_ptr, copy_tab_g_buf, vel_stride_tab);
-        memcpy(curr_pat_l_ptr, copy_tab_l_buf, vel_stride_tab);
-        cp_valid ? (
-            act_t = mem[ui_edit_tab];
-            mem[tab_mute_base + act_t] = cp_mute; mem[bars_ov_base+act_t] = cp_bars;
-            mem[subdiv_ov_base+act_t] = (cp_sub==8?0:cp_sub==12?1:cp_sub==16?2:cp_sub==24?3:4);
-            mem[hum_ov_base+act_t] = cp_hum; mem[swing_ov_base+act_t] = cp_sw; mem[half_speed_ov_base+act_t] = cp_half;
-            scan_active_tab(); needs_tab_update = 1;
-        );
-    );
-);
-function n2n_clear_pattern() (
-    memset(curr_pat_g_ptr, 0, vel_stride_tab); memset(curr_pat_v_ptr, 0, vel_stride_tab); memset(curr_pat_l_ptr, 0, vel_stride_tab);
-        mem[tab_mute_base+t_e]=0;
-        check_tab_population(t_e); flush_inventory_to_gmem(); needs_tab_update=1;
-        fb_tab=get_active_fallback(t_e); is_ghosting=(fb_tab!=t_e);
-        fb_pat_v_ptr=vel_base+fb_tab*vel_stride_tab;
-        fb_pat_g_ptr=grid_base+fb_tab*vel_stride_tab;
-        fb_pat_l_ptr=step_len_base+fb_tab*vel_stride_tab;
-);
 
 // Ruler transposition is transactional: scratch only until range and collisions pass.
 function n2n_move_dest(row,amount,kind) local(note,dir,left,p,r,dst,found) (

@@ -1,23 +1,22 @@
 # Numbers2Notes | Roadmap and decisions
-**14 December 2026** · [Current handoff](HANDOFF.md) · [Architecture and state](ARCHITECTURE.md) · [Protocols](GMEM_PROTOCOL.md) · [Build and test record](BUILD_AND_RELEASE.md)
+**16 December 2026** · [Current handoff](HANDOFF.md) · [Architecture and state](ARCHITECTURE.md) · [Protocols](GMEM_PROTOCOL.md) · [Build and test record](BUILD_AND_RELEASE.md)
 
 ## Development status
 
-**Released on master.** Numbers2Notes 2.0.23 adds [HISTORY](ARCHITECTURE.md#chart-history) and File > Get My Chart Back! Topline 6.2 uses full-height movement in the center of wide notes. The [current version comparison](HANDOFF.md#three-different-states) matters because production and development each contain changes missing from the other.
+**Released on master.** Numbers2Notes 2.0.23 adds [HISTORY](ARCHITECTURE.md#chart-history) and File > Get My Chart Back! Topline 6.2 uses full-height movement in the center of wide notes. The [current version comparison](HANDOFF.md#three-different-states) matters because equal version labels can hide development changes.
 
-**Phase 1.** Development Core and the sequencer registration changes remain local to the development branch. The creator reported that adding scripts and folders worked and the factory and Customize follow-up seemed good. Still verify Shift timing, reset on restart, missing picker APIs and Mac menus. See the [Core guide](../Extensions/N2NCore/README.md).
+**Phase 1.** Development Core and the sequencer registration changes are on the GitHub development branch. The creator reported that adding scripts and folders worked and the factory and Customize follow-up seemed good. Still verify Shift timing, reset on restart, missing picker APIs and Mac menus. See the [Core guide](../Extensions/N2NCore/README.md).
 
 The slot 29 incident led to a development-only registration update for all three sequencers. The hub retires observed, absent owners and Core reports the results. Windows live checks passed for Arp ID reuse, simultaneous mixed-sequencer cleanup, pattern restoration on both populated duplicates and controlled Undo/Redo. Basic Windows slot protection passed with one populated and one empty tab. The live Windows Arp pattern-set round-trip passed. The creator accepted the 500 ms double-click timing on Windows. Test single-pattern and full-set save/load in Drum Arranger and Step. Review behavior on both Mac architectures before release.
 
-**Suggested sequence.** The order of 1B and outstanding Phase 2 work remains open. Classroom data protection can proceed independently.
+**Current sequence (supersedes older phase numbers)**
 
-1. Finish Core foundation checks and reconcile sequencers. Proposed Phase 1B groups pattern management, Step and render-mode review.
-2. HISTORY shipped first. Next address project chart persistence, validation before destructive rendering, recovery and protection of manual edits.
-3. Lua registry integration and shared section, cue and harmony services.
-4. Dimming and opt-in bass pickups.
-5. Source-only Boost safety prototype.
-6. Refresh coordination and release packaging.
-7. Compatibility, classroom testing and release review.
+1. Consolidate GitHub, the Windows development checkout and installed files. See the handoff for test coverage.
+2. Core. Investigate immediate project Save, simultaneous playback, registry coverage for full backups and preset feasibility before choosing native interfaces. Keep editor and musical policy in Lua or JSFX. Plan Windows and universal Mac builds after the native changes.
+3. Protect and recover. Complete exact editable chart persistence, safe Update, one-command backup of every Arp/Drum/Step bank plus chart and manifest, and evidence-based preset management. Verify backups with matching decoders. Distinguish empty banks from failed reads.
+4. Creative work. Resume Boost, pickup bass, section dimming, interaction consistency, single-pattern dialogs and the remaining roadmap.
+
+**Proposed Core menu revision.** Separate factory and personal menu roots with Top Level and Divisions. Mix Lua and action links. Only populated divisions produce separators. Support nested menus. Shift reveals Add Action and Add Folder only in personal menus, including an empty root. Retire persistent Customize. Leave script installation to ReaPackLab. Preserve existing personal items during migration. Optional menu.txt semantics remain open.
 
 ## What matters for release
 
@@ -38,7 +37,7 @@ The Lua hub is still the musical coordinator, including when hidden. Core 0.2.0 
 | Status | Direction |
 |---|---|
 | Approved design | [Extensible component discovery](GMEM_PROTOCOL.md#proposed-component-registration). Restore Step coverage and allow future compatible effects to declare capabilities without a new Core build for each type. |
-| Approved separate workstream | [Project chart persistence](ARCHITECTURE.md#planned-chart-behavior). Keep the global chart for new work, embed the last successfully rendered source per project and protect unrelated or unsaved edits. CL-01 remains unresolved. |
+| Approved separate workstream | [Project chart persistence](ARCHITECTURE.md#planned-chart-behavior). Keep the global chart for new work, persist the latest saved editable source even without rendering and protect unrelated or unsaved edits. CL-01 remains unresolved. |
 | Release requirement | Deliver Windows x64 Core through the Numbers2Notes ReaPack package alongside both Mac targets. Review signing before public release. |
 | Confirmed JSFX notification | Recommend a project reload for affected running effects. Only save and reload on explicit selection. Later or dismissal leaves the session untouched. |
 | Approved update coordination | [ReaPackLab and Core](JSFX_UPDATE_PLAN.md#classroom-update-experience) may coordinate when both are present. One plain-language recommendation per update, no forced refresh and no dependency on network access or ReaPackLab for ordinary work. |

@@ -66,15 +66,15 @@ REAPER host ── Core (optional) ── actions / session ExtState ── Lua 
 
 ## Planned chart behavior
 
-**Approved design, pending implementation.** Core supplies session identity and project lifecycle notifications. Lua owns chart comparison, validation, storage and recovery. The existing global last-used chart remains available. The proposed embedded copy represents the last successful render. Unsaved editor work has its own lifetime.
+**Approved design, pending implementation.** Core supplies session identity and project lifecycle notifications. Lua owns chart comparison, validation, storage and recovery. The existing global last-used chart remains available. The 16 December requirement is to embed the current editable source on project Save, even when never rendered. Keep a separate last-good render reference where useful. Test whether Lua can meet immediate Save timing before adding a native writer.
 
 | Event | Proposed behavior |
 |---|---|
 | New project | Retain current editor content or load the global last-used chart at startup. Do not mark it as previously rendered in this project. |
 | Existing project or tab activated | Compare source and identity. If identical, continue silently. If different, show both titles and offer Load Project Chart, Keep Current Chart and, for unsaved edits, Save Current Chart As. Defer the prompt while hidden. |
-| Legacy project without a snapshot | Keep the editor, indicate no embedded chart is available and avoid inventing an association. A first successful render can establish one. |
+| Legacy project without a snapshot | Keep the editor, indicate no embedded chart is available and avoid inventing an association. Establish an association only after deliberate work. Never silently import an unrelated chart. |
 | Keep Current Chart | Remember when the retained chart is unrelated. Confirm before replacing the project arrangement. Ordinary edits to the associated chart should not repeatedly prompt. |
-| Successful render | Store validated source in project ExtState, including header/form, chords, lyrics, notes, groove, format version, identity, checksum and render time. The project must be saved to persist the new snapshot to disk. BuilderRecipeV1 remains separate. |
+| Project Save after editing | Preserve the original unexpanded Numbers and Letters buffers, comments, whitespace and intentional clears. Evaluate validated project ExtState, including header/form, chords, lyrics, notes, groove, format version, identity, checksum and render time. Test immediate Save, Save As, two untitled tabs, undo, corrupt payloads, discarded edits and clean open/close. BuilderRecipeV1 remains separate. |
 | Failure, cancellation or unexpected emptiness | Preserve the recovery chart. Validate before destructive operations. Use HISTORY as the recovery entry point. The separate Restore command was superseded. |
 | [JSFX refresh](JSFX_UPDATE_PLAN.md) | Preserve any unrendered editor draft separately, including its association. Reopening an RPP alone cannot guarantee draft recovery. Never trigger chart Update as part of a software refresh. |
 
