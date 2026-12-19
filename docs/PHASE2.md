@@ -17,3 +17,11 @@ Run Lua 5.4 tests/core_draft.lua with an optional fixture output path, then test
 Keep playback ownership independent of focus. Prototype bounded project contexts within the original 8,388,608 entries. Never switch live data on focus alone. No changes to global transport preferences.
 
 A separate printing and REAPER web-server feature is pending integration. Locate its actual branch before merging. Review Numbers2Notes.lua menu and editor changes, project binding, chart selection and saved versus draft text. A preview should use a consistent snapshot for the intended song. Avoid publishing a different tab's draft or triggering a render or Save. No web publishing is enabled by this change.
+
+## Phase 2A and 2B checkpoints
+
+Phase 2A (477154b) passed the standard Windows REAPER two-project check. The 7/7 and 5/5 sequencer sets followed their respective sessions. Core grants playback to one session and the Hub publishes its data.
+
+Phase 2B stores N2N_PROJECT 1 {GUID} on a non-undo save for a valid embedded draft or a verified render, including a successfully restored legacy render. An effect alone is insufficient. Opening a project does not force a save. Save As and template copies can share an origin. Only live sessions determine playback ownership. Unknown and duplicate markers are retained.
+
+Windows simulated host checks passed for repeated saves, reload, legacy recognition, unmarked projects, malformed markers, A/B/A playback, stale requests and recording protection. Live Phase 2B save and reopen verification remains pending. Compare the N2N project origin in Core diagnostics before and after reopening.

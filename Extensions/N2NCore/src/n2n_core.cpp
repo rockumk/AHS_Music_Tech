@@ -51,7 +51,7 @@
 #define REAPERAPI_WANT_TrackFX_Show
 #include "reaper_plugin.h"
 #include <string_view>
-#include "draft.hpp"
+#include "project_data.hpp"
 #include "bank_bridge.hpp"
 #include "foundation.hpp"
 #include "reaper_plugin_functions.h"
@@ -327,13 +327,23 @@ double lastPublished=0, nextPrune=0;
 bool registryDirty=true;
 using DirtyFn=void (*)(ReaProject*);
 DirtyFn dirtyDraft=nullptr;
-std::map<ReaProject*,n2n::Draft> drafts;
+using NewOrigin=void (*)(GUID*);
+NewOrigin newOrigin=nullptr;
+std::map<ReaProject*,n2n::ProjectData> drafts;
 constexpr const char* draftSection="N2N_CORE_DRAFT_V1";
 
 bool loadDraft(const char* line,ProjectStateContext*,bool undo,project_config_extension_t*) {
     if(undo || !projectInLoad || !line) return false;
     const std::string_view text(line);
     const std::string_view prefix(n2n::Draft::prefix);
+    constexpr auto marker=n2n::ProjectData::marker;
+    if(text.substr(0,marker.size())==marker) {
+        auto* p=projectInLoad();
+        if(!p)return false;
+        // Preserve unknown versions and malformed/duplicate records verbatim.
+        drafts[p].identity.emplace_back(text.substr(marker.size()));
+        return true;
+    }
     if(text.substr(0,prefix.size())!=prefix) return false;
     auto* p=projectInLoad();
     if(!p) return false;
@@ -346,6 +356,13 @@ void saveDraft(ProjectStateContext* ctx,bool undo,project_config_extension_t*) {
     if(it==drafts.end()) return;
     for(const auto& part:it->second.lines)
         ctx->AddLine("%s%s",n2n::Draft::prefix,part.c_str());
+    if(newOrigin)it->second.ensureOrigin([]{
+        GUID id{};
+        newOrigin(&id);
+        return guid(&id);
+    });
+    for(const auto& part:it->second.identity)
+        ctx->AddLine("%s%s",n2n::ProjectData::marker.data(),part.c_str());
 }
 bool apiDraftContext() {
     if(!loadHook || !projectInLoad || !dirtyDraft || projectInLoad()) return false;
@@ -364,7 +381,9 @@ bool apiCapturePlayback() {
     if(!apiDraftContext())return false;
     const auto prefix=std::to_string(sessions.token)+"/"+std::to_string(sessions.activation)+"|put|";
     if(input.compare(0,prefix.size(),prefix))return false;
-    return playbackBanks.exchange(sessions.token,sessions.activation,input,false)=="ok";
+    if(playbackBanks.exchange(sessions.token,sessions.activation,input,false)!="ok")return false;
+    if(auto* p=EnumProjects(-1,nullptr,0))drafts[p].verifiedRender=true;
+    return true;
 }
 
 // Only the selected, cache-backed tab may request a stopped bank exchange.
@@ -736,6 +755,8 @@ void diagnostics() {
     }
     report<<"Duplicate IDs: "<<duplicates<<" (repair explicitly in Tracks; no automatic reassignment)\n";
     for(const auto& pair:arrangerCounts) if(pair.first<1 || pair.first>512) report<<"  INVALID ID "<<pair.first<<" ("<<pair.second<<" instances)\n";
+    auto info=drafts.find(EnumProjects(-1,nullptr,0));
+    report<<"N2N project origin: "<<(info==drafts.end()?"unmarked":info->second.describe())<<"\n";
     report<<"Playback cache: "<<playbackBanks.summary(sessions.token)<<"\nPlayback service: "<<(fresh(playbackSection,"pulse",1.5)?ext(playbackSection,"health"):"inactive")<<"\n";
     report<<"gmem ownership: Hub publisher, Core session grants\n";
     const std::string text=report.str();
@@ -994,7 +1015,7 @@ void unload() {
     }
     if(loadHook) reg("-projectconfig",&projectHook);
     loadHook=false;
-    drafts.clear();dirtyDraft=nullptr;
+    drafts.clear();dirtyDraft=nullptr;newOrigin=nullptr;
     playbackBanks={};
     for(auto key:{"request","response","armed","intent","pulse","health"})clear(playbackSection,key);
     clear(draftSection,"context");
@@ -1020,6 +1041,7 @@ extern "C" REAPER_PLUGIN_DLL_EXPORT int REAPER_PLUGIN_ENTRYPOINT(
     bootAt=time_precise();
     if(!registerActions()) {unregisterActions();reg=nullptr;return 0;}
     action_menu::init();
+    newOrigin=reinterpret_cast<NewOrigin>(getApi("genGuid"));
     projectInLoad=reinterpret_cast<ProjectInLoad>(getApi("GetCurrentProjectInLoadSave"));
     paramName=reinterpret_cast<ParamName>(getApi("TrackFX_GetParamName"));
     dirtyDraft=reinterpret_cast<DirtyFn>(getApi("MarkProjectDirty"));
@@ -1027,6 +1049,7 @@ extern "C" REAPER_PLUGIN_DLL_EXPORT int REAPER_PLUGIN_ENTRYPOINT(
     registerApis(true);
     std::string features="inventory-v2";
     if(loadHook && projectInLoad) features+=",project-session-v1";
+    if(loadHook && projectInLoad && newOrigin) features+=",project-origin-v1";
     if(loadHook && projectInLoad && dirtyDraft) features+=",draft-v1,playback-capture-v1,playback-banks-v1";
     if(paramName) features+=",component-slot-v1";
     set(kV2,"capabilities",features);
