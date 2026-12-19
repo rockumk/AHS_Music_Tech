@@ -1,4 +1,6 @@
 // Exercise the built DLL and Win32 menus in memory. No REAPER process or user profile.
+#include <cstdarg>
+#include <vector>
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
@@ -31,6 +33,21 @@ int playing=0, slot=6, launches=0;
 int tabs[2], track;
 auto project(int i) {return reinterpret_cast<ReaProject*>(&tabs[i]);}
 ReaProject* active=project(0);
+ReaProject* saving=nullptr;
+int dirtyCount=0;
+struct Capture : ProjectStateContext {
+    vector<string> lines;
+    void AddLine(const char* fmt,...) override {
+        char buf[1024];
+        va_list args;va_start(args,fmt);
+        int n=vsnprintf(buf,sizeof(buf),fmt,args);va_end(args);
+        CHECK(n>0 && n<1024);lines.emplace_back(buf);
+    }
+    int GetLine(char*,int) override {return -1;}
+    INT64 GetOutputSize() override {return 0;}
+    int GetTempFlag() override {return 0;}
+    void SetTempFlag(int) override {}
+};
 GUID ids[5]={{100},{101},{102},{103},{104}};
 const char* names[]={"N2N Arp","N2N Drum Arranger","N2N Step","Unfamiliar"};
 string resource,diagnostic;
@@ -56,7 +73,8 @@ void* resolve(const char* key) {
     HOST(AddExtensionsMainMenu,[](){return true;});
     HOST(time_precise,[](){return now;});
     HOST(GetResourcePath,[](){return resource.c_str();});
-    HOST(GetCurrentProjectInLoadSave,[](){return active;});
+    HOST(GetCurrentProjectInLoadSave,[](){return saving;});
+    HOST(MarkProjectDirty,[](ReaProject* p){CHECK(p==active);++dirtyCount;});
     HOST(EnumProjects,[](int i,char*,int){return i<0 ? active : i<2 ? project(i) : nullptr;});
     HOST(CountTracks,[](ReaProject* p){return p==project(0)?1:0;});
     HOST(GetTrack,[](ReaProject*,int){return reinterpret_cast<MediaTrack*>(&track);});
@@ -172,6 +190,7 @@ int main(int argc,char** argv) {
     if(limited) {
         CHECK(api("RegistryV2"));
         CHECK(values[v2+"capabilities"]=="inventory-v2");
+        CHECK(!api("DraftContextV1") && !api("ReadDraftV1") && !api("WriteDraftV1"));
         CHECK(values[v2+"snapshot"].find("{101}")!=string::npos);
         CHECK(values[v2+"snapshot"].find("{103}")==string::npos);
         puts("PASS: missing optional APIs and load hook");
@@ -193,7 +212,63 @@ int main(int argc,char** argv) {
         active=project(0);timer();CHECK(values[v2+"snapshot"].find("V2\t1\t3\t6\t")==0);
         auto* cfg=static_cast<project_config_extension_t*>(hooks.at("projectconfig"));
         cfg->BeginLoadProjectState(true,cfg);timer();CHECK(values[v2+"snapshot"].find("V2\t1\t3\t")==0);
-        cfg->BeginLoadProjectState(false,cfg);timer();CHECK(values[v2+"snapshot"].find("V2\t3\t4\t")==0);
+        const string d="N2N_CORE_DRAFT_V1/", req=d+"request", replyKey=d+"response";
+        const string data="D12A76873F370000000001000000310100000046000000000000000000000000";
+        CHECK(api("ReadDraftV1"));
+        CHECK(api("DraftContextV1") && values[d+"context"]=="1/3");
+        auto base=values[replyKey];CHECK(base=="1/3/0|");
+        values[req]=base+data;
+        CHECK(api("WriteDraftV1") && dirtyCount==1 && !values.count(req));
+        values[req]=base+data;
+        CHECK(!api("WriteDraftV1"));
+        CHECK(api("ReadDraftV1") && values[replyKey]=="1/3/1|"+data);
+        values[req]=values[replyKey];
+        CHECK(api("WriteDraftV1") && dirtyCount==1);
+        const string stale=values[replyKey]+data;
+        active=project(1);
+        values[req]=stale;CHECK(!api("WriteDraftV1"));
+        Capture out;
+        saving=active;
+        cfg->SaveExtensionConfig(&out,false,cfg);CHECK(out.lines.empty());
+        saving=project(0);
+        cfg->SaveExtensionConfig(&out,true,cfg);CHECK(out.lines.empty());
+        cfg->SaveExtensionConfig(&out,false,cfg);
+        CHECK(out.lines.size()==1 && out.lines.front()=="N2N_DRAFT "+data);
+        active=project(0);
+        cfg->BeginLoadProjectState(false,cfg);
+        CHECK(cfg->ProcessExtensionLine(out.lines.front().c_str(),&out,false,cfg));
+        saving=nullptr;
+        CHECK(api("ReadDraftV1") && values[replyKey].substr(values[replyKey].find('|')+1)==data);
+        values[req]=stale;CHECK(!api("WriteDraftV1"));
+        saving=active;
+        cfg->BeginLoadProjectState(false,cfg);
+        CHECK(cfg->ProcessExtensionLine("N2N_DRAFT broken",&out,false,cfg));
+        saving=nullptr;
+        CHECK(!api("ReadDraftV1"));
+        saving=active;
+        cfg->SaveExtensionConfig(&out,false,cfg);CHECK(out.lines.back()=="N2N_DRAFT broken");
+        cfg->BeginLoadProjectState(false,cfg);saving=nullptr;timer();
+        CHECK(api("ReadDraftV1") && values[replyKey].back()=='|');
+        puts("PASS: draft Save, background project, conflict, reload, damage, legacy");
+        CHECK(values[v2+"snapshot"].find("V2\t5\t7\t")==0);
+        if(argc==4 && !baseline && !limited) {
+            std::ifstream sample(argv[3]);string longData;
+            CHECK(sample>>longData && longData.size()>768);
+            const auto fresh=values[replyKey];
+            values[req]=fresh+longData.substr(0,longData.size()-2);
+            CHECK(!api("WriteDraftV1"));
+            values[req]=fresh+longData;CHECK(api("WriteDraftV1"));
+            Capture chunks;saving=active;
+            cfg->SaveExtensionConfig(&chunks,false,cfg);
+            CHECK(chunks.lines.size()>1);
+            cfg->BeginLoadProjectState(false,cfg);
+            for(const auto& line:chunks.lines)
+                CHECK(cfg->ProcessExtensionLine(line.c_str(),&chunks,false,cfg));
+            saving=nullptr;
+            CHECK(api("ReadDraftV1"));
+            CHECK(values[replyKey].substr(values[replyKey].find('|')+1)==longData);
+            puts("PASS: long Lua fixture through DLL callbacks");
+        }
         now+=4; // Expire the simulated heartbeat sent for Diagnostics.
         CHECK(!api("IsRunning"));
         puts("PASS: V2, Step, unfamiliar JSFX, duplicate/changed slots, playback, tab switch, undo, reload");

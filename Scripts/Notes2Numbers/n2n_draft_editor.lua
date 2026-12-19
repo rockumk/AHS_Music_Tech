@@ -1,0 +1,94 @@
+-- @noindex
+-- Visible editor boundary. No chart encoding while idle.
+local M={}
+local function capture(dest)
+  dest=dest or {}
+  local values=dest.values or {}
+  for i=1,32 do values[i]=groove_data[i] or 0 end
+  dest.header,dest.numbers=header_area or "",chord_charting_area or ""
+  dest.letters,dest.mode=chord_charting_area_letters or "",last_charting_tab==7 and 7 or 1
+  dest.lyrics,dest.notes=lyrics_charting_area or "",notes_charting_area or ""
+  dest.values=values
+  return dest
+end
+local function unpackGroove(c)
+  local values={}
+  for v in c.groove:gmatch("([^,]+),") do
+    local n=tonumber(v)
+    if not n or n~=n or math.abs(n)==math.huge then return false end
+    values[#values+1]=n
+  end
+  if #values~=32 or not c.groove:match(",$") or c.groove:find(",,",1,true) or c.groove:sub(1,1)=="," then return false end
+  c.values=values
+  return true
+end
+local function apply(c)
+  header_area,chord_charting_area,chord_charting_area_letters=c.header,c.numbers,c.letters
+  lyrics_charting_area,notes_charting_area=c.lyrics,c.notes
+  for i=1,32 do groove_data[i]=c.values[i] end
+  last_charting_tab,charting_tab_mode=c.mode,c.mode
+end
+local function changed(c)
+  if c.header~=(header_area or "") or c.numbers~=(chord_charting_area or "") or
+     c.letters~=(chord_charting_area_letters or "") or c.lyrics~=(lyrics_charting_area or "") or
+     c.notes~=(notes_charting_area or "") then return true end
+  for i=1,32 do if c.values[i]~=(groove_data[i] or 0) then return true end end
+  return false
+end
+function M.new(r,history,codec)
+  local state={epoch=0}
+  local bound,submit,before,owner,rendering
+  local scratch={}
+  local initial=capture()
+  local function fail(reason)
+    if not state.blocked then
+      state.blocked=true
+      if bound then history.capture(owner) end
+      r.ShowConsoleMsg("N2N draft paused: "..reason..". Project storage is not being updated. Check History for your previous draft. Restart the editor after resolving the issue.\n")
+    end
+  end
+  function state.begin()
+    if state.blocked then return end
+    if not r.N2N_DraftContextV1() then fail("context unavailable");return end
+    local id=r.GetExtState("N2N_CORE_DRAFT_V1","context")
+    if not id:match("^%d+/%d+$") then fail("missing session");return end
+    if bound~=id then
+      if render_co or rendering then fail("project changed during render");return end
+      local p,path=r.EnumProjects(-1,"")
+      local send,c=codec.bind(r,p)
+      if not send then fail(c or "read rejected");return end
+      if c and not unpackGroove(c) then fail("invalid groove");return end
+      if bound and not history.capture(owner) then fail("History unavailable");return end
+      if not c then
+        if path=="" and r.CountTracks(p)==0 and r.CountProjectMarkers(p)==0 then
+          c=initial
+        else
+          c={mode=1,header="Title: \nWriter: \nBPM: \nKey: \nSwing: \nForm: ",numbers="",letters="",lyrics="",notes="",values={}}
+          for i=1,32 do c.values[i]=0 end
+        end
+      end
+      apply(c)
+      bound,submit=id,send
+      state.epoch=state.epoch+1
+      owner=history.attachDraft(c.mode)
+    end
+    owner=history.draftOwner()
+    before=capture(scratch)
+    rendering=render_co~=nil
+  end
+  function state.finish()
+    if not before or state.blocked then return end
+    local prior=before;before=nil
+    local skip=rendering or render_co~=nil
+    rendering=render_co~=nil
+    if skip or not changed(prior) then return end
+    local data=capture()
+    local parts={}
+    for i,v in ipairs(data.values) do parts[i]=string.format("%.17g",v) end
+    data.groove=table.concat(parts,",")..","
+    local ok,reason=submit(data)
+    if not ok then fail(reason) end
+  end
+  return state
+end
+return M

@@ -50,6 +50,8 @@
 #define REAPERAPI_WANT_TrackFX_GetParam
 #define REAPERAPI_WANT_TrackFX_Show
 #include "reaper_plugin.h"
+#include <string_view>
+#include "draft.hpp"
 #include "foundation.hpp"
 #include "reaper_plugin_functions.h"
 #ifdef _WIN32
@@ -249,7 +251,13 @@ struct ApiEntry {
     void* (*vararg)(void**,int);
     const char* definition;
 };
+bool apiDraftContext();
+bool apiReadDraft();
+bool apiWriteDraft();
 const ApiEntry apis[]={
+    {"N2N_DraftContextV1",apiDraftContext,vararg0<apiDraftContext>,"bool\0\0\0Read the selected session and activation without copying chart data."},
+    {"N2N_ReadDraftV1",apiReadDraft,vararg0<apiReadDraft>,"bool\0\0\0Read active draft into transient N2N_CORE_DRAFT_V1 response."},
+    {"N2N_WriteDraftV1",apiWriteDraft,vararg0<apiWriteDraft>,"bool\0\0\0Submit a version-checked N2N_CORE_DRAFT_V1 request."},
     {"N2N_RegistryV2",apiRegistryV2,vararg0<apiRegistryV2>,"bool\0\0\0Refresh and check active-project V2 inventory. Read N2N_CORE_REGISTRY_V2 snapshot from session ExtState."},
     {"N2N_OpenGUI",apiOpen,vararg0<apiOpen>,"bool\0\0\0Request Numbers2Notes GUI open/focus; start the hub if necessary. Returns request accepted."},
     {"N2N_ToggleGUI",apiToggle,vararg0<apiToggle>,"bool\0\0\0Show or hide Numbers2Notes without stopping background services."},
@@ -312,17 +320,76 @@ n2n::Sessions<ReaProject*> sessions;
 ReaProject* registryProject=nullptr;
 double lastPublished=0, nextPrune=0;
 bool registryDirty=true;
+using DirtyFn=void (*)(ReaProject*);
+DirtyFn dirtyDraft=nullptr;
+std::map<ReaProject*,n2n::Draft> drafts;
+constexpr const char* draftSection="N2N_CORE_DRAFT_V1";
+
+bool loadDraft(const char* line,ProjectStateContext*,bool undo,project_config_extension_t*) {
+    if(undo || !projectInLoad || !line) return false;
+    const std::string_view text(line);
+    const std::string_view prefix(n2n::Draft::prefix);
+    if(text.substr(0,prefix.size())!=prefix) return false;
+    auto* p=projectInLoad();
+    if(!p) return false;
+    drafts[p].lines.emplace_back(text.substr(prefix.size()));
+    return true;
+}
+void saveDraft(ProjectStateContext* ctx,bool undo,project_config_extension_t*) {
+    if(undo || !ctx || !projectInLoad) return;
+    const auto it=drafts.find(projectInLoad());
+    if(it==drafts.end()) return;
+    for(const auto& part:it->second.lines)
+        ctx->AddLine("%s%s",n2n::Draft::prefix,part.c_str());
+}
+bool apiDraftContext() {
+    if(!loadHook || !projectInLoad || !dirtyDraft || projectInLoad()) return false;
+    auto* p=EnumProjects(-1,nullptr,0);
+    if(!p) return false;
+    if(sessions.select(p)) registryDirty=true;
+    const auto stamp=std::to_string(sessions.token)+"/"+std::to_string(sessions.activation);
+    if(ext(draftSection,"context")!=stamp) set(draftSection,"context",stamp);
+    return true;
+}
+bool draftExchange(bool edit) {
+    const auto request=edit ? ext(draftSection,"request") : std::string{};
+    clear(draftSection,"request");
+    clear(draftSection,"response");
+    if(!loadHook || !projectInLoad || !dirtyDraft) return false;
+    auto* p=EnumProjects(-1,nullptr,0);
+    if(!p || projectInLoad()) return false;
+    if(sessions.select(p)) registryDirty=true;
+    auto& d=drafts[p];
+    const auto owner=std::to_string(sessions.token)+"/"+std::to_string(sessions.activation)+"/";
+    const auto stamp=owner+std::to_string(d.revision)+"|";
+    if(edit) {
+        if(request.compare(0,stamp.size(),stamp)) return false;
+        const auto before=d.revision;
+        if(!d.replace(request.substr(stamp.size()))) return false;
+        if(before!=d.revision) dirtyDraft(p);
+        set(draftSection,"response",owner+std::to_string(d.revision)+"|");
+    } else {
+        const auto data=d.join();
+        if(!d.lines.empty() && !n2n::Draft::valid(data)) return false;
+        set(draftSection,"response",stamp+data);
+    }
+    return true;
+}
+bool apiReadDraft() { return draftExchange(false); }
+bool apiWriteDraft() { return draftExchange(true); }
+
 void beginProjectLoad(bool undo,project_config_extension_t*) {
     if(undo) { registryDirty=true;return; }
     // Host may reuse the same ReaProject pointer for a new file. Do not call
     // inventory APIs or write ExtState while the host is loading a project.
     auto* owner=projectInLoad ? projectInLoad() : nullptr;
+    if(owner) drafts.erase(owner);
     sessions.invalidate(owner);
     registryDirty=true;
 }
 project_config_extension_t projectHook={
-    [](const char*,ProjectStateContext*,bool,project_config_extension_t*){return false;},
-    [](ProjectStateContext*,bool,project_config_extension_t*){},
+    loadDraft,
+    saveDraft,
     beginProjectLoad,nullptr
 };
 int registryChange=-1;
@@ -396,6 +463,16 @@ void refreshRegistry(bool force=false) {
     if(now>=nextPrune) {
         nextPrune=now+1;
         sessions.prune([](int i){return EnumProjects(i,nullptr,0);});
+        if(!drafts.empty() && projectInLoad && !projectInLoad()) {
+            std::set<ReaProject*> openProjects;
+            for(int i=0;;++i) {
+                auto* p=EnumProjects(i,nullptr,0);
+                if(!p) break;
+                openProjects.insert(p);
+            }
+            for(auto i=drafts.begin();i!=drafts.end();)
+                if(!openProjects.count(i->first)) i=drafts.erase(i); else ++i;
+        }
     }
     const bool switched=sessions.select(project);
     if(!switched && !registryDirty && !force && project==registryProject && now<registryNext) return;
@@ -848,6 +925,9 @@ void unload() {
     }
     if(loadHook) reg("-projectconfig",&projectHook);
     loadHook=false;
+    drafts.clear();dirtyDraft=nullptr;
+    clear(draftSection,"context");
+    clear(draftSection,"request");clear(draftSection,"response");
     sessions={};registryDirty=true;registryProject=nullptr;
     clear(kV2,"snapshot");clear(kV2,"generation");clear(kV2,"capabilities");
     registerApis(false);
@@ -871,10 +951,12 @@ extern "C" REAPER_PLUGIN_DLL_EXPORT int REAPER_PLUGIN_ENTRYPOINT(
     action_menu::init();
     projectInLoad=reinterpret_cast<ProjectInLoad>(getApi("GetCurrentProjectInLoadSave"));
     paramName=reinterpret_cast<ParamName>(getApi("TrackFX_GetParamName"));
+    dirtyDraft=reinterpret_cast<DirtyFn>(getApi("MarkProjectDirty"));
     loadHook=reg("projectconfig",&projectHook)!=0;
     registerApis(true);
     std::string features="inventory-v2";
     if(loadHook && projectInLoad) features+=",project-session-v1";
+    if(loadHook && projectInLoad && dirtyDraft) features+=",draft-v1";
     if(paramName) features+=",component-slot-v1";
     set(kV2,"capabilities",features);
     reg("hookcommand",reinterpret_cast<void*>(commandHook));

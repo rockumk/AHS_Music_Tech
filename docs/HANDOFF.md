@@ -1,5 +1,7 @@
 # Numbers2Notes | Start here
 
+**Phase 2 update** — Read [project draft status](PHASE2.md) before the historical consolidation notes below.
+
 **16 December 2026 · Phase 1 consolidation** — [Development](https://github.com/rockumk/AHS_Music_Tech/tree/dev/n2n-core-foundation) combines development 08811a6 with [master 37a5a53](https://github.com/rockumk/AHS_Music_Tech/commit/37a5a539f0046714c432bde8fbc7b9e493c21c00). Use the current development head. This is a development baseline, not a public release.
 
 Read [AGENTS.md](../AGENTS.md). Verify live GitHub refs, local status, installed files and the updater manifest separately. The original Windows checkout under work/audit and the GitHub branch have distinct commit ancestry. Compare Git trees before reconciling. Never force-push or replace unique local work. The personal updaters use the committed local branch. A clean checkout alone says nothing about the files already loaded in REAPER.

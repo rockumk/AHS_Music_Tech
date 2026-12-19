@@ -1042,6 +1042,9 @@ function N2N_Lifecycle.mono_input(context, label, ...)
     r.ImGui_PushFont(context,font)
     r.ImGui_PushStyleColor(context,r.ImGui_Col_Text(),fg)
     local visible_label = label:sub(1,2) ~= "##"
+    if N2N_Lifecycle.draft and (label=="##header_area" or label=="##lyrics_charting_area" or label=="##notes_charting_area") then
+        label=label.."_"..N2N_Lifecycle.draft.epoch
+    end
     local changed, value = r.ImGui_InputTextMultiline(context,visible_label and ("##"..label) or label,...)
     r.ImGui_PopStyleColor(context)
     r.ImGui_PopFont(context)
@@ -1997,6 +2000,15 @@ do
             state.revision=state.revision+1
         end
     end
+    H.draftOwner=project
+    function H.attachDraft(mode)
+        owner=project()
+        saved,selected=nil,nil
+        H.reset(mode)
+        H.refresh=true
+        H.next_save=r.time_precise()+60
+        return owner
+    end
     function H.mark_saved(path)
         local bytes=path and read(path)
         local c=legacy(bytes)
@@ -2801,6 +2813,16 @@ function IM_GUI_Loop()
         return
     end
     N2N_Lifecycle.create_gui()
+    if N2N_Lifecycle.draft then
+        N2N_Lifecycle.draft.begin()
+        if N2N_Lifecycle.draft.blocked then
+            N2N_Lifecycle.opened=false
+            N2N_Lifecycle.gui=false
+            N2N_Lifecycle.publish_gui_state()
+            if N2N_Lifecycle.managed then r.defer(IM_GUI_Loop) end
+            return
+        end
+    end
     History.tick(now)
     N2N_Lifecycle.opened=true
     N2N_Lifecycle.publish_gui_state()
@@ -4869,6 +4891,7 @@ Form: I V C V C B C O]]
 
         r.ImGui_End(ctx) -- Close the Main Window
     end -- THIS ENDS 'if visible then'
+    if N2N_Lifecycle.draft then N2N_Lifecycle.draft.finish() end
 
     Pop_N2N_Styles(ctx)
     r.ImGui_PopFont(ctx)
@@ -10605,6 +10628,13 @@ reaper.atexit(function()
     reaper.DeleteExtState(N2N_Lifecycle.section,"topline_stamp",false)
 end)
 LoadLastNumbers2NotesChart()
+if r.N2N_DraftContextV1 and r.N2N_ReadDraftV1 and r.N2N_WriteDraftV1 and
+    r.GetExtState("N2N_CORE_REGISTRY_V2","capabilities"):find("draft-v1",1,true) then
+    local ok,adapter=pcall(require,"n2n_draft_editor")
+    local found,codec=pcall(require,"n2n_draft")
+    if ok and found then N2N_Lifecycle.draft=adapter.new(r,History,codec)
+    else r.ShowConsoleMsg("N2N draft modules unavailable. Project chart storage is off.\n") end
+end
 if gmem_export.StartDrumCatalog then gmem_export.StartDrumCatalog() end
 -- Startup audit inserts a temporary track; run only when the GUI is requested.
 IM_GUI_Loop()
