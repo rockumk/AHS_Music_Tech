@@ -8,6 +8,8 @@
 --   On macOS, includes signed and Apple-notarized N2N Core 0.2.0.
 --   Restart REAPER after installing or updating the native extension.
 -- @provides
+--   numbers2notes_project_state.lua
+--   numbers2notes_project_editor.lua
 --   numbers2notes_advanced_user_setup.lua
 --   numbers2notes_config.lua
 --   numbers2notes_form.lua
@@ -10630,8 +10632,8 @@ end)
 LoadLastNumbers2NotesChart()
 if r.N2N_DraftContextV1 and r.N2N_ReadDraftV1 and r.N2N_WriteDraftV1 and
     r.GetExtState("N2N_CORE_REGISTRY_V2","capabilities"):find("draft-v1",1,true) then
-    local ok,adapter=pcall(require,"n2n_draft_editor")
-    local found,codec=pcall(require,"n2n_draft")
+    local ok,adapter=pcall(require,"numbers2notes_project_editor")
+    local found,codec=pcall(require,"numbers2notes_project_state")
     if ok and found then N2N_Lifecycle.draft=adapter.new(r,History,codec)
     else r.ShowConsoleMsg("N2N draft modules unavailable. Project chart storage is off.\n") end
 end

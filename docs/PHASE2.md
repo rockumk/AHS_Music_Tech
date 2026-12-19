@@ -1,6 +1,6 @@
 # Phase 2 • Project drafts
 
-This development snapshot supersedes the Phase 1 storage status. Public releases and Mac builds have not changed. Use the Windows development DLL, Numbers2Notes.lua and both n2n_draft*.lua modules together. Verify the draft-v1 capability, since the earlier diagnostic title is unchanged.
+This development snapshot supersedes the Phase 1 storage status. Public releases and Mac builds have not changed. Use the Windows development DLL, Numbers2Notes.lua and `numbers2notes_project_state.lua` and `numbers2notes_project_editor.lua` together. Verify the draft-v1 capability, since the earlier diagnostic title is unchanged.
 
 On an accepted editor change Lua supplies mode, header, Numbers, Letters, lyrics, notes and groove. The native extension checks project session, tab activation, revision and envelope integrity before replacing an in-memory draft. REAPER Save writes N2N_DRAFT lines for the project in the save callback. Draft storage skips Undo and does not represent the last render. History remains local. Projects with no record require explicit chart recovery. No automatic matching or migration.
 

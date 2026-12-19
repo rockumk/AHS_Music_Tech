@@ -1,6 +1,6 @@
 local dir="Scripts/Notes2Numbers/"
-local adapter=dofile(dir.."n2n_draft_editor.lua")
-local codec=dofile(dir.."n2n_draft.lua")
+local adapter=dofile(dir.."numbers2notes_project_editor.lua")
+local codec=dofile(dir.."numbers2notes_project_state.lua")
 local selected=1
 local id="1/1"
 local docs,shared,writes={},{},0
