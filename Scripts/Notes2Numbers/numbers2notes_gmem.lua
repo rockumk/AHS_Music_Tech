@@ -75,8 +75,8 @@ end
 -- =========================================================
 -- 2. SEND CHORDS (Offset -0.0625 / 1/64th Note)
 -- =========================================================
-function export.SendToGMEM(take, rel_tonic, modal_center)
-    local r = reaper
+function export.SendToGMEM(take, rel_tonic, modal_center, sink)
+    local r = sink or reaper
     if not take or not r.ValidatePtr(take, "MediaItem_Take*") then return end
 
     r.gmem_attach('N2N_Ecosystem_RSKennedy')
@@ -120,8 +120,8 @@ end
 -- =========================================================
 -- 3. SEND SCALE MAP (Offset -0.09375 / Dotted 1/64th)
 -- =========================================================
-function export.SendScaleToGMEM(take, rel_tonic)
-    local r = reaper
+function export.SendScaleToGMEM(take, rel_tonic, sink)
+    local r = sink or reaper
     if not take or not r.ValidatePtr(take, "MediaItem_Take*") then return end
 
     r.gmem_attach('N2N_Ecosystem_RSKennedy')
@@ -325,7 +325,7 @@ local function harmony_key(project,take,count)
     if relative and not absolute then return "C" end
     return nil,"Rendered key could not be verified; use Numbers2Notes Update"
 end
-function export.PublishExistingHarmony(project)
+function export.PublishExistingHarmony(project,cacheOnly)
     local r=reaper
     if r.EnumProjects(-1,"")~=project then return false,"Project changed" end
     local take,why=harmony_take(project,"17_0","N2N MIDI Source")
@@ -343,6 +343,7 @@ function export.PublishExistingHarmony(project)
     local key,reason=harmony_key(project,take,count)
     if not key then return false,reason end
     local tonic,center=export.Analyze(take,key)
+    if cacheOnly then return true,export.RenderHarmony(take,tonic,center,true) end
     r.gmem_attach("N2N_Ecosystem_RSKennedy")
     export.SendToGMEM(take,tonic,center)
     export.SendScaleToGMEM(take,tonic)
@@ -443,6 +444,7 @@ function export.PublishSongForm(stretched_index, force)
         if #spans>FORM_MAX then return false,"Song form exceeds 4096 spans" end
     end
     local inventory,counts=scan(project,force)
+    export.PlaybackInventory={project=project,tracks=inventory,counts=counts}
     for id,n in pairs(counts) do
         if id>=1 and id<=512 then
             id_counts[id]=n
@@ -455,7 +457,7 @@ function export.PublishSongForm(stretched_index, force)
     for _,v in ipairs(spans) do sig[#sig+1]=string.format("%.12f:%.12f:%d",v[1],v[2],v[3]) end
     for i=1,512 do if keys[i] then sig[#sig+1]=i..":"..keys[i] end end
     sig=table.concat(sig,"|")
-    if not force and sig==last_sig and project==last_project then return true end
+    if not force and sig==last_sig and project==last_project then return true,nil,spans end
     local rev=math.floor(r.gmem_read(FORM_BASE+1)/2)*2+2
     r.gmem_write(FORM_BASE+1,rev-1)
     r.gmem_write(FORM_BASE,0x4E324631)
@@ -467,7 +469,98 @@ function export.PublishSongForm(stretched_index, force)
     end
     r.gmem_write(FORM_BASE+1,rev)
     last_sig,last_project=sig,project
-    return true
+    return true, nil, spans
+end
+
+-- The render coroutine owns this buffer. Do not reconstruct a song from
+-- shared memory, which may contain values left by a different project.
+function export.RenderHarmony(take, tonic, center, cacheOnly)
+    local r = reaper
+    local frame, sink
+    if r.N2N_CapturePlaybackV1 and r.N2N_DraftContextV1 and r.N2N_DraftContextV1() then
+        local project = r.EnumProjects(-1, "")
+        if r.ValidatePtr2(project, take, "MediaItem_Take*") then
+            local cells = {}
+            frame = {project=project, take=take, cells=cells,
+                     stamp=r.GetExtState("N2N_CORE_DRAFT_V1", "context")}
+            sink = setmetatable({gmem_write=function(i,x)
+                if not cacheOnly then r.gmem_write(i,x) end
+                if i>=3000000 and i<3200000 then cells[i]=x end
+            end}, {__index=r})
+        end
+    end
+    if cacheOnly then
+        if not sink then return end
+        sink.gmem_attach=function()end
+        sink.gmem_read=function(i)return frame.cells[i] or 0 end
+    end
+    export.SendToGMEM(take, tonic, center, sink)
+    export.SendScaleToGMEM(take, tonic, sink)
+    return frame
+end
+
+function export.CapturePlayback(frame, spans, swing, groove)
+    local r = reaper
+    if not frame or not spans or #spans>4096 then return false end
+    local cells = frame.cells
+    local notes, scales = cells[3000001], cells[3100001]
+    if cells[3000000]~=1 or cells[3100000]~=1 or not notes or notes<1 or notes>24997
+        or not scales or scales<1 or scales>8192 then return false end
+    local payload = {}
+    local function add(x)
+        payload[#payload+1] = string.format("%016X", (string.unpack(">i8",string.pack(">d",x))))
+    end
+    add(1); add(tonumber(swing) or 0); add(cells[3000002]); add(cells[3000003])
+    add(#spans); add(notes); add(scales); add(0)
+    for i=1,32 do add(groove and groove[i] or 0) end
+    for _,span in ipairs(spans) do add(span[1]); add(span[2]); add(span[3]) end
+    for i=1,notes*4 do add(cells[3000009+i]) end
+    for i=1,scales*2 do add(cells[3100001+i]) end
+    if r.EnumProjects(-1,"")~=frame.project or not r.ValidatePtr2(frame.project,frame.take,"MediaItem_Take*")
+        or not r.N2N_DraftContextV1() or r.GetExtState("N2N_CORE_DRAFT_V1","context")~=frame.stamp then return false end
+    r.SetExtState("N2N_CORE_PLAYBACK_V1","request",frame.stamp.."|put|"..table.concat(payload),false)
+    local accepted=r.N2N_CapturePlaybackV1()
+    if accepted then
+        export._playbackSessions=export._playbackSessions or {}
+        export._playbackSessions[frame.project]=frame.stamp:match("^(%d+)/")
+    end
+    return accepted
+end
+
+-- Session-scoped, read-only reconstruction. Never read global editor fields
+-- or publish the reconstructed data to the live JSFX bus.
+function export.RestorePlaybackCache(spans, rendering)
+    local r = reaper
+    if rendering or not spans or not r.N2N_CapturePlaybackV1 or not r.N2N_DraftContextV1 then return end
+    local project = r.EnumProjects(-1,"")
+    if not project or r.GetPlayStateEx(project)~=0 or not r.N2N_DraftContextV1() then return end
+    local stamp = r.GetExtState("N2N_CORE_DRAFT_V1","context")
+    local session = stamp:match("^(%d+)/%d+$")
+    if not session then return end
+    local seen = export._playbackSessions
+    if not seen then seen={}; export._playbackSessions=seen end
+    if seen[project]==session then return end
+    seen[project]=session
+    local ok, frame = export.PublishExistingHarmony(project,true)
+    if not ok or not frame or frame.stamp~=stamp then return false end
+
+    local swing, groove = 0, nil
+    local loaded, state = pcall(require,"numbers2notes_project_state")
+    if loaded and state.bind then
+        local submit, draft = state.bind(r,project)
+        if submit and draft then
+            local value = tonumber(("\n"..draft.header):match("\n[ \t]*Swing:[ \t]*(%d+%.?%d*)"))
+            if value and value>=0 and value<=100 then swing=value end
+            local values={}
+            for token in draft.groove:gmatch("([^,]+),") do
+                local n=tonumber(token)
+                if not n or n~=n or math.abs(n)==math.huge then values={};break end
+                values[#values+1]=n
+            end
+            if #values==32 then groove=values end
+        end
+    end
+    return export.CapturePlayback(frame,spans,swing,groove)
 end
 
 -- 5. Pattern library mailbox, serviced only while the Numbers2Notes GUI is running.
@@ -1711,11 +1804,11 @@ function export.DrawTracks(ctx,font,open_topline,ui_font)
                 r.ImGui_PushID(ctx,t.guid)
                 local label=("%d. %s"):format(t.number,t.name)
                 if r.ImGui_CalcTextSize(ctx,label)>namew-px(4) then
-                    while #label>0 and r.ImGui_CalcTextSize(ctx,label.."…")>namew-px(4) do
+                    while #label>0 and r.ImGui_CalcTextSize(ctx,label.."â€¦")>namew-px(4) do
                         local pos=utf8.offset(label,-1)
                         label=label:sub(1,(pos or #label)-1)
                     end
-                    label=label.."…"
+                    label=label.."â€¦"
                 end
                 local lum=t.r*.299+t.g*.587+t.b*.114
                 -- Entire header uses the track's color, including hover/press.

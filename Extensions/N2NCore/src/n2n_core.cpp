@@ -1,4 +1,4 @@
-// N2N Core foundation — Rock Kennedy / Numbers2Notes.
+// N2N Core foundation â€” Rock Kennedy / Numbers2Notes.
 // Original implementation using Cockos's documented extension SDK.
 // No direct native EEL/gmem access; the existing Lua hub owns those services.
 #include <algorithm>
@@ -52,6 +52,7 @@
 #include "reaper_plugin.h"
 #include <string_view>
 #include "draft.hpp"
+#include "bank_bridge.hpp"
 #include "foundation.hpp"
 #include "reaper_plugin_functions.h"
 #ifdef _WIN32
@@ -252,9 +253,13 @@ struct ApiEntry {
     const char* definition;
 };
 bool apiDraftContext();
+bool apiCapturePlayback();
+bool apiPlaybackV1();
 bool apiReadDraft();
 bool apiWriteDraft();
 const ApiEntry apis[]={
+    {"N2N_PlaybackV1",apiPlaybackV1,vararg0<apiPlaybackV1>,"bool\0\0\0Exchange a validated playback bank while managed transports are stopped."},
+    {"N2N_CapturePlaybackV1",apiCapturePlayback,vararg0<apiCapturePlayback>,"bool\0\0\0Cache a validated render for the selected project session."},
     {"N2N_DraftContextV1",apiDraftContext,vararg0<apiDraftContext>,"bool\0\0\0Read the selected session and activation without copying chart data."},
     {"N2N_ReadDraftV1",apiReadDraft,vararg0<apiReadDraft>,"bool\0\0\0Read active draft into transient N2N_CORE_DRAFT_V1 response."},
     {"N2N_WriteDraftV1",apiWriteDraft,vararg0<apiWriteDraft>,"bool\0\0\0Submit a version-checked N2N_CORE_DRAFT_V1 request."},
@@ -351,6 +356,61 @@ bool apiDraftContext() {
     if(ext(draftSection,"context")!=stamp) set(draftSection,"context",stamp);
     return true;
 }
+constexpr const char* playbackSection="N2N_CORE_PLAYBACK_V1";
+n2n::BankBridge playbackBanks;
+bool apiCapturePlayback() {
+    auto input=ext(playbackSection,"request");
+    clear(playbackSection,"request");
+    if(!apiDraftContext())return false;
+    const auto prefix=std::to_string(sessions.token)+"/"+std::to_string(sessions.activation)+"|put|";
+    if(input.compare(0,prefix.size(),prefix))return false;
+    return playbackBanks.exchange(sessions.token,sessions.activation,input,false)=="ok";
+}
+
+// Only the selected, cache-backed tab may request a stopped bank exchange.
+bool apiPlaybackV1(){
+    auto input=ext(playbackSection,"request");
+    clear(playbackSection,"request");clear(playbackSection,"response");
+    if(!apiDraftContext())return false;
+    auto id=sessions.token;
+    const auto stamp=std::to_string(id)+"/"+std::to_string(sessions.activation);
+    if(input=="status"){
+        set(playbackSection,"response",stamp+"|"+std::to_string(playbackBanks.revision(id))+"|"+playbackBanks.ticket());
+        return true;
+    }
+    if(input.compare(0,stamp.size()+1,stamp+"|") || input.find("|put|")!=std::string::npos)return false;
+    for(int i=0;;++i){
+        auto* p=EnumProjects(i,nullptr,0);
+        if(!p)break;
+        auto it=sessions.open.find(p);
+        if(it!=sessions.open.end() && playbackBanks.revision(it->second) && GetPlayStateEx(p)!=0)return false;
+    }
+    const auto result=playbackBanks.exchange(id,sessions.activation,input,true);
+    if(result.empty())return false;
+    set(playbackSection,"response",result);return true;
+}
+bool playbackCommand(int cmd){
+    if(cmd!=1007 && cmd!=40044 && cmd!=40073)return false;
+    auto owner=playbackBanks.playbackOwner();
+    if(!owner || !fresh(playbackSection,"pulse",1.5) || !projectInLoad || projectInLoad())return false;
+    auto* target=EnumProjects(-1,nullptr,0);
+    auto dest=sessions.open.find(target);
+    if(dest==sessions.open.end() || dest->second==owner || GetPlayStateEx(target)!=0)return false;
+    const auto armed=ext(playbackSection,"armed");
+    if(!playbackBanks.matchesListener(dest->second,armed))return false;
+    for(int i=0;;++i){
+        auto* p=EnumProjects(i,nullptr,0);
+        if(!p)break;
+        auto it=sessions.open.find(p);
+        if(it==sessions.open.end() || it->second!=owner)continue;
+        const int state=GetPlayStateEx(p);
+        if(state!=0 && state!=1)return false;
+        set(playbackSection,"intent",armed+"|"+std::to_string(state)+"|"+std::to_string(time_precise()));
+        return true;
+    }
+    return false;
+}
+
 bool draftExchange(bool edit) {
     const auto request=edit ? ext(draftSection,"request") : std::string{};
     clear(draftSection,"request");
@@ -384,6 +444,9 @@ void beginProjectLoad(bool undo,project_config_extension_t*) {
     // inventory APIs or write ExtState while the host is loading a project.
     auto* owner=projectInLoad ? projectInLoad() : nullptr;
     if(owner) drafts.erase(owner);
+    auto prior=sessions.open.find(owner);
+    if(!owner)playbackBanks.invalidate(0);
+    else if(prior!=sessions.open.end())playbackBanks.invalidate(prior->second);
     sessions.invalidate(owner);
     registryDirty=true;
 }
@@ -463,6 +526,10 @@ void refreshRegistry(bool force=false) {
     if(now>=nextPrune) {
         nextPrune=now+1;
         sessions.prune([](int i){return EnumProjects(i,nullptr,0);});
+        playbackBanks.prune([](std::uint64_t token){
+            for(const auto& pair:sessions.open)if(pair.second==token)return true;
+            return false;
+        });
         if(!drafts.empty() && projectInLoad && !projectInLoad()) {
             std::set<ReaProject*> openProjects;
             for(int i=0;;++i) {
@@ -669,7 +736,8 @@ void diagnostics() {
     }
     report<<"Duplicate IDs: "<<duplicates<<" (repair explicitly in Tracks; no automatic reassignment)\n";
     for(const auto& pair:arrangerCounts) if(pair.first<1 || pair.first>512) report<<"  INVALID ID "<<pair.first<<" ("<<pair.second<<" instances)\n";
-    report<<"gmem ownership: Numbers2Notes.lua (unchanged)\n";
+    report<<"Playback cache: "<<playbackBanks.summary(sessions.token)<<"\nPlayback service: "<<(fresh(playbackSection,"pulse",1.5)?ext(playbackSection,"health"):"inactive")<<"\n";
+    report<<"gmem ownership: Hub publisher, Core session grants\n";
     const std::string text=report.str();
     ShowConsoleMsg(text.c_str()); // User can select and copy the diagnostic report.
 }
@@ -839,6 +907,7 @@ void menuHook(const char* name,HMENU menu,int flag) {
     }
 }
 bool commandHook(int id,int) {
+    if(playbackCommand(id))return true;
     if(action_menu::handle(id)) return true;
     if(mainScriptAction>0 && id==mainScriptAction && !launchingMain) {
         if(!apiOpen()) notifyFailure(lastStatus);
@@ -926,6 +995,8 @@ void unload() {
     if(loadHook) reg("-projectconfig",&projectHook);
     loadHook=false;
     drafts.clear();dirtyDraft=nullptr;
+    playbackBanks={};
+    for(auto key:{"request","response","armed","intent","pulse","health"})clear(playbackSection,key);
     clear(draftSection,"context");
     clear(draftSection,"request");clear(draftSection,"response");
     sessions={};registryDirty=true;registryProject=nullptr;
@@ -956,7 +1027,7 @@ extern "C" REAPER_PLUGIN_DLL_EXPORT int REAPER_PLUGIN_ENTRYPOINT(
     registerApis(true);
     std::string features="inventory-v2";
     if(loadHook && projectInLoad) features+=",project-session-v1";
-    if(loadHook && projectInLoad && dirtyDraft) features+=",draft-v1";
+    if(loadHook && projectInLoad && dirtyDraft) features+=",draft-v1,playback-capture-v1,playback-banks-v1";
     if(paramName) features+=",component-slot-v1";
     set(kV2,"capabilities",features);
     reg("hookcommand",reinterpret_cast<void*>(commandHook));

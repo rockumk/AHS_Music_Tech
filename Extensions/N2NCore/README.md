@@ -30,3 +30,20 @@ Use only a spare REAPER profile with the matching released Lua modules and effec
 * Run tests/N2N_Core_Smoke_Test.lua on a disposable project. Manually check Tracks, Mix and Topline and all shortcut dialogs. Opening twice must not create duplicate windows. X hides a managed GUI. Quit stays stopped.
 * Test duplicate arranger IDs, bypass, rename, FX reorder, tab switches, close, reopen and undo. Verify no automatic repairs or edits. Confirm normal playback and recording. Compare snapshots with direct track enumeration.
 * Run the [full matrix](../../docs/BUILD_AND_RELEASE.md#acceptance-matrix) before release. Record host results separately for Windows, Apple Silicon and Intel macOS.
+## Development integration | rendered playback cache
+
+The Windows development build includes a capture-only connection between the Hub render and Core. The Lua render still populates existing GMEM. During that same render a private buffer collects chord and scale data. The Hub submits that buffer with the requested swing and generated form after conductor placement. Core keeps the last accepted snapshot per live project session in memory. Diagnostics reports the active session's revision and cell count. No automatic playback switching or new audio-thread readers are enabled. The groove fields are reserved and zero until a project-owned groove source is connected.
+
+A simulated Windows host loaded the DLL, accepted a frame from the Lua writers, rejected stale, malformed and non-capture requests and passed the existing draft, menu, inventory and unload checks. Lua output matched the previous GMEM behavior for the fixture. Standard Windows profile installation was verified by hash. Native REAPER render verification, production reader binding and macOS integration remain open. No public package or version change.
+## Automatic playback cache reconstruction
+
+The standard Windows Hub now attempts to rebuild Core's memory-only cache once per selected project session while stopped and outside rendering. It requires a unique rendered MIDI source and a verified key. It uses the existing song-form scan and the project draft for swing and groove when available. Missing draft values default to zero. A draft can differ from the last render. Ambiguous or unsupported songs are skipped. Re-rendering can still replace the cache. Reconstruction never writes to the JSFX bus or edits the project.
+
+Both installed Lua files were verified by hash. Simulated tests passed for saved MIDI, legacy defaults, reused project pointers, ambiguous items, busy playback and unchanged legacy GMEM output. Live host verification is pending. Use Restart Numbers2Notes with transport stopped if the Hub was running during installation. Check Playback cache in Diagnostics before rendering.
+## Development playback banks V1
+
+The Windows development profile now uses N2N_PlaybackV1 for active project bank selection. The Hub handles publication and automatic switching. Arp, Drum Arranger and Step use private instance confirmations and immutable playback data. Their saved pattern fields are unchanged. The ordinary legacy path remains available without a live binding. Project capture is in memory and requires a recognizable rendered project.
+
+Switching defaults to automatic. The Hub Playback menu can ask first or turn off the three-second notification. Foreground tab selection alone does not stop another playing song. The native command hook handles 1007, 40044 and 40073 for a confirmed destination. Starts that bypass it are observed by the Hub, so transport may move briefly. The switch only stops a playing owner, never a recording or paused owner. Core refuses exchanges with active managed transports.
+
+The Windows simulated host ran the compiled extension with the Lua service through A/B/A, recording and stale request checks. EEL tested the common bank reader with both pages and heartbeat fallback. All six previous files were backed up. Seven installed files passed hash checks. Rollback was tested on a profile replica. Full REAPER playback, switch notification appearance, optional confirmation and Mac behavior remain to be verified.

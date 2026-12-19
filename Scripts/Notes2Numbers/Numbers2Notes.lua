@@ -143,6 +143,10 @@ local help = require("numbers2notes_help")
 local form = require("numbers2notes_form")
 local config = require("numbers2notes_config")
 local gmem_export = require("numbers2notes_gmem")
+if reaper.N2N_PlaybackV1 then
+    local ok,service=pcall(require,"numbers2notes_playback")
+    if ok then N2N_Lifecycle.playback=service end
+end
 local function Raise_N2N_Window(title)
     local r=reaper
     local hwnd=r.JS_Window_Find and r.JS_Window_Find(title,true)
@@ -2085,11 +2089,11 @@ do
     local function fit_label(label,width)
         label=label:gsub("##","# #"):gsub("[%c]"," ")
         if r.ImGui_CalcTextSize(ctx,label)<=width then return label end
-        while #label>0 and r.ImGui_CalcTextSize(ctx,label.."…")>width do
+        while #label>0 and r.ImGui_CalcTextSize(ctx,label.."â€¦")>width do
             local ok,p=pcall(utf8.offset,label,-1)
             label=label:sub(1,(ok and p or #label)-1)
         end
-        return label.."…"
+        return label.."â€¦"
     end
     local function needs_save()
         return not saved or saved.data~=pack(current()) or read(saved.path)~=saved.bytes
@@ -2785,7 +2789,11 @@ function IM_GUI_Loop()
     end
     if gmem_export then
         if gmem_export.ServiceHarmonyRequest then gmem_export.ServiceHarmonyRequest(render_co~=nil) end
-        gmem_export.PublishSongForm(Get_Stretched_ABCD_Index, false)
+        local published, _, spans = gmem_export.PublishSongForm(Get_Stretched_ABCD_Index, false)
+        if published and spans and gmem_export.RestorePlaybackCache then
+            pcall(gmem_export.RestorePlaybackCache, spans, render_co~=nil)
+        end
+        if N2N_Lifecycle.playback then N2N_Lifecycle.playback.tick(gmem_export,render_co~=nil) end
         gmem_export.PublishTrackIdentity(false)
         gmem_export.ServicePatternLibrary()
         if gmem_export.ServiceDrumPatternSets then gmem_export.ServiceDrumPatternSets() end
@@ -3197,6 +3205,7 @@ function IM_GUI_Loop()
                 end
                 r.ImGui_EndMenu(ctx)
             end
+            if N2N_Lifecycle.playback then N2N_Lifecycle.playback.menu(ctx) end
             if r.ImGui_BeginMenu(ctx, "File") then
                 if r.ImGui_MenuItem(ctx,"Get My Chart Back!") then History.goto_tab=8 end
                 if r.ImGui_MenuItem(ctx, "New Chart") then
@@ -4758,8 +4767,8 @@ Form: I V C V C B C O]]
             {"F12",1008},
             {"",nil},
             {"Home",40042},
-            {"Pg ↓",40172},
-            {"Pg ↑",40173},
+            {"Pg â†“",40172},
+            {"Pg â†‘",40173},
             {"End",40043},
         }
         for i,v in ipairs(items) do
@@ -8109,10 +8118,13 @@ function Export_To_GMEM(chbass_item_id)
             reaper.gmem_attach("N2N_Ecosystem_RSKennedy")
 
             local r_tonic, m_center = gmem_export.Analyze(light_take, processing_key)
+            if gmem_export.RenderHarmony then
+                local frame = gmem_export.RenderHarmony(light_take, r_tonic, m_center)
+                return r_tonic, m_center, frame
+            end
             gmem_export.SendToGMEM(light_take, r_tonic, m_center)
             gmem_export.SendScaleToGMEM(light_take, r_tonic)
-
-            return r_tonic, m_center -- RETURN THE VALUES!
+            return r_tonic, m_center
         end
     end
 
@@ -8136,11 +8148,16 @@ function Resolve_Cue_Placement_Modes()
     end
 end
 
-function Generate_Arranger_Conductors()
+function Generate_Arranger_Conductors(frame)
     Resolve_Cue_Placement_Modes()
 
     place_special()
-    if gmem_export then gmem_export.PublishSongForm(Get_Stretched_ABCD_Index, true) end
+    if gmem_export then
+        local ok, _, spans = gmem_export.PublishSongForm(Get_Stretched_ABCD_Index, true)
+        if ok and frame and gmem_export.CapturePlayback then
+            pcall(gmem_export.CapturePlayback, frame, spans, starting_swing, groove_data)
+        end
+    end
 
     -- Drum Arranger follows GMEM by default. Do not create or delete MIDI cues here;
     -- existing or manually supplied channel-16 cues remain available as overrides.
@@ -8243,7 +8260,7 @@ function Render_Process_Routine()
 
     Set_Back2Key_Transpositions()
 
-    local r_tonic, m_center = Export_To_GMEM(chbass_id)
+    local r_tonic, m_center, frame = Export_To_GMEM(chbass_id)
 
     local abs_tonic = musictheory.key_table[real_song_key] or 0
     local modal_offset = (m_center - r_tonic) % 12
@@ -8251,7 +8268,7 @@ function Render_Process_Routine()
 
     Set_Mood2Mode_Parameters(abs_tonic, abs_m_center)
 
-    Generate_Arranger_Conductors()
+    Generate_Arranger_Conductors(frame)
 
     -- Pass them explicitly into the spectrum generator!
     Generate_Spectrums(grid_take, lead_take)
@@ -9859,8 +9876,8 @@ local old_len = 0
         end
     end
 
-    --ccc_post_table_chord_data = string.gsub(ccc_post_table_chord_data, "| Â |", "|A) ")    -- SWAP OUT FOR A)
-    --ccc_post_table_chord_data = string.gsub(ccc_post_table_chord_data, "| Å |", "|B) ")      -- AND B) SECTION MARKS
+    --ccc_post_table_chord_data = string.gsub(ccc_post_table_chord_data, "| Ã‚ |", "|A) ")    -- SWAP OUT FOR A)
+    --ccc_post_table_chord_data = string.gsub(ccc_post_table_chord_data, "| Ã… |", "|B) ")      -- AND B) SECTION MARKS
     --ccc_post_table_chord_data = string.gsub(ccc_post_table_chord_data, "<<", "")      -- SWAP OUT FOR 16th
     --ccc_post_table_chord_data = string.gsub(ccc_post_table_chord_data, "<", "")          -- AND 8th PUSHES IN ccc FORMAT
 
@@ -10030,10 +10047,10 @@ function process_biab_bars()
     unfolded_biab_data = unfolded_biab_data:gsub("=[%w#%%]+%s*", "")
 
     -- FORM     DEAL WITH UNFOLDING THE FORM
-    unfolded_biab_data = string.gsub(unfolded_biab_data, "{$Intro$}", "Â")
-    unfolded_biab_data = string.gsub(unfolded_biab_data, "{$Verse$}", "Â")
-    unfolded_biab_data = string.gsub(unfolded_biab_data, "{$Chorus$}", "Å")
-    unfolded_biab_data = string.gsub(unfolded_biab_data, "{$Outro$}", "Å")
+    unfolded_biab_data = string.gsub(unfolded_biab_data, "{$Intro$}", "Ã‚")
+    unfolded_biab_data = string.gsub(unfolded_biab_data, "{$Verse$}", "Ã‚")
+    unfolded_biab_data = string.gsub(unfolded_biab_data, "{$Chorus$}", "Ã…")
+    unfolded_biab_data = string.gsub(unfolded_biab_data, "{$Outro$}", "Ã…")
     unfolded_biab_data = string.gsub(unfolded_biab_data, "%%", "!Repeat!")
     -- CODE THE SIMPLEST AS A OR B SECTIONS DELETE THE REST
 
@@ -10131,7 +10148,7 @@ local old_len = 0
     measurechord_count = 0
     rebuild = ""
     for i = 1, string.len(unfolded_biab_data) do
-        if string.sub(unfolded_biab_data, i, i) == "Â" or string.sub(unfolded_biab_data, i, i) == "Å" then
+        if string.sub(unfolded_biab_data, i, i) == "Ã‚" or string.sub(unfolded_biab_data, i, i) == "Ã…" then
             rebuild = rebuild .. string.sub(unfolded_biab_data, i, i) -- REBUILD WITH SECTION SWAP AS IS
             inmeasurenow = false
         elseif string.sub(unfolded_biab_data, i, i) == "[" and inmeasurenow == false then
@@ -10163,9 +10180,9 @@ local old_len = 0
     for ib, vb in pairs(BIAB_main_bars_table) do --  !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!    DETERMINE IF MULTIBAR !!!!!!!!!!
         if string.find(vb, "%[") then
             processmore_table[ib] = {true, 1} -- TAG AS MULTIBAR IN this TABLE
-        elseif string.find(vb, "Â") then
+        elseif string.find(vb, "Ã‚") then
             processmore_table[ib] = {false, 0} -- A) SECTION HEADER - NOT A MEASURE
-        elseif string.find(vb, "Å") then
+        elseif string.find(vb, "Ã…") then
             processmore_table[ib] = {false, 0} -- B) SECTION HEADER - NOT A MEASURE
         else
             processmore_table[ib] = {false, 1} -- TAG AS A SINGLE BAR
@@ -10495,8 +10512,8 @@ local old_len = 0
         end
     end
 
-    BIAB_post_table_chord_data = string.gsub(BIAB_post_table_chord_data, "| Â |", "|A) ") -- SWAP OUT FOR A)
-    BIAB_post_table_chord_data = string.gsub(BIAB_post_table_chord_data, "| Å |", "|B) ") -- AND B) SECTION MARKS
+    BIAB_post_table_chord_data = string.gsub(BIAB_post_table_chord_data, "| Ã‚ |", "|A) ") -- SWAP OUT FOR A)
+    BIAB_post_table_chord_data = string.gsub(BIAB_post_table_chord_data, "| Ã… |", "|B) ") -- AND B) SECTION MARKS
     BIAB_post_table_chord_data = string.gsub(BIAB_post_table_chord_data, "<<", "^^") -- SWAP OUT FOR 16th
     BIAB_post_table_chord_data = string.gsub(BIAB_post_table_chord_data, "<", "^") -- AND 8th PUSHES IN BIAB FORMAT
 
@@ -10617,6 +10634,7 @@ end
 -- _______________________________________________________________________ MAIN FUNCTION  ____________________
 --Initialize_Track_Setup()
 reaper.atexit(function()
+    if N2N_Lifecycle.playback then pcall(N2N_Lifecycle.playback.close) end
     if N2N_Lifecycle.opened then History.capture() end
     pcall(config.SaveBuilderForProject)
     if N2N_Lifecycle.managed and N2N_Lifecycle.opened then pcall(SaveLastNumbers2NotesChart) end

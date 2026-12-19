@@ -654,7 +654,7 @@ function eff_sub(t) (
 );
 
 function eff_swing(t) (
-    base_swing = (slider9 == 0) ? gmem[1] : slider6;
+    base_swing = (slider9 == 0) ? (nb_managed ? nb_swing : gmem[1]) : slider6;
     s = mem[swing_ov_base+t];
     s < 0 ? base_swing : s;
 );
@@ -1896,7 +1896,7 @@ file_avail(0) > 0 ? (
     file_var(0, requested_start_bar);
     last_kit_idx = slider10;
     file_var(0, rec_cues_active);
-    form_refresh();
+    !nb_managed ? form_refresh();
     form_magic=24631; file_var(0,form_magic); file_var(0,form_count);
     form_count>0 ? file_mem(0,form_cache,form_count*3);
 );
@@ -1911,6 +1911,62 @@ file_avail(0) > 0 ? (
 );
 
 @block
+nb_kind=3;
+// Core playback v1. Identity is private to this instance and never serialized.
+nb_was=nb_managed; nb_previous=nb_ok;
+nb_box=4300000+32*my_slot;
+nb_req=gmem[nb_box];
+nb_valid=reg_ready && my_slot>=1 && my_slot<=512 && my_key>0 &&
+  gmem[reg_base+my_slot]==my_key && gmem[nb_box+1]==my_key && gmem[nb_box+3]==nb_kind;
+!nb_valid || nb_req!=nb_seen ? (
+  nb_seen=nb_req; nb_pending=nb_owner=0;
+  nb_valid && nb_req>0 && play_state==0 ? (
+    nb_track=get_host_placement(nb_pos,nb_flags);
+    nb_track==gmem[nb_box+2] && nb_pos==gmem[nb_box+7] && !(nb_flags&7) ? (
+      nb_pending=nb_req; gmem[nb_box+4]=nb_req;
+    );
+  );
+);
+nb_pending>0 && gmem[nb_box+5]==nb_pending && play_state==0 ? (
+  nb_owner=gmem[nb_box+6]; nb_pending=0;
+);
+nb_page=gmem[4000000]; nb_ticket=gmem[4000001]; nb_data=nb_page+4;
+nb_managed=nb_valid && nb_owner>0 && gmem[nb_box+5]==nb_seen &&
+  nb_owner==gmem[nb_box+6] && gmem[4000002]>0 && abs(time_precise()-gmem[4000002])<2 &&
+  nb_ticket>0 && (nb_page==4000016 || nb_page==4131088);
+nb_ok=nb_managed && gmem[nb_page]==nb_ticket && gmem[nb_page+1]==nb_owner;
+nb_ok && (!nb_previous || form_rev!=-nb_ticket-1) ? (
+  nb_n=gmem[nb_data+4]; nb_m=gmem[nb_data+5]; nb_k=gmem[nb_data+6];
+  nb_ok=gmem[nb_data]==1 && nb_n>=0 && nb_n<=FORM_MAX && nb_n==floor(nb_n) &&
+    nb_m>=1 && nb_m<=24997 && nb_m==floor(nb_m) && nb_k>=1 && nb_k<=8192 && nb_k==floor(nb_k) &&
+    gmem[nb_page+3]==40+3*nb_n+4*nb_m+2*nb_k;
+  nb_ok ? (
+    nb_i=0; loop(nb_n*3, mem[form_stage+nb_i]=gmem[nb_data+40+nb_i]; nb_i+=1;);
+    nb_swing=gmem[nb_data+1];
+    nb_i=0; max_gr=0;
+    loop(32,
+      nb_val=gmem[nb_data+8+nb_i]; mem[LOCAL_GROOVE_DB+nb_i]=nb_val;
+      max_gr=max(max_gr,abs(nb_val)); nb_i+=1;
+    );
+    nb_kind==1 ? (
+      parent_tonic=gmem[nb_data+2]; scale_entry_count=nb_k; scale_dirty=1;
+      nb_ptr=nb_data+40+3*nb_n+4*nb_m;
+      nb_i=0; loop(nb_k*2, mem[LOCAL_SCALE_DB+nb_i]=gmem[nb_ptr+nb_i]; nb_i+=1;);
+    );
+    nb_ok=gmem[4000001]==nb_ticket && gmem[4000000]==nb_page && gmem[nb_page]==nb_ticket;
+    nb_ok ? (
+      nb_tmp=form_cache; form_cache=form_stage; form_stage=nb_tmp;
+      form_count=nb_n; form_rev=-nb_ticket-1; needs_tab_update=1;
+    );
+  );
+);
+
+nb_was && !nb_managed ? (form_rev=-1; needs_tab_update=1;);
+nb_valid ? (
+  gmem[nb_box+9]=nb_ok ? nb_ticket : 0;
+  gmem[nb_box+10]=nb_owner;
+);
+nb_blocked=nb_managed && !nb_ok;
 // Snapshot one global octave offset for this audio block. Store pending
 // note-offs by the actual emitted pitch, so changing transpose does not
 // orphan notes already sounding. Cue MIDI and incoming MIDI are untouched.
@@ -1954,7 +2010,7 @@ midi_trigger_queued >= 0 ? (
 );
 
 
-(slider9 == 0) ? ( slider6 = gmem[1]; );
+(slider9 == 0) ? ( slider6 = (nb_managed ? nb_swing : gmem[1]); );
 
 (init_gate < 100) ? (init_gate += 1;);
 // A new instance must load its map even when the selector is already at zero.
@@ -2024,6 +2080,7 @@ old_locked_tab!=mem[ui_locked_tab] ? (needs_tab_update=1; last_play_tab=-99;);
 mem[ui_play_prog_tab] = gmem[GM_BASE+2];
 );
 
+!nb_managed ? (
 // SYNC GROOVE MEMORY
 i_gr = 0; max_gr = 0;
 loop(32, 
@@ -2032,6 +2089,7 @@ loop(32,
     mem[LOCAL_GROOVE_DB + i_gr] = val; 
     abs(val) > max_gr ? max_gr = abs(val);
     i_gr+=1; 
+);
 );
 mem[LOCAL_GROOVE_DB + 32] = max_gr;
 
@@ -2211,7 +2269,7 @@ ignored_broadcast=(gmem_source_addr==GMEM_TYPE_BASE+MY_TYPE_ID && c_type>0 && c_
 );
 
 // --- C. DECISION LOGIC (Who Wins?) ---
-form_refresh();
+!nb_managed ? form_refresh();
 form_count>0 ? (
     form_at=form_find(beat_position);
     form_raw=form_at>=0?mem[form_cache+form_at*3+2]:0;
@@ -2308,7 +2366,7 @@ preview_trig ? (
 );
 
 
-(play_state == 0 && last_play_state != 0) ? (
+((nb_previous && nb_blocked) || (play_state == 0 && last_play_state != 0)) ? (
     i_k=0; loop(128,
         mem[kill_note+i_k] > 0 ? (
             k_ch = mem[kill_chan+i_k]; k_ch < 1 ? k_ch = 1;
@@ -2361,7 +2419,7 @@ form_audio ? (
     span_last=form_count-1;
 );
 span_scan=span_first;
-playing ? while(span_scan<=span_last && (!form_audio || mem[form_cache+span_scan*3]<=beat_position+block_dur_beats+4)) (
+!nb_blocked && playing ? while(span_scan<=span_last && (!form_audio || mem[form_cache+span_scan*3]<=beat_position+block_dur_beats+4)) (
     form_audio ? (
         span_begin=mem[form_cache+span_scan*3]; span_end=mem[form_cache+span_scan*3+1];
         t_pl=resolve_pattern(mem[form_cache+span_scan*3+2]);
