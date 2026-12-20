@@ -499,7 +499,68 @@ function export.RenderHarmony(take, tonic, center, cacheOnly)
     return frame
 end
 
-function export.CapturePlayback(frame, spans, swing, groove, completedStamp)
+-- Compare inputs only at commit and first stopped activation. Never hash the
+-- editor, session IDs, playback positions, selection or a live GMEM bank.
+local function render_source(project,spans,expected)
+    local r=reaper
+    local hash=0xcbf29ce484222325
+    local function add(value)
+        assert(value~=nil)
+        local s=type(value)=="number" and string.format("%.9f",value+0.0) or tostring(value)
+        for i=1,#s do hash=(hash ~ s:byte(i))*0x100000001b3 end
+        hash=(hash ~ 0xff)*0x100000001b3
+    end
+    local function midi(take)
+        local ok,notes=r.MIDI_GetHash(take,true,"")
+        assert(ok and notes and notes~="")
+        add(notes)
+        local item=r.GetMediaItemTake_Item(take)
+        for _,key in ipairs({"D_POSITION","D_LENGTH","B_LOOPSRC","B_MUTE"}) do
+            add(r.GetMediaItemInfo_Value(item,key))
+        end
+        for _,key in ipairs({"D_STARTOFFS","D_PLAYRATE","D_PITCH"}) do
+            add(r.GetMediaItemTakeInfo_Value(take,key))
+        end
+        add(r.MIDI_GetProjQNFromPPQPos(take,0))
+        add(r.MIDI_GetProjQNFromPPQPos(take,960))
+    end
+    local take=harmony_take(project,"17_0","N2N MIDI Source")
+    if not take or (expected and take~=expected) then return end
+    midi(take)
+    local grid,why=harmony_take(project,"15_1","N2N Rel. Bckgrd Grid")
+    if grid then midi(grid)
+    elseif why and why:match("^Multiple") then return
+    else add("no grid") end
+    for i=0,r.CountTracks(project)-1 do
+        local tr=r.GetTrack(project,i)
+        local _,tag=r.GetSetMediaTrackInfo_String(tr,"P_EXT:N2N:ID","",false)
+        if tag:match("^16_[1-9]") or tag:match("^17_[1-9]") or tag:match("^20_[1-9]") then
+            for fx=0,r.TrackFX_GetCount(tr)-1 do
+                local ok,name=r.TrackFX_GetFXName(tr,fx,"")
+                if ok and name:find("Back2Key_N2N",1,true) then
+                    add(tag);add(r.TrackFX_GetEnabled(tr,fx));add(r.TrackFX_GetParam(tr,fx,0))
+                end
+            end
+        end
+    end
+    local num,den,bpm=r.TimeMap_GetTimeSigAtTime(project,0)
+    add(num);add(den);add(bpm)
+    for i=0,r.CountTempoTimeSigMarkers(project)-1 do
+        local ok,t,_,_,tempo,n,d,linear=r.GetTempoTimeSigMarker(project,i)
+        assert(ok)
+        add(t);add(tempo);add(n);add(d);add(linear)
+    end
+    local _,markers,count=r.CountProjectMarkers(project)
+    for i=0,markers+count-1 do
+        local ok,region,a,b,name=r.EnumProjectMarkers3(project,i)
+        assert(ok and ok~=0)
+        if region then add(a);add(b);add(name) end
+    end
+    for _,span in ipairs(spans) do add(span[1]);add(span[2]);add(span[3]) end
+    return string.format("%016X",hash)
+end
+
+function export.CapturePlayback(frame, spans, swing, groove, completedStamp, rebuilding)
     local r = reaper
     if not frame or not spans or #spans>4096 then return false end
     if completedStamp and completedStamp~=frame.stamp then return false end
@@ -519,14 +580,28 @@ function export.CapturePlayback(frame, spans, swing, groove, completedStamp)
     for i=1,scales*2 do add(cells[3100001+i]) end
     if r.EnumProjects(-1,"")~=frame.project or not r.ValidatePtr2(frame.project,frame.take,"MediaItem_Take*")
         or not r.N2N_DraftContextV1() or r.GetExtState("N2N_CORE_DRAFT_V1","context")~=frame.stamp then return false end
-    r.SetExtState("N2N_CORE_PLAYBACK_V1","request",frame.stamp.."|put|"..table.concat(payload),false)
+    local encoded=table.concat(payload)
+    local suffix=""
+    local accepted=false
+    if r.N2N_RestoreRenderV1 then
+        if rebuilding then
+            r.SetExtState("N2N_CORE_PLAYBACK_V1","request",frame.stamp.."|verify|"..encoded,false)
+            accepted=r.N2N_RestoreRenderV1()
+        elseif completedStamp then
+            local ok,signature=pcall(render_source,frame.project,spans,frame.take)
+            if ok and signature then suffix="|"..signature end
+        end
+    end
     -- Only the explicit render coroutine can supply its original activation.
     -- MIDI reconstruction and older Hubs keep the session-only capture API.
     local submit = r.N2N_CapturePlaybackV1
     if completedStamp and completedStamp==frame.stamp and r.N2N_CommitRenderV1 then
         submit = r.N2N_CommitRenderV1
     end
-    local accepted=submit()
+    if not accepted then
+        r.SetExtState("N2N_CORE_PLAYBACK_V1","request",frame.stamp.."|put|"..encoded..suffix,false)
+        accepted=submit()
+    end
     if accepted then
         export._playbackSessions=export._playbackSessions or {}
         export._playbackSessions[frame.project]=frame.stamp:match("^(%d+)/")
@@ -548,6 +623,16 @@ function export.RestorePlaybackCache(spans, rendering)
     if not seen then seen={}; export._playbackSessions=seen end
     if seen[project]==session then return end
     seen[project]=session
+    if r.N2N_RestoreRenderV1 then
+        -- A restarted Hub must not rebuild over an existing Core session.
+        r.SetExtState("N2N_CORE_PLAYBACK_V1","request",stamp.."|current",false)
+        if r.N2N_RestoreRenderV1() then return true end
+        local ok,signature=pcall(render_source,project,spans)
+        if ok and signature then
+            r.SetExtState("N2N_CORE_PLAYBACK_V1","request",stamp.."|source|"..signature,false)
+            if r.N2N_RestoreRenderV1() then return true end
+        end
+    end
     local ok, frame = export.PublishExistingHarmony(project,true)
     if not ok or not frame or frame.stamp~=stamp then return false end
 
@@ -567,7 +652,7 @@ function export.RestorePlaybackCache(spans, rendering)
             if #values==32 then groove=values end
         end
     end
-    return export.CapturePlayback(frame,spans,swing,groove)
+    return export.CapturePlayback(frame,spans,swing,groove,nil,true)
 end
 
 -- 5. Pattern library mailbox, serviced only while the Numbers2Notes GUI is running.

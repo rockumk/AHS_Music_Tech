@@ -254,12 +254,14 @@ struct ApiEntry {
 };
 bool apiDraftContext();
 bool apiCommitRender();
+bool apiRestoreRender();
 bool apiCapturePlayback();
 bool apiPlaybackV1();
 bool apiReadDraft();
 bool apiWriteDraft();
 const ApiEntry apis[]={
     {"N2N_PlaybackV1",apiPlaybackV1,vararg0<apiPlaybackV1>,"bool\0\0\0Exchange a validated playback bank while managed transports are stopped."},
+    {"N2N_RestoreRenderV1",apiRestoreRender,vararg0<apiRestoreRender>,"bool\0\0\0Restore a matching saved render into an empty stopped session."},
     {"N2N_CommitRenderV1",apiCommitRender,vararg0<apiCommitRender>,"bool\0\0\0Commit a completed render for the current project."},
     {"N2N_CapturePlaybackV1",apiCapturePlayback,vararg0<apiCapturePlayback>,"bool\0\0\0Cache a validated render for the selected project session."},
     {"N2N_DraftContextV1",apiDraftContext,vararg0<apiDraftContext>,"bool\0\0\0Read the selected session and activation without copying chart data."},
@@ -389,17 +391,45 @@ bool captureFrame(bool completed) {
     clear(playbackSection,"request");
     if(!apiDraftContext())return false;
     const auto prefix=std::to_string(sessions.token)+"/"+std::to_string(sessions.activation)+"|put|";
+    std::string signature;
+    if(completed && input.size()>=prefix.size()+17 && input[input.size()-17]=='|') {
+        signature=input.substr(input.size()-16);
+        if(!n2n::RenderRecord::validSource(signature))return false;
+        input.resize(input.size()-17);
+    }
     if(input.compare(0,prefix.size(),prefix))return false;
     if(playbackBanks.exchange(sessions.token,sessions.activation,input,false,completed)!="ok")return false;
     auto* p=EnumProjects(-1,nullptr,0);
     if(!p)return false;
     auto& data=drafts[p];
     data.verifiedRender=true;
-    if(completed && data.render.replaceValidated(input.substr(prefix.size())))dirtyDraft(p);
+    data.playbackSource=completed?"new render":"MIDI reconstruction";
+    if(completed && data.render.replaceValidated(input.substr(prefix.size()),signature))dirtyDraft(p);
     return true;
 }
 bool apiCapturePlayback() {return captureFrame(false);}
 bool apiCommitRender() {return captureFrame(true);}
+
+// Restore seeds an empty cache only. No transport grants, dirty flags or bus writes.
+bool apiRestoreRender() {
+    auto input=ext(playbackSection,"request");
+    clear(playbackSection,"request");
+    if(!apiDraftContext())return false;
+    auto* p=EnumProjects(-1,nullptr,0);
+    const auto id=sessions.token;
+    const auto stamp=std::to_string(id)+"/"+std::to_string(sessions.activation)+"|";
+    if(!p || GetPlayStateEx(p)!=0 || input.compare(0,stamp.size(),stamp))return false;
+    auto it=drafts.find(p);
+    if(input==stamp+"current")return playbackBanks.revision(id)!=0;
+    if(it==drafts.end() || playbackBanks.revision(id))return false;
+    const bool verify=input.compare(stamp.size(),7,"verify|")==0;
+    if(!verify && input.compare(stamp.size(),7,"source|"))return false;
+    auto frame=it->second.render.restore(input.substr(stamp.size()+7),verify);
+    if(frame.empty() || playbackBanks.exchange(id,sessions.activation,stamp+"put|"+frame,false,true)!="ok")
+        return false;
+    it->second.playbackSource=verify?"saved render (MIDI verified)":"saved render";
+    return true;
+}
 
 // Only the selected, cache-backed tab may request a stopped bank exchange.
 bool apiPlaybackV1(){
@@ -773,6 +803,7 @@ void diagnostics() {
     auto info=drafts.find(EnumProjects(-1,nullptr,0));
     report<<"N2N project origin: "<<(info==drafts.end()?"unmarked":info->second.describe())<<"\n";
     report<<"Rendered song state: "<<(info==drafts.end()?"none":info->second.render.describe())<<"\n";
+    report<<"Playback source: "<<(info==drafts.end()?"none":info->second.playbackSource)<<"\n";
     report<<"Playback cache: "<<playbackBanks.summary(sessions.token)<<"\nPlayback service: "<<(fresh(playbackSection,"pulse",1.5)?ext(playbackSection,"health"):"inactive")<<"\n";
     report<<"gmem ownership: Hub publisher, Core session grants\n";
     const std::string text=report.str();
@@ -1066,7 +1097,7 @@ extern "C" REAPER_PLUGIN_DLL_EXPORT int REAPER_PLUGIN_ENTRYPOINT(
     std::string features="inventory-v2";
     if(loadHook && projectInLoad) features+=",project-session-v1";
     if(loadHook && projectInLoad && newOrigin) features+=",project-origin-v1";
-    if(loadHook && projectInLoad && dirtyDraft) features+=",draft-v1,playback-capture-v1,playback-banks-v1,render-state-v1";
+    if(loadHook && projectInLoad && dirtyDraft) features+=",draft-v1,playback-capture-v1,playback-banks-v1,render-state-v1,render-restore-v1";
     if(paramName) features+=",component-slot-v1";
     set(kV2,"capabilities",features);
     reg("hookcommand",reinterpret_cast<void*>(commandHook));

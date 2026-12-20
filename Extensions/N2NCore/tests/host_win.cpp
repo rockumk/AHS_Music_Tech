@@ -335,9 +335,28 @@ int main(int argc,char** argv) {
                 CHECK(!submit(cells)); // stale activation
                 CHECK(api("DraftContextV1"));stamp=values[d+"context"];
             };
+            const string signature="0123456789ABCDEF";
+            auto restore=[&](const string& evidence) {
+                values[key]=stamp+"|"+evidence;
+                return api("RestoreRenderV1");
+            };
             reload(saved);
-            CHECK(submit(cells) && dirtyCount==initial+1);
             auto changed=cells;changed.replace(16,16,string(16,'0'));
+            playing=0;
+            CHECK(!restore("source|"+signature));
+            auto wrong=changed;wrong.replace(32,16,string(16,'0'));
+            CHECK(!restore("verify|"+wrong));
+            CHECK(restore("verify|"+changed));
+            CHECK(!restore("verify|"+changed) && dirtyCount==initial+1);
+            CHECK(action(commands.at("N2NCOREStatus"),0));
+            CHECK(diagnostic.find("Playback source: saved render (MIDI verified)")!=string::npos);
+            CHECK(diagnostic.find("Playback cache: revision ")!=string::npos);
+            CHECK(restore("current"));
+            values[key]=stamp+"|stage";
+            CHECK(api("PlaybackV1"));
+            const auto staged=values["N2N_CORE_PLAYBACK_V1/response"];
+            CHECK(staged.substr(staged.find('|')+1)==cells); // saved swing 60, not draft 0
+            CHECK(submit(cells) && dirtyCount==initial+1);
             CHECK(submit(changed) && dirtyCount==initial+2);
             Capture next;saving=active;cfg->SaveExtensionConfig(&next,false,cfg);
             CHECK(next.lines.size()==4 && next.lines[0]!=saved.lines[0]);
@@ -346,6 +365,31 @@ int main(int argc,char** argv) {
             CHECK(submit(changed) && dirtyCount==initial+2);
             Capture preserved;saving=active;cfg->SaveExtensionConfig(&preserved,false,cfg);
             CHECK(preserved.lines==saved.lines);
+            reload(preserved);
+            CHECK(!restore("verify|"+changed));
+            reload(next);
+            CHECK(submit(cells+"|"+signature) && dirtyCount==initial+3);
+            Capture signedRecord;saving=active;
+            cfg->SaveExtensionConfig(&signedRecord,false,cfg);
+            CHECK(signedRecord.lines.size()==5);
+            CHECK(signedRecord.lines[3]=="N2N_RENDER_SOURCE 1 "+signature+" F858F3BB");
+            const auto prior=stamp;
+            reload(signedRecord);
+            values[key]=prior+"|source|"+signature;
+            CHECK(!api("RestoreRenderV1"));
+            CHECK(!restore("source|AAAAAAAAAAAAAAAA") && !restore("verify|"+cells));
+            playing=5;CHECK(!restore("source|"+signature));playing=0;
+            CHECK(restore("source|"+signature) && dirtyCount==initial+3);
+            CHECK(!restore("source|"+signature));
+            CHECK(action(commands.at("N2NCOREStatus"),0));
+            CHECK(diagnostic.find("Playback source: saved render\n")!=string::npos);
+            Capture unchanged;saving=active;cfg->SaveExtensionConfig(&unchanged,false,cfg);
+            CHECK(unchanged.lines==signedRecord.lines);
+            signedRecord.lines[3].back()='0';
+            reload(signedRecord);
+            CHECK(!restore("source|"+signature));
+            saving=active;
+            puts("PASS: native restore, 2C compatibility, source mismatch, recording and stale activation");
             cfg->BeginLoadProjectState(false,cfg);saving=nullptr;
             puts("PASS: render commit, deduplication, background save, reload, corruption and stale session");
         }

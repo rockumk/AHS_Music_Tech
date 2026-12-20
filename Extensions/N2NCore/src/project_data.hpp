@@ -10,6 +10,7 @@ struct ProjectData : Draft {
     static constexpr std::string_view marker="N2N_PROJECT ";
     std::vector<std::string> identity;
     RenderRecord render;
+    const char* playbackSource="pending";
     bool verifiedRender=false;
 
     static bool validOrigin(std::string_view s) {
