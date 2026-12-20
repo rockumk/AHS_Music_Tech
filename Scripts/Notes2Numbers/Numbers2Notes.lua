@@ -237,29 +237,6 @@ cancel_OM_opperation = false
 OMfalsesofar = 0
 the_itemOM = ""
 
--- GLOBAL RENDER SETTINGS
-G_render_mode = 0 -- 0 = Relative (Default), 1 = Absolute
-
-
-G_DRUM_CUE_PLACEMENT = "Every 4 Bars"
-G_ARP_CUE_PLACEMENT = "Every Section"
-
--- Optional: Load saved state for this specific project if you want it to remember
-local rv1, saved_mode = reaper.GetProjExtState(0, "N2N", "RenderMode")
-if rv1 > 0 then
-    G_render_mode = tonumber(saved_mode)
-end
-
-local rv2, saved_drum_cue = reaper.GetProjExtState(0, "N2N", "DrumCueMode")
-if rv2 > 0 and saved_drum_cue ~= "" then
-    G_DRUM_CUE_PLACEMENT = saved_drum_cue
-end
-
-local rv3, saved_arp_cue = reaper.GetProjExtState(0, "N2N", "ArpCueMode")
-if rv3 > 0 and saved_arp_cue ~= "" then
-    G_ARP_CUE_PLACEMENT = saved_arp_cue
-end
-
 -- Builder persistence: store selected values, not the potentially large dynamic catalogs.
 -- A versioned, hex-escaped scalar format avoids executing project-supplied Lua.
 do
@@ -268,7 +245,35 @@ do
         "audio_choice","preset_choice","patch_pending","drum_arp_mode"}
     local allowed = {}
     for _, k in ipairs(fields) do allowed[k] = true end
-    local project, last_saved
+    local project, session, last_saved
+    local function selected()
+        local current = reaper.EnumProjects(-1,"")
+        if not current then return end
+        -- Core distinguishes a reopened song even if REAPER reuses its pointer.
+        if reaper.N2N_DraftContextV1 and reaper.N2N_DraftContextV1() then
+            local id = reaper.GetExtState("N2N_CORE_DRAFT_V1","context"):match("^(%d+)/%d+$")
+            if id then return current,id end
+        end
+        return current
+    end
+    local function ownsSettings()
+        local current,id = selected()
+        return current and current==project and id==session
+    end
+    local function cue(key, fallback)
+        local _,value = reaper.GetProjExtState(project,"N2N",key)
+        for _,mode in ipairs(config.drum_arp_mode_options) do
+            if mode==value then return mode end
+        end
+        return fallback
+    end
+    function config.SetRenderMode(mode)
+        if (mode~=0 and mode~=1) or not ownsSettings() then return false end
+        if mode==G_render_mode then return true end
+        if reaper.SetProjExtState(project,"N2N","RenderMode",tostring(mode))<=0 then return false end
+        G_render_mode=mode
+        return true
+    end
     local function copy(t)
         if type(t) ~= "table" then return t end
         local out = {}
@@ -364,9 +369,14 @@ do
         return rows
     end
     function config.LoadBuilderForProject()
-        local current = reaper.EnumProjects(-1,"")
-        if project == current then return false end
-        project = current
+        local current,id = selected()
+        if not current or (project==current and session==id) then return false end
+        project,session = current,id
+        local _,mode = reaper.GetProjExtState(project,"N2N","RenderMode")
+        G_render_mode = mode=="1" and 1 or 0
+        config.drum_cue = cue("DrumCueMode","Every 4 Bars")
+        config.arp_cue = cue("ArpCueMode","Every Section")
+        G_DRUM_CUE_PLACEMENT,G_ARP_CUE_PLACEMENT = config.drum_cue,config.arp_cue
         local _, saved = reaper.GetProjExtState(project,"N2N","BuilderRecipeV1")
         local ok, rows = pcall(restore,saved or "")
         if ok then
@@ -386,10 +396,9 @@ do
         return true
     end
     function config.SaveBuilderForProject(force)
-        if project~=reaper.EnumProjects(-1,"") then return end
+        if not ownsSettings() then return end
         local saved=snapshot()
-        if force or saved~=last_saved then
-            reaper.SetProjExtState(project,"N2N","BuilderRecipeV1",saved)
+        if (force or saved~=last_saved) and reaper.SetProjExtState(project,"N2N","BuilderRecipeV1",saved)>0 then
             last_saved=saved
         end
     end
@@ -1290,6 +1299,12 @@ local function FXChooser_Draw()
     local flags = reaper.ImGui_WindowFlags_NoCollapse() | reaper.ImGui_WindowFlags_NoSavedSettings()
 
     local visible, open = reaper.ImGui_BeginPopupModal(ctx, "Choose FX##N2N_FX_CHOOSER", true, flags)
+    if visible and not FXC.tr then
+        reaper.ImGui_CloseCurrentPopup(ctx)
+        reaper.ImGui_EndPopup(ctx)
+        FXC.open=false
+        return
+    end
     if visible then
         reaper.ImGui_Text(ctx, "Type to filter. Enter = choose. Esc = cancel. Double-click = choose.")
         reaper.ImGui_Separator(ctx)
@@ -1467,7 +1482,10 @@ local drum_catalog_scanning = false
 local drum_catalog_ready = false
 
 function Draw_Track_Builder_Modal()
-    if is_track_builder_open and config.LoadBuilderForProject() then drum_catalog_revision=-1 end
+    if is_track_builder_open and config.LoadBuilderForProject() then
+        drum_catalog_revision=-1
+        FXC.tr,FXC.pending_tr,FXC.pending_open=nil,nil,false
+    end
     -- Consume a small in-memory snapshot; never scan preset INIs from the modal.
     if is_track_builder_open and gmem_export.RefreshDrumChoices then
         local instruments,revision,scanning,ready = gmem_export.RefreshDrumChoices()
@@ -1554,14 +1572,12 @@ function Draw_Track_Builder_Modal()
 
                         reaper.ImGui_SameLine(ctx)
                         if reaper.ImGui_RadioButton(ctx, "Relative (Always C)", G_render_mode == 0) then
-                            G_render_mode = 0
-                            reaper.SetProjExtState(0, "N2N", "RenderMode", "0")
+                            config.SetRenderMode(0)
                         end
 
                         reaper.ImGui_SameLine(ctx)
                         if reaper.ImGui_RadioButton(ctx, "Absolute (Actual Key)", G_render_mode == 1) then
-                            G_render_mode = 1
-                            reaper.SetProjExtState(0, "N2N", "RenderMode", "1")
+                            config.SetRenderMode(1)
                         end
                         reaper.ImGui_Dummy(ctx, 0, 5)
                     end
@@ -2824,6 +2840,7 @@ function IM_GUI_Loop()
     end
     N2N_Lifecycle.create_gui()
     if N2N_Lifecycle.draft then
+        local prior_epoch = N2N_Lifecycle.draft.epoch
         N2N_Lifecycle.draft.begin()
         if N2N_Lifecycle.draft.blocked then
             N2N_Lifecycle.opened=false
@@ -2831,6 +2848,9 @@ function IM_GUI_Loop()
             N2N_Lifecycle.publish_gui_state()
             if N2N_Lifecycle.managed then r.defer(IM_GUI_Loop) end
             return
+        end
+        if prior_epoch~=N2N_Lifecycle.draft.epoch and not is_track_builder_open then
+            if config.LoadBuilderForProject() then drum_catalog_revision=-1 end
         end
     end
     History.tick(now)
@@ -4700,7 +4720,12 @@ Form: I V C V C B C O]]
 
         local cx, cy = reaper.ImGui_GetCursorScreenPos(ctx)
         local btn1_w = 120
-        DrawFloatingLabel("F7", cx, cy, btn1_w)
+        local hint = config.render_hint_until and r.time_precise() < config.render_hint_until
+        if hint then
+            DrawFloatingLabel("Add chords or load a chart first", cx, cy, btn1_w+68, 0xFFD78AFF)
+        else
+            DrawFloatingLabel("F7", cx, cy, btn1_w)
+        end
         if r.ImGui_Button(ctx, "Setup & Render", btn1_w, btn_height) then
             Action_SetupAndRender()
         end
@@ -4708,7 +4733,7 @@ Form: I V C V C B C O]]
 
         cx, cy = reaper.ImGui_GetCursorScreenPos(ctx)
         local btn2_w = 60
-        DrawFloatingLabel("F8", cx, cy, btn2_w)
+        if not hint then DrawFloatingLabel("F8", cx, cy, btn2_w) end
         if r.ImGui_Button(ctx, "Update", btn2_w, btn_height) then
             Action_Update()
         end
@@ -8028,7 +8053,7 @@ function chords_to_onemotion()
     onemotionoutput = om_notice .. onemotionoutput
 end
 
-function PreRender_Setup()
+function PreRender_Setup(input)
     History.capture()
     reaper.ClearConsole()
     Autosave()
@@ -8065,9 +8090,8 @@ function PreRender_Setup()
     G_region_table = {}
     final_ppqpos_total = 0
 
-    chord_charting_area = inital_swaps(chord_charting_area)
-    local safe_header = Normalize_Form_Line(header_area)
-    unfolded_user_data, error_zone = form.process_the_form(header_area, chord_charting_area)
+    chord_charting_area = input.chart
+    unfolded_user_data, error_zone = input.expanded, input.warnings
     progression = Set_The_Current_Simulated_Userinput_Data(unfolded_user_data)
     if error_zone and error_zone ~= "" then
         render_feedback = render_feedback .. "\n[FORM WARNINGS]:\n" .. error_zone .. "\n"
@@ -8134,8 +8158,8 @@ function Export_To_GMEM(chbass_item_id)
 end
 
 function Resolve_Cue_Placement_Modes()
-    G_DRUM_CUE_PLACEMENT = "Every 4 Bars"
-    G_ARP_CUE_PLACEMENT = "Every Section"
+    G_DRUM_CUE_PLACEMENT = config.drum_cue
+    G_ARP_CUE_PLACEMENT = config.arp_cue
 
     for _, tr in ipairs(config.track_recipe) do
         if tr.active and tr.drum_arp_mode then
@@ -8204,6 +8228,17 @@ render_status_msg = ""
 G_DYNAMIC_TABLE = {}
 
 function Start_Render_Coroutine()
+    -- A legacy song can have generated tracks but no embedded chart. Check
+    -- the actual expanded form before undo, autosave or clearing any items.
+    if render_co then return end
+    local input={chart=inital_swaps(chord_charting_area or "")}
+    input.expanded,input.warnings=form.process_the_form(header_area or "",input.chart)
+    local body=(input.expanded or ""):gsub("%b{}","")
+    if not body:find("[^%s%-%[%]|]") then
+        config.render_hint_until=reaper.time_precise()+5
+        return false
+    end
+    config.render_hint_until=nil
     config.LoadBuilderForProject()
     modal_on = true
     render_status_msg = "Preparing Project..."
@@ -8214,12 +8249,12 @@ function Start_Render_Coroutine()
     if reaper.N2N_CommitRenderV1 and reaper.N2N_DraftContextV1 and reaper.N2N_DraftContextV1() then
         stamp = reaper.GetExtState("N2N_CORE_DRAFT_V1", "context")
     end
-    render_co = coroutine.create(function() Render_Process_Routine(stamp) end)
+    render_co = coroutine.create(function() Render_Process_Routine(stamp,input) end)
 end
 
-function Render_Process_Routine(render_stamp)
+function Render_Process_Routine(render_stamp,input)
     reaper.PreventUIRefresh(1)
-    PreRender_Setup()
+    PreRender_Setup(input)
 
     -- Reset Render Targets so old track pointers don't linger!
     G_RENDER_TARGETS = {}

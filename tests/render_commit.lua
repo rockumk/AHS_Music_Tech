@@ -17,6 +17,17 @@ local file=assert(io.open(base.."Numbers2Notes.lua","r"))
 local source=file:read("a");file:close()
 assert(load(assert(source:match("(function Start_Render_Coroutine%(%).-)function import_onemotion"))))()
 config={LoadBuilderForProject=noop}
+form=dofile(base.."numbers2notes_form.lua")
+assert(load(assert(source:match("(function inital_swaps%b().-\nend)"))))()
+reaper.time_precise=function() return 1 end
+local undo=0
+reaper.Undo_BeginBlock=function() undo=undo+1 end
+header_area="Form: # V"
+for _,empty in ipairs({"","   ","{#}\n- -\n{V}\n","{C}\n1 4 5"}) do
+    chord_charting_area=empty
+    assert(Start_Render_Coroutine()==false and not render_co and undo==0)
+end
+chord_charting_area="{#}\n- -\n{V}\n1 4 5"
 musictheory={key_table={}}
 PreRender_Setup,Scan_Existing_Tracks,Organize_Tracks_And_Routing=noop,noop,noop
 Make_Monster_Drums_32_Chan,Apply_Project_Settings,Parse_Chord_Data=noop,noop,noop
@@ -35,6 +46,7 @@ Generate_Spectrums=noop
 starting_swing=60
 local function run(fail,switch)
     PostRender_Cleanup=function() if fail then error("cleanup failed") end end
+    render_co=nil
     Start_Render_Coroutine()
     assert(coroutine.resume(render_co))
     if switch then stamp="1/3" end
