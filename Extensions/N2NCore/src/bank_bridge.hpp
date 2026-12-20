@@ -23,7 +23,7 @@ class BankBridge {
         if(v>='A' && v<='F')return v-'A'+10;
         return -1;
     }
-    static bool valid(const std::string& data){
+    static bool valid(const std::string& data,bool completed){
         static_assert(sizeof(double)==8);
         if(data.size()%16 || data.size()<40*16 || data.size()>maxCells*16)return false;
         std::vector<double> values(data.size()/16);
@@ -40,6 +40,7 @@ class BankBridge {
         const auto& v=values;
         if(v[0]!=1 || v[1]<0 || v[1]>100 || !integer(v[2],11) || !integer(v[3],11) ||
            !integer(v[4],4096) || !integer(v[5],24997) || !integer(v[6],8192) || v[7]!=0)return false;
+        if(completed && (v[5]<1 || v[6]<1))return false;
         if(40+3*v[4]+4*v[5]+2*v[6]!=double(v.size()))return false;
         size_t i=40;double last=-1;
         for(unsigned j=0;j<v[4];++j,i+=3){
@@ -61,6 +62,7 @@ class BankBridge {
         staging={};stagingRevision=0;
     }
 public:
+    static bool validRender(const std::string& data) {return valid(data,true);}
     std::string summary(Id id) const {
         auto i=snapshots.find(id);
         if(i==snapshots.end())return "no render captured this session";
@@ -88,7 +90,7 @@ public:
         }
     }
     // Session and activation always come from Core, not the caller.
-    std::string exchange(Id s,Id a,const std::string& request,bool stopped) {
+    std::string exchange(Id s,Id a,const std::string& request,bool stopped,bool completed=false) {
         if(!s || !a)return {};
         if(staging.session && (staging.session!=s || activation!=a))cancel();
         const auto prefix=std::to_string(s)+"/"+std::to_string(a)+"|";
@@ -96,7 +98,7 @@ public:
         const auto cmd=request.substr(prefix.size());
         if(cmd.compare(0,4,"put|")==0){
             auto data=cmd.substr(4);
-            if(!valid(data))return {};
+            if(!valid(data,completed))return {};
             auto i=snapshots.find(s);
             if(i==snapshots.end() || i->second.encoded!=data){
                 if(staging.session==s)cancel();

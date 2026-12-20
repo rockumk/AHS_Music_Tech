@@ -499,9 +499,10 @@ function export.RenderHarmony(take, tonic, center, cacheOnly)
     return frame
 end
 
-function export.CapturePlayback(frame, spans, swing, groove)
+function export.CapturePlayback(frame, spans, swing, groove, completedStamp)
     local r = reaper
     if not frame or not spans or #spans>4096 then return false end
+    if completedStamp and completedStamp~=frame.stamp then return false end
     local cells = frame.cells
     local notes, scales = cells[3000001], cells[3100001]
     if cells[3000000]~=1 or cells[3100000]~=1 or not notes or notes<1 or notes>24997
@@ -519,7 +520,13 @@ function export.CapturePlayback(frame, spans, swing, groove)
     if r.EnumProjects(-1,"")~=frame.project or not r.ValidatePtr2(frame.project,frame.take,"MediaItem_Take*")
         or not r.N2N_DraftContextV1() or r.GetExtState("N2N_CORE_DRAFT_V1","context")~=frame.stamp then return false end
     r.SetExtState("N2N_CORE_PLAYBACK_V1","request",frame.stamp.."|put|"..table.concat(payload),false)
-    local accepted=r.N2N_CapturePlaybackV1()
+    -- Only the explicit render coroutine can supply its original activation.
+    -- MIDI reconstruction and older Hubs keep the session-only capture API.
+    local submit = r.N2N_CapturePlaybackV1
+    if completedStamp and completedStamp==frame.stamp and r.N2N_CommitRenderV1 then
+        submit = r.N2N_CommitRenderV1
+    end
+    local accepted=submit()
     if accepted then
         export._playbackSessions=export._playbackSessions or {}
         export._playbackSessions[frame.project]=frame.stamp:match("^(%d+)/")

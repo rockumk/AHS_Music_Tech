@@ -293,6 +293,62 @@ int main(int argc,char** argv) {
             CHECK(values[replyKey].substr(values[replyKey].find('|')+1)==longData);
             puts("PASS: long Lua fixture through DLL callbacks");
         }
+        if(argc==3) {
+            // 57 cells from the Hub: one span, three notes, one scale.
+            const string cells="3FF0000000000000404E000000000000401400000000000040140000000000003FF00000000000004008000000000000"
+                "3FF000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+                "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+                "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+                "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+                "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+                "000000000000000000000000000000000000000000000000000000000000000000000000000000004010000000000000"
+                "4014000000000000405040000000000000000000000000003FF000000000000040564000000000004051400000000000"
+                "00000000000000003FF00000000000004059000000000000405200000000000000000000000000003FF0000000000000"
+                "4059000000000000000000000000000040A56A0000000000";
+            const string key="N2N_CORE_PLAYBACK_V1/request";
+            CHECK(api("DraftContextV1"));
+            auto stamp=values[d+"context"];
+            auto submit=[&](const string& payload,const char* method="CommitRenderV1"){
+                values[key]=stamp+"|put|"+payload;
+                return api(method);
+            };
+            int initial=dirtyCount;
+            CHECK(submit(cells,"CapturePlaybackV1"));
+            Capture legacyOnly;saving=active;
+            cfg->SaveExtensionConfig(&legacyOnly,false,cfg);saving=nullptr;
+            CHECK(legacyOnly.lines.size()==1 && dirtyCount==initial);
+            CHECK(submit(cells) && submit(cells) && dirtyCount==initial+1);
+            CHECK(!submit(cells.substr(16)) && !values.count(key));
+            saving=active;active=project(1);
+            Capture saved,undo;
+            cfg->SaveExtensionConfig(&undo,true,cfg);CHECK(undo.lines.empty());
+            cfg->SaveExtensionConfig(&saved,false,cfg);
+            CHECK(saved.lines.size()==4 && saved.lines[0]=="N2N_RENDER 1 57 2 F858F3BB");
+            CHECK(saved.lines[1]=="N2N_RENDER_DATA 0 "+cells.substr(0,768));
+            CHECK(saved.lines[2]=="N2N_RENDER_DATA 1 "+cells.substr(768));
+            active=saving;
+            auto reload=[&](const Capture& src){
+                saving=active;cfg->BeginLoadProjectState(false,cfg);
+                for(const auto& line:src.lines)
+                    CHECK(cfg->ProcessExtensionLine(line.c_str(),nullptr,false,cfg));
+                saving=nullptr;
+                CHECK(!submit(cells)); // stale activation
+                CHECK(api("DraftContextV1"));stamp=values[d+"context"];
+            };
+            reload(saved);
+            CHECK(submit(cells) && dirtyCount==initial+1);
+            auto changed=cells;changed.replace(16,16,string(16,'0'));
+            CHECK(submit(changed) && dirtyCount==initial+2);
+            Capture next;saving=active;cfg->SaveExtensionConfig(&next,false,cfg);
+            CHECK(next.lines.size()==4 && next.lines[0]!=saved.lines[0]);
+            saved.lines[1].back()='Z';
+            reload(saved);
+            CHECK(submit(changed) && dirtyCount==initial+2);
+            Capture preserved;saving=active;cfg->SaveExtensionConfig(&preserved,false,cfg);
+            CHECK(preserved.lines==saved.lines);
+            cfg->BeginLoadProjectState(false,cfg);saving=nullptr;
+            puts("PASS: render commit, deduplication, background save, reload, corruption and stale session");
+        }
         now+=4; // Expire the simulated heartbeat sent for Diagnostics.
         CHECK(!api("IsRunning"));
         puts("PASS: V2, Step, unfamiliar JSFX, duplicate/changed slots, playback, tab switch, undo, reload");

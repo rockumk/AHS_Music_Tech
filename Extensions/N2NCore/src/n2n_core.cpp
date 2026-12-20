@@ -253,12 +253,14 @@ struct ApiEntry {
     const char* definition;
 };
 bool apiDraftContext();
+bool apiCommitRender();
 bool apiCapturePlayback();
 bool apiPlaybackV1();
 bool apiReadDraft();
 bool apiWriteDraft();
 const ApiEntry apis[]={
     {"N2N_PlaybackV1",apiPlaybackV1,vararg0<apiPlaybackV1>,"bool\0\0\0Exchange a validated playback bank while managed transports are stopped."},
+    {"N2N_CommitRenderV1",apiCommitRender,vararg0<apiCommitRender>,"bool\0\0\0Commit a completed render for the current project."},
     {"N2N_CapturePlaybackV1",apiCapturePlayback,vararg0<apiCapturePlayback>,"bool\0\0\0Cache a validated render for the selected project session."},
     {"N2N_DraftContextV1",apiDraftContext,vararg0<apiDraftContext>,"bool\0\0\0Read the selected session and activation without copying chart data."},
     {"N2N_ReadDraftV1",apiReadDraft,vararg0<apiReadDraft>,"bool\0\0\0Read active draft into transient N2N_CORE_DRAFT_V1 response."},
@@ -336,6 +338,12 @@ bool loadDraft(const char* line,ProjectStateContext*,bool undo,project_config_ex
     if(undo || !projectInLoad || !line) return false;
     const std::string_view text(line);
     const std::string_view prefix(n2n::Draft::prefix);
+    if(n2n::RenderRecord::matches(text)) {
+        auto* p=projectInLoad();
+        if(!p)return false;
+        drafts[p].render.load(text);
+        return true;
+    }
     constexpr auto marker=n2n::ProjectData::marker;
     if(text.substr(0,marker.size())==marker) {
         auto* p=projectInLoad();
@@ -356,6 +364,7 @@ void saveDraft(ProjectStateContext* ctx,bool undo,project_config_extension_t*) {
     if(it==drafts.end()) return;
     for(const auto& part:it->second.lines)
         ctx->AddLine("%s%s",n2n::Draft::prefix,part.c_str());
+    for(const auto& line:it->second.render.saved())ctx->AddLine("%s",line.c_str());
     if(newOrigin)it->second.ensureOrigin([]{
         GUID id{};
         newOrigin(&id);
@@ -375,16 +384,22 @@ bool apiDraftContext() {
 }
 constexpr const char* playbackSection="N2N_CORE_PLAYBACK_V1";
 n2n::BankBridge playbackBanks;
-bool apiCapturePlayback() {
+bool captureFrame(bool completed) {
     auto input=ext(playbackSection,"request");
     clear(playbackSection,"request");
     if(!apiDraftContext())return false;
     const auto prefix=std::to_string(sessions.token)+"/"+std::to_string(sessions.activation)+"|put|";
     if(input.compare(0,prefix.size(),prefix))return false;
-    if(playbackBanks.exchange(sessions.token,sessions.activation,input,false)!="ok")return false;
-    if(auto* p=EnumProjects(-1,nullptr,0))drafts[p].verifiedRender=true;
+    if(playbackBanks.exchange(sessions.token,sessions.activation,input,false,completed)!="ok")return false;
+    auto* p=EnumProjects(-1,nullptr,0);
+    if(!p)return false;
+    auto& data=drafts[p];
+    data.verifiedRender=true;
+    if(completed && data.render.replaceValidated(input.substr(prefix.size())))dirtyDraft(p);
     return true;
 }
+bool apiCapturePlayback() {return captureFrame(false);}
+bool apiCommitRender() {return captureFrame(true);}
 
 // Only the selected, cache-backed tab may request a stopped bank exchange.
 bool apiPlaybackV1(){
@@ -757,6 +772,7 @@ void diagnostics() {
     for(const auto& pair:arrangerCounts) if(pair.first<1 || pair.first>512) report<<"  INVALID ID "<<pair.first<<" ("<<pair.second<<" instances)\n";
     auto info=drafts.find(EnumProjects(-1,nullptr,0));
     report<<"N2N project origin: "<<(info==drafts.end()?"unmarked":info->second.describe())<<"\n";
+    report<<"Rendered song state: "<<(info==drafts.end()?"none":info->second.render.describe())<<"\n";
     report<<"Playback cache: "<<playbackBanks.summary(sessions.token)<<"\nPlayback service: "<<(fresh(playbackSection,"pulse",1.5)?ext(playbackSection,"health"):"inactive")<<"\n";
     report<<"gmem ownership: Hub publisher, Core session grants\n";
     const std::string text=report.str();
@@ -1050,7 +1066,7 @@ extern "C" REAPER_PLUGIN_DLL_EXPORT int REAPER_PLUGIN_ENTRYPOINT(
     std::string features="inventory-v2";
     if(loadHook && projectInLoad) features+=",project-session-v1";
     if(loadHook && projectInLoad && newOrigin) features+=",project-origin-v1";
-    if(loadHook && projectInLoad && dirtyDraft) features+=",draft-v1,playback-capture-v1,playback-banks-v1";
+    if(loadHook && projectInLoad && dirtyDraft) features+=",draft-v1,playback-capture-v1,playback-banks-v1,render-state-v1";
     if(paramName) features+=",component-slot-v1";
     set(kV2,"capabilities",features);
     reg("hookcommand",reinterpret_cast<void*>(commandHook));

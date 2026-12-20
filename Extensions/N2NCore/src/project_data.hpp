@@ -1,5 +1,6 @@
 #pragma once
 #include "draft.hpp"
+#include "render_record.hpp"
 #include <string_view>
 
 namespace n2n {
@@ -8,6 +9,7 @@ namespace n2n {
 struct ProjectData : Draft {
     static constexpr std::string_view marker="N2N_PROJECT ";
     std::vector<std::string> identity;
+    RenderRecord render;
     bool verifiedRender=false;
 
     static bool validOrigin(std::string_view s) {

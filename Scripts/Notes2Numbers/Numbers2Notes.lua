@@ -8148,15 +8148,13 @@ function Resolve_Cue_Placement_Modes()
     end
 end
 
-function Generate_Arranger_Conductors(frame)
+function Generate_Arranger_Conductors()
     Resolve_Cue_Placement_Modes()
 
     place_special()
     if gmem_export then
         local ok, _, spans = gmem_export.PublishSongForm(Get_Stretched_ABCD_Index, true)
-        if ok and frame and gmem_export.CapturePlayback then
-            pcall(gmem_export.CapturePlayback, frame, spans, starting_swing, groove_data)
-        end
+        if ok then return spans end
     end
 
     -- Drum Arranger follows GMEM by default. Do not create or delete MIDI cues here;
@@ -8210,10 +8208,16 @@ function Start_Render_Coroutine()
     modal_on = true
     render_status_msg = "Preparing Project..."
     reaper.Undo_BeginBlock()  
-    render_co = coroutine.create(Render_Process_Routine)
+    -- Bind before the first yield. A tab change must never save this song
+    -- under the activation that happens to be selected when rendering ends.
+    local stamp
+    if reaper.N2N_CommitRenderV1 and reaper.N2N_DraftContextV1 and reaper.N2N_DraftContextV1() then
+        stamp = reaper.GetExtState("N2N_CORE_DRAFT_V1", "context")
+    end
+    render_co = coroutine.create(function() Render_Process_Routine(stamp) end)
 end
 
-function Render_Process_Routine()
+function Render_Process_Routine(render_stamp)
     reaper.PreventUIRefresh(1)
     PreRender_Setup()
 
@@ -8268,13 +8272,19 @@ function Render_Process_Routine()
 
     Set_Mood2Mode_Parameters(abs_tonic, abs_m_center)
 
-    Generate_Arranger_Conductors(frame)
+    local spans = Generate_Arranger_Conductors()
 
     -- Pass them explicitly into the spectrum generator!
     Generate_Spectrums(grid_take, lead_take)
 
     PostRender_Cleanup()
     reaper.PreventUIRefresh(-1)
+
+    -- No yield between final validation and commit. Errors before this
+    -- point discard the coroutine-local frame without changing saved state.
+    if frame and spans and gmem_export.CapturePlayback and dummy_err == "" then
+        pcall(gmem_export.CapturePlayback, frame, spans, starting_swing, groove_data, render_stamp)
+    end
 end
 
 function import_onemotion()
