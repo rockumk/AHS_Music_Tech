@@ -3033,6 +3033,7 @@ function Jump_To_Region_Index(target_idx, target_name, measure_offset)
     elseif u:match("^O") then expanded_name="Outro" elseif u:match("^I") then expanded_name="Intro"
     elseif u:match("^M") then expanded_name="Middle 8" elseif u:match("^R") then expanded_name="Ramp"
     elseif u:match("^D") then expanded_name="Drop" elseif u:match("^S") then expanded_name="Solo"
+    elseif u=="T" or u=="TURN" or u=="TURNAROUND" then expanded_name="Turn"
     elseif u:match("^F") then expanded_name="Fadeout" end
     
     local exact_search_name = expanded_name
@@ -3145,6 +3146,7 @@ function Get_Transport_Sections(header_text, chord_text)
         elseif upper_token:match("^M%d*$") or upper_token == "MIDDLE 8" then base_name = "Middle 8"
         elseif upper_token:match("^R%d*$") or upper_token == "RAMP" then base_name = "Ramp"
         elseif upper_token:match("^D%d*$") or upper_token == "DROP" then base_name = "Drop"
+        elseif upper_token=="T" or upper_token=="TURN" or upper_token=="TURNAROUND" then base_name="Turn"
         elseif upper_token:match("^S%d*$") or upper_token == "SOLO" then base_name = "Solo"
         elseif upper_token:match("^F%d*$") or upper_token == "FADEOUT" then base_name = "Fadeout"
         elseif upper_token == "X" or upper_token == "BREAKDOWN" then base_name = "Breakdown"
@@ -7982,6 +7984,9 @@ function Get_Drum_Visuals(pc)
     if pc == 24 then
         name = "Count-In"
         r, g, b = 0.3, 0.3, 0.3
+    elseif pc >= 15 and pc <= 18 then
+        name = "Turn-" .. string.char(65+pc-15)
+        r, g, b = 1.0, 0.64, 0.25
     elseif pc >= 32 and pc <= 35 then
         local letter = string.char(64 + (pc - 31))
         name = "Intro-" .. letter
@@ -8065,7 +8070,8 @@ function Clean_Drum_Track(track)
         -- Check for text labels first (faster than MIDI parsing)
         local _, notes = r.GetSetMediaItemInfo_String(item, "P_NOTES", "", false)
 
-        if notes ~= "" and notes:match("^Drums ") then
+        local _,turn_tag=r.GetSetMediaItemInfo_String(item,"P_EXT:N2N:TurnCue","",false)
+        if turn_tag=="1" or (notes ~= "" and notes:match("^Drums ")) then
             should_delete = true
         else
             -- Only check MIDI if no text match
@@ -8144,6 +8150,8 @@ function Parse_Region_To_Base_PC(name)
     -- Support the explicit '#' symbol or the word 'count'
     if upper == "#" or upper == "{#}" or upper:find("COUNT") or upper:find("OFF") then
         return 24
+    elseif upper=="T" or upper=="TURN" or upper=="TURNAROUND" then
+        return 15
     elseif upper:find("INTRO") or upper:find("INTERLUDE") or upper:match("^I%d*$") or upper:match("^IN%d*$") then
         return 32
     elseif upper:find("VERSE") or upper:match("^V%d*$") then
@@ -8183,6 +8191,9 @@ function Insert_Drum_Trigger(track, time_pos, pc_val)
     local m_take = r.GetActiveTake(m_item)
     if m_take then
         local ppq = r.MIDI_GetPPQPosFromProjTime(m_take, midi_time)
+        if pc_val>=15 and pc_val<=18 then
+            r.GetSetMediaItemInfo_String(m_item,"P_EXT:N2N:TurnCue","1",true)
+        end
         r.MIDI_InsertCC(m_take, false, false, ppq, 0xC0, 15, pc_val, 0)
         r.MIDI_Sort(m_take)
     end
@@ -8615,6 +8626,8 @@ function place_special(plan)
             update_section("Ramp", region_type_upper:match("%d+"))
         elseif region_type_upper:match("^D%d*$") or region_type_upper == "DROP" then
             update_section("Drop", region_type_upper:match("%d+"))
+        elseif region_type_upper=="T" or region_type_upper=="TURN" or region_type_upper=="TURNAROUND" then
+            display_name, base_color_name = "Turn", "Turn"
         elseif region_type_upper:match("^S%d*$") or region_type_upper == "SOLO" then
             update_section("Solo", region_type_upper:match("%d+"))
         elseif region_type_upper:match("^F%d*$") or region_type_upper == "FADEOUT" then

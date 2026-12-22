@@ -263,7 +263,7 @@ cp_half = 0;
 
 // --- CONFIGURATION EXPANSION ---
 MAX_TABS = 28; 
-TOTAL_TABS = 80; 
+TOTAL_TABS = 84; // 0..79 retain their addresses, Turn A-D use 80..83. 
 MAX_ROWS = 128; MAX_STEPS = 128;
 
 LEGACY_MAGIC_VER = 27022; // Ancient v5.6
@@ -283,7 +283,7 @@ mem_pos = 10000000;
 ui_base = mem_pos; mem_pos += 32;
 ui_edit_tab = ui_base+0; ui_selected_row = ui_base+1; ui_locked_tab = ui_base+2; ui_play_prog_tab = ui_base+3; ui_play_offset = ui_base+4; ui_anchor_valid = ui_base+5; ui_last_step = ui_base+6; ui_power_off = ui_base+8;
 
-// Memory Pointers (80 Tabs)
+// Memory pointers
 tab_w_base = mem_pos; mem_pos += TOTAL_TABS;
 tab_ui_row_base = mem_pos; mem_pos += TOTAL_TABS; 
 tab_col_r = mem_pos; mem_pos += TOTAL_TABS;
@@ -315,7 +315,7 @@ requested_start_bar = 1;
 
 vel_stride_tab = MAX_ROWS * MAX_STEPS; vel_stride_row = MAX_STEPS;
 
-// Contiguous Memory for all 80 tabs
+// Contiguous memory for all tabs
 vel_base = mem_pos; mem_pos += TOTAL_TABS * vel_stride_tab;
 grid_base = mem_pos; mem_pos += TOTAL_TABS * vel_stride_tab;
 step_len_base = mem_pos; mem_pos += TOTAL_TABS * vel_stride_tab;
@@ -406,6 +406,7 @@ i=0; loop(4, mem[inv_map_base + 67+i] = 68+i; i+=1; );
 i=0; loop(4, mem[inv_map_base + 71+i] = 80+i; i+=1; );
 // RSV
 i=0; loop(5, mem[inv_map_base + 75+i] = 84+i; i+=1; );
+i=0; loop(4, mem[inv_map_base + 80+i] = 15+i; i+=1; );
 
 // =========================================================
 // TAB CONFIGURATION DASHBOARD
@@ -421,13 +422,14 @@ function t(id, r_ui, name, w, cr, cg, cb) (
 ttabw = 39; hw = ttabw; sectw = ttabw * 2; ftabs = 51; hww = ttabw * 1.2;
 stretch_w = 87; special_tab_w = stretch_w + 5;
 
-// Visible tab layout. Keep all 80 internal pattern addresses for old projects.
-t(26,1,"Default",5*ttabw,0.7,0.7,0.9);
-t(77,2,"Count-In",5*ttabw,0.7,0.7,0.7);
-t(1,3,"Intro A",sectw,0.2,1.0,1.0);
-t(2,3,"B",ttabw,0.2,1.0,1.0);
-t(3,3,"C",ttabw,0.2,1.0,1.0);
-t(4,3,"D",ttabw,0.2,1.0,1.0);
+// Five columns for the opening group. Keep the remaining section boundaries aligned.
+lead_col=ttabw+5;
+t(26,2,"DEFAULT",3*lead_col,0.7,0.7,0.9);
+t(77,1,"#",ttabw,0.7,0.7,0.7);
+t(1,1,"Intro",5*lead_col-4*ttabw,0.2,1.0,1.0);
+t(2,1,"B",ttabw,0.2,1.0,1.0);
+t(3,1,"C",ttabw,0.2,1.0,1.0);
+t(4,1,"D",ttabw,0.2,1.0,1.0);
 t(5,1,"Verse 1",sectw,0.5,0.7,1.0);
 t(6,1,"B",ttabw,0.5,0.7,1.0);
 t(7,1,"C",ttabw,0.5,0.7,1.0);
@@ -440,12 +442,16 @@ t(13,1,"Chorus 1",sectw,1.0,0.4,0.4);
 t(14,1,"B",ttabw,1.0,0.4,0.4);
 t(15,1,"C",ttabw,1.0,0.4,0.4);
 t(16,1,"D",ttabw,1.0,0.4,0.4);
-t(17,1,"Bridge",sectw,1.0,0.9,0.2);
-t(18,1,"B",ttabw,1.0,0.9,0.2);
-t(19,1,"C",ttabw,1.0,0.9,0.2);
-t(20,1,"D",ttabw,1.0,0.9,0.2);
+t(17,2,"Bridge",sectw,1.0,0.9,0.2);
+t(18,2,"B",ttabw,1.0,0.9,0.2);
+t(19,2,"C",ttabw,1.0,0.9,0.2);
+t(20,2,"D",ttabw,1.0,0.9,0.2);
+t(80,1,"Turn",sectw,1,.64,.25);
+t(81,1,"B",ttabw,1,.64,.25);
+t(82,1,"C",ttabw,1,.64,.25);
+t(83,1,"D",ttabw,1,.64,.25);
 t(75,1,"Drop",special_tab_w,0.55,0.55,0.55);
-t(27,1,"User 1",2*ttabw,0.55,0.55,0.55);
+t(27,1,"U1",7*ttabw-5*lead_col,0.55,0.55,0.55);
 t(32,2,"Verse 2",sectw,0.5,0.7,1.0);
 t(33,2,"B",ttabw,0.5,0.7,1.0);
 t(34,2,"C",ttabw,0.5,0.7,1.0);
@@ -458,12 +464,12 @@ t(40,2,"Chorus 2",sectw,1.0,0.4,0.4);
 t(41,2,"B",ttabw,1.0,0.4,0.4);
 t(42,2,"C",ttabw,1.0,0.4,0.4);
 t(43,2,"D",ttabw,1.0,0.4,0.4);
-t(44,2,"Solo",sectw,0.2,0.8,0.3);
-t(45,2,"B",ttabw,0.2,0.8,0.3);
-t(46,2,"C",ttabw,0.2,0.8,0.3);
-t(47,2,"D",ttabw,0.2,0.8,0.3);
+t(44,3,"Solo",5*lead_col-4*ttabw,0.2,0.8,0.3);
+t(45,3,"B",ttabw,0.2,0.8,0.3);
+t(46,3,"C",ttabw,0.2,0.8,0.3);
+t(47,3,"D",ttabw,0.2,0.8,0.3);
 t(76,2,"Breakdown",special_tab_w,0.55,0.55,0.55);
-t(28,2,"User 2",2*ttabw,0.55,0.55,0.55);
+t(28,2,"U2",7*ttabw-5*lead_col,0.55,0.55,0.55);
 t(59,3,"Verse 3",sectw,0.5,0.7,1.0);
 t(60,3,"B",ttabw,0.5,0.7,1.0);
 t(61,3,"C",ttabw,0.5,0.7,1.0);
@@ -481,23 +487,28 @@ t(72,3,"B",ttabw,0.5,0.8,0.7);
 t(73,3,"C",ttabw,0.5,0.8,0.7);
 t(74,3,"D",ttabw,0.5,0.8,0.7);
 t(78,3,"Fadeout",special_tab_w,0.55,0.55,0.55);
-t(29,3,"User 3",2*ttabw,0.55,0.55,0.55);
+t(29,3,"U3",7*ttabw-5*lead_col,0.55,0.55,0.55);
 
 // Display order differs from storage order; retain original IDs.
+function visible_tab_count(r) ( r==1 ? 23 : r==2 ? 19 : 22; );
 function visible_tab_at(r,i) local(n,k,g,b) (
-    n = r == 3 ? 4 : 1;
-    i < n ? (r == 1 ? 26 : r == 2 ? 77 : 1+i) :
-    i < n+16 ? (
-        k=i-n; g=floor(k/4); 
-        b=r==1?(g==0?5:g==1?9:g==2?13:17):
-          r==2?(g==0?32:g==1?36:g==2?40:44):
+    n=visible_tab_count(r)-18;
+    i<n ? (r==1 ? (i==0 ? 77 : i) : r==2 ? 26 : 44+i) :
+    i<n+16 ? (
+        k=i-n; g=floor(k/4);
+        b=r==1?(g==0?5:g==1?9:g==2?13:80):
+          r==2?(g==0?32:g==1?36:g==2?40:17):
                (g==0?59:g==1?63:g==2?67:71);
         b+k%4;
     ) : i==n+16 ? 26+r : (r==1?75:r==2?76:78);
 );
+// These gaps never participate in hit testing or arrow routing.
+function section_gap(r,i) (
+    r==2 && i<2 ? lead_col : r==3 && i==0 ? ttabw : 0;
+);
 function eligible_song_tab(t) (
     (t>=1 && t<=20)||(t>=32 && t<=47)||(t>=59 && t<=74)||
-    (t>=27 && t<=29)||t==75||t==76||t==78;
+    (t>=27 && t<=29)||t==75||t==76||t==78 || (t>=80 && t<=83);
 );
 function default_tab() local(i,found) (
     found=0;
@@ -655,7 +666,7 @@ function get_d_name(idx, out) (
 
 function get_t_name(idx, out) (
     idx == 0 ?  strcpy(out, "Off") :
-    idx == 1 ?  strcpy(out, "Intro A") :
+    idx == 1 ?  strcpy(out, "Intro") :
     idx == 2 ?  strcpy(out, "B") :
     idx == 3 ?  strcpy(out, "C") :
     idx == 4 ?  strcpy(out, "D") :
@@ -680,10 +691,10 @@ function get_t_name(idx, out) (
     idx == 23 ? strcpy(out, "1<") :
     idx == 24 ? strcpy(out, "1=") :
     idx == 25 ? strcpy(out, "1>") :
-    idx == 26 ? strcpy(out, "Default") :
-    idx == 27 ? strcpy(out, "User 1") :
-    idx == 28 ? strcpy(out, "User 2") :
-    idx == 29 ? strcpy(out, "User 3") :
+    idx == 26 ? strcpy(out, "DEFAULT") :
+    idx == 27 ? strcpy(out, "U1") :
+    idx == 28 ? strcpy(out, "U2") :
+    idx == 29 ? strcpy(out, "U3") :
     idx == 30 ? strcpy(out, "4") :
     idx == 31 ? strcpy(out, "5") :
     idx == 32 ? strcpy(out, "Verse 2") :
@@ -731,8 +742,12 @@ function get_t_name(idx, out) (
     idx == 74 ? strcpy(out, "D") : 
     idx == 75 ? strcpy(out, "Drop") :
     idx == 76 ? strcpy(out, "Breakdown") :
-    idx == 77 ? strcpy(out, "Count-In") :
+    idx == 77 ? strcpy(out, "#") :
     idx == 78 ? strcpy(out, "Fadeout") :
+    idx == 80 ? strcpy(out, "Turn") :
+    idx == 81 ? strcpy(out, "B") :
+    idx == 82 ? strcpy(out, "C") :
+    idx == 83 ? strcpy(out, "D") :
     idx == 79 ? strcpy(out, "rsv") :  
     sprintf(out, "%d", idx);
 );
@@ -1178,15 +1193,15 @@ local(tmp, t, basev, baseg, basel, i, offa, offb, va, vb, ga, gb, la, lb, slot_a
 // =========================================================
 // SMART FALLBACK LOOKUP CHART
 // =========================================================
-// Allocates 10 memory slots per tab (Index 0-79 = 800 slots)
+// Allocate ten fallback entries per tab.
 // Structure: [Target Tab] -> [Fallback 1], [Fallback 2], ...,[Fallback 9], [Default/26]
 
 fallback_base = mem_pos;
-mem_pos += 800; // 80 tabs * 10 fallback slots each
+mem_pos += TOTAL_TABS*10;
 
 // Initialize everything to -1 (No fallback defined)
 i_fb = 0; 
-loop(800,
+loop(TOTAL_TABS*10,
     mem[fallback_base + i_fb] = -1;
     i_fb += 1;
 );
@@ -1201,6 +1216,11 @@ function def_fb(t, f1, f2, f3, f4, f5, f6, f7, f8, f9) local(ptr) (
 );
 
 // --- INTRO (1-4) ---
+// Turn prefers its own earlier variations, then the corresponding Intro.
+def_fb(80, 1,-1,-1,-1,-1,-1,-1,-1,-1);
+def_fb(81,80, 2, 1,-1,-1,-1,-1,-1,-1);
+def_fb(82,81,80, 3, 1,-1,-1,-1,-1,-1);
+def_fb(83,82,81,80, 4, 1,-1,-1,-1,-1);
 def_fb(1,   -1, -1, -1, -1, -1, -1, -1, -1, -1);
 def_fb(2,    1, -1, -1, -1, -1, -1, -1, -1, -1);
 def_fb(3,    2,  1, -1, -1, -1, -1, -1, -1, -1);
@@ -1395,6 +1415,7 @@ function send_tab_trigger(t_idx) local(out_n) (
     (t_idx >= 17 && t_idx <= 20) ? out_n = 72 + (t_idx - 17) : // Bridge A-D
     (t_idx >= 44 && t_idx <= 47) ? out_n = 76 + (t_idx - 44) : // Solo A-D
     (t_idx >= 71 && t_idx <= 74) ? out_n = 80 + (t_idx - 71) : // Outro A-D
+    (t_idx >= 80 && t_idx <= 83) ? out_n = 15 + (t_idx - 80) : // Turn A-D
     (t_idx >= 75 && t_idx <= 79) ? out_n = 84 + (t_idx - 75) : // RSV 1-5
 
     0;
@@ -1420,6 +1441,7 @@ function get_tab_from_pc(pc_val) (
     pc_val == 0 ? 0 : // Off
     (pc_val >= 1 && pc_val <= 5) ? 27 + (pc_val - 1) : // 1-5 -> Tabs 27-31
     (pc_val >= 6 && pc_val <= 10) ? 54 + (pc_val - 6) : // 6-10 -> Tabs 54-58
+    (pc_val >= 15 && pc_val <= 18) ? 80 + (pc_val - 15) : // Turn A-D
     pc_val == 19 ? 53 : // Min
     pc_val == 20 ? 21 : // H1
     pc_val == 21 ? 22 : // H2
@@ -1578,7 +1600,7 @@ function factory_pattern(p,t) local(r,n,kick,snare,hat,i,step,sub,hit,v,ptr,name
 );
 // The set mailbox has a per-instance command and one globally owned transfer.
 // Metadata record -1: globals, 10 row attributes, UTF-8 row names.
-// Section records 0..79: six raw overrides, count, sparse row/step tuples.
+// Section records 0..83: six raw overrides, count, sparse row/step tuples.
 // UI mailbox is independent of the existing record and commit protocol.
 function set_ui_busy(b) local(p) (
     p=gmem[b+18];
@@ -1720,11 +1742,13 @@ function service_drum_bank() local(now,addr,op,t,n,tok,ok) (
             t=gmem[BANK_BASE+3];n=gmem[BANK_BASE+4];tok=gmem[BANK_BASE+6];
             op==1 ? (
                 t>=-1 && t<TOTAL_TABS && t==floor(t) ? (
+                    gmem[BANK_BASE+10]=TOTAL_TABS;
                     gmem[BANK_BASE+4]=bank_read_record(t);gmem[BANK_BASE+5]=bank_epoch;gmem[BANK_BASE]=2;
                 ) : gmem[BANK_BASE]=-1;
             ) : op==3 ? (
                 play_state==0 ? (
                     bank_stage_token=tok;bank_stage_epoch=bank_epoch;gmem[BANK_BASE+7]=0;memset(bank_seen,0,TOTAL_TABS+1);
+                    gmem[BANK_BASE+10]=TOTAL_TABS;
                     gmem[BANK_BASE+5]=bank_epoch;gmem[BANK_BASE]=5;
                 ) : gmem[BANK_BASE]=-1;
             ) : op==4 ? (
@@ -1847,7 +1871,7 @@ function n2n_clear_pattern() (
 
 // Track received cues separately from stored patterns and automatic form.
 function guide_heard(t) local(bit) (
-    t>0 && t<80 ? (
+    t>0 && t<84 ? (
         bit=1<<(t%30);
         t<30 ? guide_live0|=bit : t<60 ? guide_live1|=bit : guide_live2|=bit;
     );
@@ -1868,6 +1892,15 @@ file_avail(0) > 0 ? (
     // =========================================================
     file_var(0, loaded_ver);
     
+    // Older files have no Turn data. Clear any previous state on in-place reload.
+    memset(vel_base+80*vel_stride_tab,0,4*vel_stride_tab);
+    memset(grid_base+80*vel_stride_tab,0,4*vel_stride_tab);
+    memset(step_len_base+80*vel_stride_tab,0,4*vel_stride_tab);
+    t=80; loop(4,
+        mem[bars_ov_base+t]=mem[half_speed_ov_base+t]=mem[tab_mute_base+t]=0;
+        mem[subdiv_ov_base+t]=mem[hum_ov_base+t]=mem[swing_ov_base+t]=-1;
+        t+=1;
+    );
     (loaded_ver == LEGACY_MAGIC_VER) ? (
         // --- PATH A: Ancient v5.6 Migration ---
         file_mem(0, 0, 7000000); 
@@ -1890,9 +1923,21 @@ file_avail(0) > 0 ? (
 
     ) : (loaded_ver == OLD_NEW_VER) ? (
         // --- PATH B: Intermediate Development Version (Full Dump) ---
-        file_mem(0, 0, state_len);
+        // Read the old 80-tab layout without overwriting the new UI tables.
+        legacy_len=state_len-(TOTAL_TABS-80)*(12+3*vel_stride_tab);
+        file_mem(0,0,ui_base+32);
+        file_mem(0,bank_v,5*80);
+        file_mem(0,tab_mute_base,80);
+        file_mem(0,bank_v,80);
+        file_mem(0,row_mute_base,11*MAX_ROWS);
+        // The separate overrides and three planes follow the old dump.
+        legacy_skip=legacy_len-(ui_base+32+7*80+11*MAX_ROWS);
+        while(legacy_skip>0)(
+            chunk=min(legacy_skip,vel_stride_tab);
+            file_mem(0,bank_v,chunk); legacy_skip-=chunk;
+        );
         i=0; loop(MAX_ROWS, file_string(0, row_name_str_base + i); i+=1;);
-        t=0; loop(TOTAL_TABS,
+        t=0; loop(80,
             file_var(0, v1); mem[bars_ov_base + t] = v1;
             file_var(0, v2); mem[subdiv_ov_base + t] = v2;
             file_var(0, v3); mem[hum_ov_base + t] = v3;
@@ -1900,9 +1945,9 @@ file_avail(0) > 0 ? (
             file_var(0, v5); mem[half_speed_ov_base + t] = v5;
             t+=1;
         );
-        file_mem(0, vel_base, TOTAL_TABS * vel_stride_tab);
-        file_mem(0, grid_base, TOTAL_TABS * vel_stride_tab);
-        file_mem(0, step_len_base, TOTAL_TABS * vel_stride_tab);
+        file_mem(0, vel_base, 80 * vel_stride_tab);
+        file_mem(0, grid_base, 80 * vel_stride_tab);
+        file_mem(0, step_len_base, 80 * vel_stride_tab);
 
     ) : (loaded_ver >= 27050) ? (
         // --- PATH C: MODERN SPARSE FORMAT ---
@@ -3026,7 +3071,7 @@ function draw_boost_button(x,y) local(now,flags,ready,hit,session,active,addr,se
 );
 // Read the current instance's guide only. Stale evidence leaves all tabs available.
 function guide_mark(t) local(bit) (
-    t>0 && t<80 ? (
+    t>0 && t<84 ? (
         bit=1<<(t%30);
         t<30 ? guide_used0|=bit : t<60 ? guide_used1|=bit : guide_used2|=bit;
     );
@@ -3458,7 +3503,9 @@ mem[ui_locked_tab]==-1 && !mem[ui_power_off] ? (
     // Manual browsing persists until Follow is explicitly selected.
     !hub_browse && gfx_next_tab>=1 && gfx_next_tab<TOTAL_TABS ? (
         ((play_state&1) || gfx_next_tab!=gfx_follow_target) && !mb && !rmb && !color_popup_active && !help_active ? (
-            mem[ui_edit_tab]=gfx_next_tab;
+            // Only change the initial stopped view. Keep the requested playback tab intact.
+            mem[ui_edit_tab]=!section_opened && play_state==0 && gfx_next_tab==77 && !mem[LOC_TAB_POPULATED+77] ? 26 : gfx_next_tab;
+            form_count>0 || gfx_next_tab==77 || (play_state&1) ? section_opened=1;
             gfx_follow_target=gfx_next_tab;
         );
     );
@@ -3467,8 +3514,14 @@ mem[ui_locked_tab]==-1 && !mem[ui_power_off] ? (
 draw_y = ROW2_Y; // Advance Y to Tab Area
 
 // VISUAL ONLY: show the current requested pattern's inheritance, even with transport parked.
-arrow_req=gfx_requested_tab;
-arrow_eff=gfx_requested_source;
+// During playback use both ends of the same audio snapshot, even at a section boundary.
+(play_state&1) && gfx_vis_running ? (
+    arrow_req=gfx_vis_requested;
+    arrow_eff=gfx_vis_source;
+) : (
+    arrow_req=gfx_requested_tab;
+    arrow_eff=gfx_requested_source;
+);
 arrow_show = (!mem[ui_power_off] &&
               arrow_req >= 0 && arrow_req < TOTAL_TABS &&
               arrow_eff >= 0 && arrow_eff < TOTAL_TABS &&
@@ -3530,7 +3583,8 @@ draw_power_button(power_x,power_y);
     // ------------------------------------------
     draw_x = tab_start_x; // Reset cursor to tab start
     gui_i = 0;
-    loop(current_tab_row==3?22:19,
+    loop(visible_tab_count(current_tab_row),
+        draw_x+=section_gap(current_tab_row,gui_i);
         gui_t=visible_tab_at(current_tab_row,gui_i);
         my_row = mem[tab_ui_row_base + gui_t];
         
@@ -3554,7 +3608,9 @@ draw_power_button(power_x,power_y);
                   
             get_t_name(gui_t, #tn); 
             gfx_setfont(1, os_font, fontsize, 'b'); 
-            is_ed ? draw_text(draw_x+3, draw_y+5, #tn, 0, 0, 0) : draw_text(draw_x+3, draw_y+4, #tn, guide_ink, guide_ink, guide_ink);
+            label_x=draw_x+3;
+            gui_t==26 ? (gfx_measurestr(#tn,label_w,label_h); label_x=draw_x+floor((item_w-26-label_w)*.5););
+            is_ed ? draw_text(label_x, draw_y+5, #tn, 0, 0, 0) : draw_text(label_x, draw_y+4, #tn, guide_ink, guide_ink, guide_ink);
             gfx_setfont(0);  
             
             // Transport shortcuts take precedence over browsing and the sub-lock.
@@ -3660,6 +3716,8 @@ arrow_show && arrow_req_x >= 0 && arrow_eff_x >= 0 ? (
     arrow_eff_cx = arrow_eff_x + arrow_eff_w * 0.5;
     arrow_eff_cy = arrow_eff_y + arrow_eff_h * 0.5;
 
+    arrow_left=max(arrow_req_x,arrow_eff_x);
+    arrow_right=min(arrow_req_x+arrow_req_w,arrow_eff_x+arrow_eff_w);
     abs(arrow_req_cy - arrow_eff_cy) < 1 ? (
         // Same row: connect the nearest vertical edges at their centers.
         arrow_y1 = arrow_req_cy; arrow_y2 = arrow_eff_cy;
@@ -3670,9 +3728,9 @@ arrow_show && arrow_req_x >= 0 && arrow_eff_x >= 0 ? (
             arrow_x1 = arrow_req_x;
             arrow_x2 = arrow_eff_x + arrow_eff_w;
         );
-    ) : abs(arrow_req_cx - arrow_eff_cx) < 12 ? (
+    ) : arrow_right-arrow_left>=8 ? (
         // Same column: connect horizontal edges at their centers.
-        arrow_x1 = arrow_req_cx; arrow_x2 = arrow_eff_cx;
+        arrow_x1=arrow_x2=(arrow_left+arrow_right)*.5;
         arrow_req_cy < arrow_eff_cy ? (
             arrow_y1 = arrow_req_y + arrow_req_h;
             arrow_y2 = arrow_eff_y;

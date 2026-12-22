@@ -130,36 +130,36 @@ static void test_sparse_tabs(const std::string& src){
             loading ? memcpy(base,pos,n) : memcpy(pos,base,n);
             pos+=n;
         );
-        mem=0; TOTAL_TABS=80; vel_stride_row=128; vel_stride_tab=16384;
+        mem=0; TOTAL_TABS=84; vel_stride_row=128; vel_stride_tab=16384;
         bars_ov_base=100; subdiv_ov_base=200; hum_ov_base=300;
         swing_ov_base=400; half_speed_ov_base=500; tab_mute_base=600;
         LOC_TAB_POPULATED=700; LOC_TAB_ROW_EXTENT=800;
-        vel_base=1000; grid_base=vel_base+80*16384; step_len_base=grid_base+80*16384;
-        last=80*16384-1;
+        vel_base=1000; grid_base=vel_base+84*16384; step_len_base=grid_base+84*16384;
+        last=84*16384-1;
         fallback_base=5000000;
-        mem[fallback_base+10]=79; mem[fallback_base+20]=79;
+        mem[fallback_base+10]=83; mem[fallback_base+20]=83;
     )"+reset+R"(
         mem[601]=1; mem[102]=3; mem[203]=0; mem[304]=0;
         mem[405]=0; mem[506]=1; mem[607]=2; mem[608]=3;
         mem[grid_base+last]=1; mem[vel_base+last]=91; mem[step_len_base+last]=4;
-        i=0; loop(80,check_tab_population(i);i+=1;);
-        pos=4000000; loading=0;
+        i=0; loop(84,check_tab_population(i);i+=1;);
+        pos=4300000; loading=0;
     )"+writer+R"(
-        saved=pos; pos=4000000; loading=1;
-        memset(vel_base,0,3*80*16384);
+        saved=pos; pos=4300000; loading=1;
+        memset(vel_base,0,3*84*16384);
     )"+reset+reader+R"(
-        i=0; loop(80,check_tab_population(i);i+=1;);
+        i=0; loop(84,check_tab_population(i);i+=1;);
     )",NSEEL_CODE_COMPILE_FLAG_COMMONFUNCS);
     NSEEL_code_execute(roundtrip);
-    check("pos==saved && saved==4000000+9*(7+3*16384)+1 && mem[4000000]==1");
+    check("pos==saved && saved==4300000+9*(7+3*16384)+1 && mem[4300000]==1");
     check("!should_save_tab(0) && mem[601]==1 && !mem[701]");
     check("mem[102]==3 && mem[203]==0 && mem[304]==0 && mem[405]==0 && mem[506]==1");
     check("!(mem[702] || mem[703] || mem[704] || mem[705] || mem[706])");
     check("mem[607]==2 && mem[707] && mem[608]==3 && mem[708]");
-    check("mem[779] && mem[879]==128 && mem[vel_base+last]==91 && mem[step_len_base+last]==4");
-    check("get_active_fallback(1)==79 && get_active_fallback(2)==79 && get_active_fallback(7)==7");
+    check("mem[783] && mem[883]==128 && mem[vel_base+last]==91 && mem[step_len_base+last]==4");
+    check("get_active_fallback(1)==83 && get_active_fallback(2)==83 && get_active_fallback(7)==7");
     run("mem[601]=0;check_tab_population(1);");
-    check("!mem[701] && !should_save_tab(1) && get_active_fallback(1)==79");
+    check("!mem[701] && !should_save_tab(1) && get_active_fallback(1)==83");
     NSEEL_code_free(roundtrip);
 }
 
@@ -177,6 +177,79 @@ static void test_arp_population(const std::string& src){
     check("!mem[512] && mem[513] && !mem[514] && mem[639] && last_maint_time==10");
     run("mem[grid_base+128*16384-1]=0;check_tab_population(127);");
     check("!mem[639]");
+    NSEEL_code_free(helpers);
+    NSEEL_VM_free(vm);
+}
+// Use the actual row order, widths, rectangle capture and arrow geometry.
+static void test_sections(const std::string& src){
+    vm=NSEEL_VM_alloc();
+    auto fn=[&](const char* name){return extract(src,name,"\n);")+"\n);\n";};
+    auto init=extract(src,"function t(id,","function default_tab(")+fn("function default_tab(");
+    init=std::regex_replace(init,std::regex("\"[^\"]*\""),"1");
+    auto helpers=compile(R"(
+        TOTAL_TABS=84;tab_ui_row_base=100;tab_w_base=200;tab_col_r=300;tab_col_g=400;tab_col_b=500;
+        tab_mute_base=600;LOC_TAB_POPULATED=700;ui_tab_view_mode=800;mem[800]=1;fallback_base=1000;
+    )"+init+extract(src,"// Initialize everything to -1","def_fb(1,")+fn("function needs_fallback(")+
+        (src.find("function section_fallback(")!=std::string::npos?fn("function section_fallback("):std::string())+
+        fn("function get_active_fallback(")+fn("function get_tab_from_pc(")+fn("function send_tab_trigger("),
+        NSEEL_CODE_COMPILE_FLAG_COMMONFUNCS);
+    NSEEL_code_execute(helpers);
+    run(R"(
+        errors=0;row=1;count=0;
+        loop(3,
+            x=0;i=0;loop(visible_tab_count(row),
+                x+=section_gap(row,i);id=visible_tab_at(row,i);
+                errors+=(mem[100+id]!=row || mem[3000+id] || mem[200+id]<34);
+                mem[3000+id]=1;mem[3200+count]=id;mem[3400+id]=x;
+                x+=mem[200+id];i+=1;count+=1;
+            );
+            errors+=(x!=27*ttabw+special_tab_w);row+=1;
+        );
+        i=0;loop(4,send_tab_trigger(80+i);
+            errors+=(midi_trigger_queued!=15+i || get_tab_from_pc(15+i)!=80+i);i+=1;);
+        mem[726]=1;
+    )");
+    check("!errors");
+    check("count==64 && mem[3477]==0 && mem[3426]==lead_col && mem[226]==3*lead_col");
+    check("mem[3405]==5*lead_col && mem[3432]==mem[3405] && mem[3459]==mem[3405]");
+    check("mem[3480]==mem[3417] && mem[3417]==mem[3471] && mem[3401]==mem[3444]");
+    check("get_active_fallback(80)==26 && get_active_fallback(77)==77");
+    run("mem[701]=1;mem[704]=1;");
+    check("get_active_fallback(80)==1 && get_active_fallback(83)==4");
+    run("mem[780]=1;");
+    check("get_active_fallback(83)==80");
+    auto snapshot=extract(src,"// During playback use both ends","\n);")+"\n);";
+    run("function resolve_pattern(t)(26);function resolve_requested(t)(26);"
+        "play_state=gfx_vis_running=1;gfx_vis_requested=82;gfx_vis_source=80;gfx_requested_tab=5;"+snapshot);
+    check("arrow_req==82 && arrow_eff==80");
+    auto opening=extract(src,"// Only change the initial stopped view.","gfx_follow_target=gfx_next_tab;");
+    run("ui_edit_tab=900;play_state=0;gfx_next_tab=77;"+opening);
+    check("mem[900]==26 && gfx_next_tab==77");
+    run(opening);
+    check("mem[900]==77");
+    run("section_opened=0;mem[777]=1;"+opening);
+    check("mem[900]==77");
+    auto rects=extract(src,"arrow_show && gui_t == arrow_req","is_ed = (gui_t");
+    auto geometry=extract(src,"arrow_req_cx = arrow_req_x","arrow_len > 1 ? (");
+    run(R"(
+        arrow_show=1;u=0;loop(count,v=0;loop(count,
+            u!=v ? (
+                arrow_req=mem[3200+u];arrow_eff=mem[3200+v];arrow_req_x=arrow_eff_x=-1;
+                pass=0;loop(2,
+                    gui_t=pass?arrow_eff:arrow_req;draw_x=mem[3400+gui_t];draw_y=30*mem[100+gui_t];
+                    item_w=mem[200+gui_t];
+    )"+rects+R"(
+                    pass+=1;
+                );
+    )"+geometry+R"(
+                errors+=(arrow_len<=1 || arrow_req_x<0 || arrow_eff_x<0 ||
+                    arrow_x1<arrow_req_x || arrow_x1>arrow_req_x+arrow_req_w ||
+                    arrow_y1<arrow_req_y || arrow_y1>arrow_req_y+26 ||
+                    arrow_x2<arrow_eff_x || arrow_x2>arrow_eff_x+arrow_eff_w ||
+                    arrow_y2<arrow_eff_y || arrow_y2>arrow_eff_y+26);
+            );v+=1;);u+=1;);
+    )");
+    check("!errors");
     NSEEL_code_free(helpers);
     NSEEL_VM_free(vm);
 }
@@ -337,6 +410,7 @@ int main(int argc,char** argv) {
         NSEEL_VM_free(vm);
         NSEEL_VM_FreeGRAM(&gram);
         if(source.str().find("function arp_plane_mask(")!=std::string::npos) test_arp_population(source.str());
+        test_sections(source.str());
         test_guides(source.str());
         test_step_seams(source.str());
         printf("PASS %s\n",argv[i]);

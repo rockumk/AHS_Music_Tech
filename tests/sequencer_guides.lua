@@ -31,6 +31,10 @@ reaper={
  GetMediaItemTakeInfo_Value=function()return 1 end,MIDI_GetPPQPosFromProjQN=function(_,q)return q*960 end
 }
 local export=dofile("Scripts/Notes2Numbers/numbers2notes_gmem.lua")
+for _,name in ipairs({"T","Turn","{Turnaround}"}) do
+ local id,variants=export.SectionSlot(name)
+ assert(id==80 and variants)
+end
 local clients={{track=a,id=1,number=1,kind="ARP",fx=0},{track=b,id=2,number=2,kind="STEP",fx=2}}
 local function update()
  export.PublishSequencerGuides("p",clients,{111,222},"a",10)

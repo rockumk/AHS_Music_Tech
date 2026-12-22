@@ -172,10 +172,18 @@ r.MarkProjectDirty=function()
     change=change+1
     map=data:gsub("\t17\n","\t"..change.."\n",1)
 end
+local upgrade_drum,turn_restored,turn_cleared=false,false,false
 local function tick(bad)
     now=now+.05
     heart()
     for _,b in ipairs({6700000,6600000}) do
+        if b==6600000 and (mem[b+1]==6 or upgrade_drum) then
+            mem[b+10]=84
+            if mem[b]==4 and mem[b+3]==83 then
+                if mem[b+1]==6 then turn_restored=mem[b+4]==11 and mem[b+4104]==100
+                else turn_cleared=mem[b+4]==7 and mem[b+4097]==-1 and mem[b+4102]==0 end
+            end
+        end
         if mem[b]==3 then mem[b+5],mem[b]=1,5
         elseif mem[b]==4 then mem[b]=5
         elseif mem[b]==6 then commits=commits+1;mem[b]=7
@@ -187,7 +195,7 @@ local function tick(bad)
                 values=arp and {100,0,0,1,0,0,1,0,0} or {100,0,0,1,0,1,0,0,10}
                 size=arp and 777 or 1417
                 if not arp then for i=1,128 do values[393+i]=1 end end
-            elseif mem[b+1]==6 and mem[b+3]==79 then
+            elseif mem[b+1]==6 and mem[b+3]==83 then
                 values={0,0,0,0,0,0,1,3,100,100,1};size=11
             end
             for i=1,size do mem[b+4095+i]=values[i] or 0 end
@@ -202,11 +210,11 @@ local function backup()
     assert(hub.BackupRunning,report)
 end
 tick();backup()
-for i=1,310 do tick();if report then break end end
+for i=1,330 do tick();if report then break end end
 assert(done==1 and report:find("Verified 3") and report:find("Chart.txt",1,true),report)
 local dir=hub.LastPatternBackup..".partial/"
 local manifest=files[dir.."Manifest.tsv"]
-assert(files[dir.."Chart.txt"]=="chart" and manifest:find("128\t0") and manifest:find("80\t1"))
+assert(files[dir.."Chart.txt"]=="chart" and manifest:find("128\t0") and manifest:find("80\t0") and manifest:find("84\t1"))
 backup();tick();tick(true)
 assert(done==1 and not hub.BackupRunning and report:find("incomplete"),report)
 backup();tick();active="B";tick()
@@ -227,7 +235,9 @@ local function restore(chart,plan)
     for i=1,640 do if report then break end;tick() end
     assert(report,"No restore result")
 end
+upgrade_drum=true -- restore an 80-tab set into an upgraded instance
 restore(false)
+assert(turn_restored and turn_cleared,report)
 assert(report:find("Loaded 3") and commits==3 and applied==0,report)
 restore(true)
 assert(report:find("Loaded 3") and commits==6 and applied==1,report)

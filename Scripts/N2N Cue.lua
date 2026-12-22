@@ -187,7 +187,11 @@ local function add_tab(id, row, d_name, a_name, d_w, a_w, rr, gg, bb, prog)
   ta(id, row, a_name, a_w, rr, gg, bb, prog)
 end
 
-add_tab(26, 1, "Default", "Default", (W_SECT+3*W_TAB+3*GAP), (W_SECT+3*W_TAB+3*GAP), 0.7, 0.7, 0.9, 25)
+add_tab(77, 1, "#", "#", W_TAB, W_TAB, 0.7, 0.7, 0.7, 86)
+add_tab(1, 1, "Intro", "Intro", W_TAB, W_TAB, 0.2, 1, 1, 32)
+add_tab(2, 1, "B", "B", W_TAB, W_TAB, 0.2, 1, 1, 33)
+add_tab(3, 1, "C", "C", W_TAB, W_TAB, 0.2, 1, 1, 34)
+add_tab(4, 1, "D", "D", W_TAB, W_TAB, 0.2, 1, 1, 35)
 add_tab(5, 1, "Verse 1", "Verse 1", W_SECT, W_SECT, 0.5, 0.7, 1, 36)
 add_tab(6, 1, "B", "B", W_TAB, W_TAB, 0.5, 0.7, 1, 37)
 add_tab(7, 1, "C", "C", W_TAB, W_TAB, 0.5, 0.7, 1, 38)
@@ -200,13 +204,14 @@ add_tab(13, 1, "Chorus 1", "Chorus 1", W_SECT, W_SECT, 1, 0.4, 0.4, 60)
 add_tab(14, 1, "B", "B", W_TAB, W_TAB, 1, 0.4, 0.4, 61)
 add_tab(15, 1, "C", "C", W_TAB, W_TAB, 1, 0.4, 0.4, 62)
 add_tab(16, 1, "D", "D", W_TAB, W_TAB, 1, 0.4, 0.4, 63)
-add_tab(17, 1, "Bridge", "Bridge", W_SECT, W_SECT, 1, 0.9, 0.2, 72)
-add_tab(18, 1, "B", "B", W_TAB, W_TAB, 1, 0.9, 0.2, 73)
-add_tab(19, 1, "C", "C", W_TAB, W_TAB, 1, 0.9, 0.2, 74)
-add_tab(20, 1, "D", "D", W_TAB, W_TAB, 1, 0.9, 0.2, 75)
+add_tab(80, 1, "Turn", "Turn", W_SECT, W_SECT, 1, 0.64, 0.25, 15)
+add_tab(81, 1, "B", "B", W_TAB, W_TAB, 1, 0.64, 0.25, 16)
+add_tab(82, 1, "C", "C", W_TAB, W_TAB, 1, 0.64, 0.25, 17)
+add_tab(83, 1, "D", "D", W_TAB, W_TAB, 1, 0.64, 0.25, 18)
 add_tab(27, 1, "User 1", "User 1", W_SECT, W_SECT, 0.55, 0.55, 0.55, 1)
 add_tab(75, 1, "Drop", "Drop", W_SECT, W_SECT, 0.55, 0.55, 0.55, 84)
-add_tab(77, 2, "Count-In", "Count-In", (W_SECT+3*W_TAB+3*GAP), (W_SECT+3*W_TAB+3*GAP), 0.7, 0.7, 0.7, 86)
+
+add_tab(26, 2, "DEFAULT", "DEFAULT", 3*W_TAB+2*GAP, 3*W_TAB+2*GAP, 0.7, 0.7, 0.9, 25)
 add_tab(32, 2, "Verse 2", "Verse 2", W_SECT, W_SECT, 0.5, 0.7, 1, 40)
 add_tab(33, 2, "B", "B", W_TAB, W_TAB, 0.5, 0.7, 1, 41)
 add_tab(34, 2, "C", "C", W_TAB, W_TAB, 0.5, 0.7, 1, 42)
@@ -219,16 +224,17 @@ add_tab(40, 2, "Chorus 2", "Chorus 2", W_SECT, W_SECT, 1, 0.4, 0.4, 64)
 add_tab(41, 2, "B", "B", W_TAB, W_TAB, 1, 0.4, 0.4, 65)
 add_tab(42, 2, "C", "C", W_TAB, W_TAB, 1, 0.4, 0.4, 66)
 add_tab(43, 2, "D", "D", W_TAB, W_TAB, 1, 0.4, 0.4, 67)
-add_tab(44, 2, "Solo", "Solo", W_SECT, W_SECT, 0.2, 0.8, 0.3, 76)
-add_tab(45, 2, "B", "B", W_TAB, W_TAB, 0.2, 0.8, 0.3, 77)
-add_tab(46, 2, "C", "C", W_TAB, W_TAB, 0.2, 0.8, 0.3, 78)
-add_tab(47, 2, "D", "D", W_TAB, W_TAB, 0.2, 0.8, 0.3, 79)
+add_tab(17, 2, "Bridge", "Bridge", W_SECT, W_SECT, 1, 0.9, 0.2, 72)
+add_tab(18, 2, "B", "B", W_TAB, W_TAB, 1, 0.9, 0.2, 73)
+add_tab(19, 2, "C", "C", W_TAB, W_TAB, 1, 0.9, 0.2, 74)
+add_tab(20, 2, "D", "D", W_TAB, W_TAB, 1, 0.9, 0.2, 75)
 add_tab(28, 2, "User 2", "User 2", W_SECT, W_SECT, 0.55, 0.55, 0.55, 2)
 add_tab(76, 2, "Breakdown", "Breakdown", W_SECT, W_SECT, 0.55, 0.55, 0.55, 85)
-add_tab(1, 3, "Intro", "Intro", W_SECT, W_SECT, 0.2, 1, 1, 32)
-add_tab(2, 3, "B", "B", W_TAB, W_TAB, 0.2, 1, 1, 33)
-add_tab(3, 3, "C", "C", W_TAB, W_TAB, 0.2, 1, 1, 34)
-add_tab(4, 3, "D", "D", W_TAB, W_TAB, 0.2, 1, 1, 35)
+
+add_tab(44, 3, "Solo", "Solo", W_TAB, W_TAB, 0.2, 0.8, 0.3, 76)
+add_tab(45, 3, "B", "B", W_TAB, W_TAB, 0.2, 0.8, 0.3, 77)
+add_tab(46, 3, "C", "C", W_TAB, W_TAB, 0.2, 0.8, 0.3, 78)
+add_tab(47, 3, "D", "D", W_TAB, W_TAB, 0.2, 0.8, 0.3, 79)
 add_tab(59, 3, "Verse 3", "Verse 3", W_SECT, W_SECT, 0.5, 0.7, 1, 44)
 add_tab(60, 3, "B", "B", W_TAB, W_TAB, 0.5, 0.7, 1, 45)
 add_tab(61, 3, "C", "C", W_TAB, W_TAB, 0.5, 0.7, 1, 46)
@@ -822,7 +828,7 @@ end
 ----------------------------------------------------------------
 local function parse_region_to_prog(name)
   local n=(name or ""):lower():gsub("[_%-]"," "):match("^%s*(.-)%s*$")
-  local direct={["default"]=25,["count in"]=86,["countin"]=86,["intro"]=32,["bridge"]=72,["middle 8"]=72,["solo"]=76,["outro"]=80,["drop"]=84,["breakdown"]=85,["fadeout"]=87,["fade out"]=87}
+  local direct={["default"]=25,["count in"]=86,["countin"]=86,["intro"]=32,["t"]=15,["turn"]=15,["turnaround"]=15,["bridge"]=72,["middle 8"]=72,["solo"]=76,["outro"]=80,["drop"]=84,["breakdown"]=85,["fadeout"]=87,["fade out"]=87}
   if direct[n] then return direct[n] end
   local family,num=n:match("^(.-)%s*(%d+)$")
   family=family or n
@@ -907,10 +913,11 @@ local function draw_tab_row(row, active_prog, tr_data, cursor, track_idx, tabs_a
   
   for _,tb in ipairs(tabs_array) do
     if tb.row == row then
-      if not first then
-        r.ImGui_SameLine(ctx, nil, GAP)
+      if first then
+        first=false
+        if row~=1 then r.ImGui_SetCursorPosX(ctx,r.ImGui_GetCursorPosX(ctx)+W_TAB+GAP) end
       else
-        first = false
+        r.ImGui_SameLine(ctx,nil,tb.id==32 and W_TAB+2*GAP or GAP)
       end
       
       local r0,g0,b0 = tb.r*.4, tb.g*.4, tb.b*.4
@@ -929,7 +936,7 @@ local function draw_tab_row(row, active_prog, tr_data, cursor, track_idx, tabs_a
       r.ImGui_PushStyleColor(ctx, r.ImGui_Col_ButtonActive(),  rgba_u32(brighten_rgb(r0,g0,b0,0.15)))
       r.ImGui_PushStyleColor(ctx, r.ImGui_Col_Text(),          txt_col)
 
-      local clicked = r.ImGui_Button(ctx, tb.name.."##tab"..tb.id.."##t"..track_idx, tb.w, BTN_H)
+      local clicked = r.ImGui_Button(ctx, (tb.name=="#" and "# " or tb.name).."##tab"..tb.id.."##t"..track_idx, tb.w, BTN_H)
       draw_pattern_indicator(tr_data, tb.prog)
       
       if clicked and tr_data.is_alive and not is_dup_id(tr_data.inst_id) then

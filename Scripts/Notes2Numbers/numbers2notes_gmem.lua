@@ -506,6 +506,7 @@ local function section_slot(name)
     if n == "3" or n == "USER 3" then return 29, false end
     if n == "I" or n == "INTRO" then return 1, true end
     if n == "B" or n == "BRIDGE" or n == "M" or n == "MIDDLE 8" then return 17, true end
+    if n=="T" or n=="TURN" or n=="TURNAROUND" then return 80,true end
     if n == "S" or n == "SOLO" then return 44, true end
     if n == "O" or n == "OUTRO" then return 71, true end
     local prefixes = {
@@ -1454,7 +1455,7 @@ local function service_pending_arranger_play(project,now)
 end
 local function play_arranger_section(project, id, key, stamp, payload, stretched_index, seek_only)
     local r=reaper
-    if type(stretched_index)~="function" or payload~=math.floor(payload) or payload<3 or payload>236 then return end
+    if type(stretched_index)~="function" or payload~=math.floor(payload) or payload<3 or (payload>=237 and payload<240) or payload>251 then return end
     if (r.GetPlayStateEx(project)&4)~=0 then arranger_play_failed(id,key,stamp,payload); return end
     if seek_only and r.GetPlayStateEx(project)~=0 then arranger_play_failed(id,key,stamp,payload); return end
     local tab,preroll=math.floor(payload/3),payload%3
@@ -1767,11 +1768,11 @@ function export.PublishTrackIdentity(force)
     end
 end
 local groups={
-    {{26,1,"Def",.7,.7,.9,25},{5,4,"V",.5,.7,1,36},{9,4,"P",.5,.7,1,48},{13,4,"C",1,.4,.4,60},{17,4,"B",1,.9,.2,72},{27,1,"U1",.55,.55,.55,27},{75,1,"D",.55,.55,.55,84}},
-    {{77,1,"#",.7,.7,.7,86},{32,4,"V",.5,.7,1,40},{36,4,"P",.5,.7,1,52},{40,4,"C",1,.4,.4,64},{44,4,"S",.2,.8,.3,76},{28,1,"U2",.55,.55,.55,28},{76,1,"X",.55,.55,.55,85}},
-    {{1,4,"I",.2,1,1,11},{59,4,"V",.5,.7,1,44},{63,4,"P",.5,.7,1,56},{67,4,"C",1,.4,.4,68},{71,4,"O",.5,.8,.7,80},{29,1,"U3",.55,.55,.55,29},{78,1,"F",.55,.55,.55,87}}
+    {{1,4,"I",.2,1,1,11},{5,4,"V",.5,.7,1,36},{9,4,"P",.8,.5,1,48},{13,4,"C",1,.4,.4,60},{80,4,"T",1,.64,.25,15},{27,1,"U1",.55,.55,.55,27},{75,1,"D",.55,.55,.55,84},{77,1,"#",.7,.7,.7,86}},
+    {{26,1,"Def",.7,.7,.9,25},{32,4,"V",.5,.7,1,40},{36,4,"P",.8,.5,1,52},{40,4,"C",1,.4,.4,64},{17,4,"B",1,.9,.2,72},{28,1,"U2",.55,.55,.55,28},{76,1,"X",.55,.55,.55,85}},
+    {{44,4,"S",.2,.8,.3,76},{59,4,"V",.5,.7,1,44},{63,4,"P",.8,.5,1,56},{67,4,"C",1,.4,.4,68},{71,4,"O",.5,.8,.7,80},{29,1,"U3",.55,.55,.55,29},{78,1,"F",.55,.55,.55,87}}
 }
-local names={{"Default","Verse 1","Pre-Chorus 1","Chorus 1","Bridge","User 1","Drop"},{"Count-In","Verse 2","Pre-Chorus 2","Chorus 2","Solo","User 2","Breakdown"},{"Intro","Verse 3","Pre-Chorus 3","Chorus 3","Outro","User 3","Fadeout"}}
+local names={{"Intro","Verse 1","Pre-Chorus 1","Chorus 1","Turn","User 1","Drop","Count-In"},{"Default","Verse 2","Pre-Chorus 2","Chorus 2","Bridge","User 2","Breakdown"},{"Solo","Verse 3","Pre-Chorus 3","Chorus 3","Outro","User 3","Fadeout"}}
 local function color(r,g,b,a)
     return reaper.ImGui_ColorConvertDouble4ToU32(r,g,b,a or 1)
 end
@@ -2076,6 +2077,9 @@ local function pattern_grid(ctx,t,width,scale,gap)
         for gi,g in ipairs(gs) do
             local gx=x+(gi<=5 and (gi-1)*(groupw+gap) or 5*(groupw+gap)+(gi-6)*(lastw+gap))
             local gw=gi<=5 and groupw or lastw
+            local col=(groupw+gap)/5
+            if gi==8 then gx,gw=x,col-gap
+            elseif gi==1 then gx,gw=x+col,groupw-col*(row==2 and 2 or 1) end
             local first=g[2]==4 and math.min(15*scale,gw*.4,(gw-3*gap)*.55) or gw
             local mini=(gw-first-3*gap)/3
             for v=0,g[2]-1 do
@@ -2818,17 +2822,24 @@ function DB.values(data,record)
     return a
 end
 function DB.pack_set(snapshot)
-    local out={snapshot.t and snapshot.t.kind=="STEP" and "N2N_STEP_SET 1\n" or DB.setsig,string.pack("<s4",snapshot.kit)}
-    for i=1,81 do out[#out+1]=string.pack("<s4",snapshot.records[i]) end
+    local sig=snapshot.t and snapshot.t.kind=="STEP" and "N2N_STEP_SET 1\n" or DB.setsig
+    local count=#snapshot.records
+    if count==85 then sig=sig:gsub("1\n$","2\n")
+    elseif count~=81 then error("Incomplete section bank",0) end
+    local out={sig,string.pack("<s4",snapshot.kit)}
+    for i=1,count do out[#out+1]=string.pack("<s4",snapshot.records[i]) end
     return table.concat(out)
 end
 function DB.unpack_set(data,is_step)
     local sig=is_step and "N2N_STEP_SET 1\n" or DB.setsig
+    local count=81
+    local extended=sig:gsub("1\n$","2\n")
+    if data:sub(1,#extended)==extended then sig,count=extended,85 end
     if data:sub(1,#sig)~=sig then error("Incorrect arranger pattern set format",0) end
     local kit,pos=string.unpack("<s4",data,#sig+1)
     if #kit>4096 then error("Invalid kit name",0) end
     local snapshot={kit=kit,records={}}
-    for i=1,81 do
+    for i=1,count do
         local blob;blob,pos=string.unpack("<s4",data,pos)
         DB.values(blob,i-2)
         snapshot.records[i]=blob
@@ -2861,7 +2872,7 @@ function DB.remap_set(target,current)
         return table.concat(out)
     end
     local sections,used={},{}
-    for i=2,81 do
+    for i=2,#target.records do
         local a=DB.values(target.records[i],i-2)
         sections[i]=a
         for p=8,#a,4 do used[math.floor(a[p]/128)+1]=true end
@@ -2905,7 +2916,7 @@ function DB.remap_set(target,current)
     for row=1,128 do for _,v in ipairs(dn[row]) do meta[#meta+1]=v end end
     local out={kit=current.kit,records={pack(meta)}}
     DB.values(out.records[1],-1)
-    for i=2,81 do
+    for i=2,#target.records do
         local a=sections[i]
         local steps={}
         for p=8,#a,4 do
@@ -2927,6 +2938,7 @@ function DB.send(session,op,record,blob)
     local values=blob and DB.values(blob,record) or nil
     if values then for i,v in ipairs(values) do r.gmem_write(DB.data+i-1,v) end end
     r.gmem_write(DB.base+1,session.id);r.gmem_write(DB.base+2,session.key)
+    r.gmem_write(DB.base+10,0) -- old JSFX reply without a capacity
     r.gmem_write(DB.base+3,record or -1);r.gmem_write(DB.base+4,values and #values or 0)
     r.gmem_write(DB.base+5,0);r.gmem_write(DB.base+6,session.token)
     r.gmem_write(DB.base+7,op==6 and session.switch_kit~=nil and session.switch_kit+1 or 0)
@@ -3023,6 +3035,15 @@ function DB.advance(session)
         return
     end
     if session.pending~=6 and r.GetPlayStateEx(session.project)~=0 then error("Transport started during drum transfer; operation cancelled.",0) end
+    if session.pending==1 or session.pending==3 then
+        local capacity=r.gmem_read(DB.base+10)==84 and 84 or 80
+        if session.capacity and session.capacity~=capacity then error("Pattern bank changed during transfer",0) end
+        session.capacity=capacity
+        if session.target and #session.target.records>capacity+1 then
+            error("Update the sequencer to load a set with Turn patterns.",0)
+        end
+    end
+    local count=session.capacity+1
     if session.phase=="capture" then
         local n=r.gmem_read(DB.base+4)
         local epoch=r.gmem_read(DB.base+5)
@@ -3034,9 +3055,9 @@ function DB.advance(session)
         local blob=table.concat(parts)
         DB.values(blob,session.record)
         session.records[session.record+2]=blob
-        bank_session_ui(DB,session,2,(session.record+2)/(session.target and 162 or 81))
+        bank_session_ui(DB,session,2,(session.record+2)/(session.target and 2*count or count))
         r.gmem_write(DB.base,0)
-        if session.record<79 then
+        if session.record<session.capacity-1 then
             session.record=session.record+1;DB.send(session,1,session.record);return
         end
         if DB.kit(session.t)~=session.kit then error("Drum map changed during transfer; retry manually.",0) end
@@ -3066,8 +3087,13 @@ function DB.advance(session)
         session.record=-1
     else session.record=session.record+1 end
     if r.GetPlayStateEx(session.project)~=0 or DB.kit(session.t)~=session.kit then error("Transport or kit changed during load; no staged load was committed.",0) end
-    bank_session_ui(DB,session,3,(81+session.record+1)/162)
-    if session.record<=79 then DB.send(session,4,session.record,session.target.records[session.record+2])
+    bank_session_ui(DB,session,3,(count+session.record+1)/(2*count))
+    if session.record<session.capacity then
+        local blob=session.target.records[session.record+2]
+        if not blob and session.record>=80 and #session.target.records==81 then
+            blob=string.pack("<ddddddd",0,-1,-1,-1,0,0,0) -- v1 sets predate Turn
+        end
+        DB.send(session,4,session.record,assert(blob))
     else
         if session.switch_kit~=nil and DB.find_kit(session.t,session.target.kit)~=session.switch_kit then
             error("The saved kit is no longer available. No staged load was committed.",0)
@@ -3564,7 +3590,7 @@ do
         identity(job)
         check(r.gmem_read(DB.base+16)==0 and r.gmem_read(DB.base+18)==2,"Transfer lock changed.")
         local s=job.items[job.i]
-        local part=s and (s.record+1)/(s.bank==AB and 129 or 81) or 0
+        local part=s and (s.record+1)/(s.bank==AB and 129 or (s.capacity or 80)+1) or 0
         local f=(job.i-1+part)/#job.items
         export.BackupFraction=job.restore and ((job.restoring and 1 or 0)+f)/2 or f
         bank_ui(DB,0,0,2,export.BackupFraction,1)
