@@ -44,3 +44,6 @@ Fresh setups include Delay with new sends at zero gain. Reverb starts at -12 dB.
 
 ### First setup and render
 On new Drum Arranger insertion, try the named REAPER preset before selecting the map directly. Leave existing banks alone. Across slow setup batches revalidate tracks, item state, markers and timing when the host revision changes. Retain exact review checks for user decisions. Windows Lua tests passed for project identity, FX revision, edited MIDI, tempo and preset/map fallback. The standard install retains VST3 preference. The development fixture expects VST2, so the installed-catalog check must use its VST3 expectation. First-build host verification still pending.
+
+### Topline track selection
+The track launcher selects its output by track GUID on startup and when already open. Outputs > Select Output Track still provides manual reassignment. One project draft is shared. Changing the destination auditions the draft and leaves the previous committed clips in place. Region-only navigation retains the saved draft output. Tested with duplicate track names and missing or wrong-project targets in Lua. Live host verification is pending.

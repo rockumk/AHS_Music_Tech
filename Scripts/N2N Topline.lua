@@ -2158,7 +2158,7 @@ function state.menu_track_picker(title)
   local tracks,labels={},{}
   for i=0,reaper.CountTracks(owner_project)-1 do
     local tr=reaper.GetTrack(owner_project,i); local _,tn=reaper.GetTrackName(tr)
-    if tn~=HIDDEN_TRACK_NAME then tracks[#tracks+1]=tr; labels[#labels+1]=string.format("%d: %s",i+1,(tn or ""):gsub("|","/")) end
+    if tn~=HIDDEN_TRACK_NAME then tracks[#tracks+1]=tr; labels[#labels+1]=(title=="output" and tr==state.output_track and "!" or "")..string.format("%d: %s",i+1,(tn or ""):gsub("|","/")) end
   end
   if #tracks==0 then state.status_msg="No eligible tracks."; return nil end
   local choice=gfx.showmenu(table.concat(labels,"|"))
@@ -2241,7 +2241,7 @@ function state.open_outputs_menu(bx,by,bw,bh)
   local name="None"
   if state.output_track and reaper.ValidatePtr2(owner_project,state.output_track,"MediaTrack*") then local _,tn=reaper.GetTrackName(state.output_track); name=(tn or ""):gsub("|","/") end
   local c=gfx.showmenu("Select Output Track ("..name..")...|"..(state.auto_arm_preview and "!" or "").."Auto-Arm Output Track for Click Preview|Clear Output Send||Export Topline (.mid)...")
-  if c==1 then local tr=state.menu_track_picker(); if tr then select_output_track(tr) end
+  if c==1 then local tr=state.menu_track_picker("output"); if tr then select_output_track(tr) end
   elseif c==2 then state.auto_arm_preview=not state.auto_arm_preview; apply_auto_arm_if_enabled(state.output_track); save_project_state()
   elseif c==3 then select_output_track(nil)
   elseif c==4 then export_topline_mid() end
@@ -4825,7 +4825,10 @@ local function read_hub_request()
 end
 -- One draft per project remains the storage model, but a saved output
 -- assignment is not a reason to deny access to the editor.
-function state.resolve_hub_output(tr)
+function state.resolve_hub_output(tr,region)
+  -- A launcher explicitly selects the output. Keep the saved assignment
+  -- for region navigation when a draft already exists.
+  if region==-1 then return tr end
   local guid=reaper.GetTrackGUID(tr)
   if state.output_track_guid==guid then return tr end
   local hidden=find_track_by_name(HIDDEN_TRACK_NAME) or find_track_by_name(LEGACY_HIDDEN_NAME)
@@ -4849,7 +4852,11 @@ function state.resolve_hub_output(tr)
 end
 local function apply_hub_request(tr,region)
   if not tr or not reaper.ValidatePtr2(owner_project,tr,"MediaTrack*") then return end
-  local target=state.resolve_hub_output(tr)
+  local target=state.resolve_hub_output(tr,region)
+  if region==-1 and state.output_track_guid~=reaper.GetTrackGUID(tr) and state.commit_state~="none" then
+    -- Audition the draft without moving the former output's committed clips.
+    state.audition_mode="draft"
+  end
   if target and state.output_track~=target then select_output_track(target) end
   if target==tr then reaper.GetSetMediaTrackInfo_String(tr,"P_EXT:N2N:TOPLINE","1",true) end
   if region and region>=0 then
@@ -5044,8 +5051,7 @@ local function init()
   rebuild_row_layout()
 
   ensure_hidden_track()
-  -- For a fresh empty editor, bind the requested track before any default
-  -- selection. For an existing draft, restore its owner and validate request.
+  -- Resolve launcher requests before restoring the previous output.
   if requested then
     apply_hub_request(requested,region)
   else
