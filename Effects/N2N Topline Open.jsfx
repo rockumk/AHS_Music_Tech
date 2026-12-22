@@ -1,0 +1,11 @@
+desc:N2N Topline Open
+// Core handles the window. No MIDI, audio or shared-memory processing.
+@block
+0;
+
+@gfx 250 48
+gfx_clear=0x26211c;
+gfx_setfont(1,"Arial",16);
+gfx_set(0.86,0.95,0.89,1);
+gfx_x=0; gfx_y=0;
+gfx_drawstr("Opening N2N Topline...",5,gfx_w,gfx_h);

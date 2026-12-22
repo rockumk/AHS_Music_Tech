@@ -8,9 +8,11 @@ struct Node {
     std::map<std::string,Node> folders,items;
     int id=0,add=0,folder=0;
 };
-Node tree, bundled;
-bool customizing=false, dirty=false;
-fs::path personal, factory, destination;
+struct Section { Node top,divisions; };
+Section userMenu,factoryMenu;
+fs::path scripts,personal,factory,legacyUser,legacyFactory,destination;
+unsigned generation=0;
+int collisions=0,mirrors=0;
 std::map<int,Binding> bindings;
 std::map<std::string,int> ids;
 bool picking=false;
@@ -40,7 +42,18 @@ bool visible(const fs::path& p) {
 #endif
     return true;
 }
-void readDir(Node& node,const fs::path& path,int depth=0) {
+std::string orderKey(const std::string& name) {return fold(name)+"\n"+name;}
+bool safePath(const fs::path& path) {
+    auto p=scripts;
+    if(!visible(p)) return false;
+    for(const auto& part:path.lexically_relative(scripts)) {
+        if(part==".." || part==".") return false;
+        p/=part;
+        if(!visible(p)) return false;
+    }
+    return p==path;
+}
+void readDir(Node& node,const fs::path& path,int depth=0,bool divisions=false) {
     if(!visible(path)) return;
     std::error_code ec;
     for(fs::directory_iterator it(path,ec),end;!ec && it!=end;it.increment(ec)) {
@@ -50,14 +63,14 @@ void readDir(Node& node,const fs::path& path,int depth=0) {
         if(it->is_directory(err)) {
             if(depth>=24) {++skipped;continue;}
             auto name=p.filename().u8string();
-            auto& child=node.folders[fold(name)];
+            auto& child=node.folders[orderKey(name)];
             child.label=name;
             readDir(child,p,depth+1);
-        } else if(it->is_regular_file(err)) {
+        } else if(!divisions && it->is_regular_file(err)) {
             auto ext=fold(p.extension().u8string());
             if(ext!=".lua" && ext!=".n2naction") continue;
             auto name=p.stem().u8string();
-            auto& item=node.items[fold(name)];
+            auto& item=node.items[orderKey(name)+"\n"+p.generic_u8string()];
             item.label=name;
             item.file=p;
         }
@@ -88,13 +101,55 @@ void prepare(Node& node,const fs::path& relative,bool writable) {
     for(auto& [key,item]:node.items)
         item.id=bindItem(fold(item.file.extension().u8string())==".lua"?Kind::Script:Kind::Link,item.file);
 }
+bool populated(const Node& node) {
+    for(const auto& pair:node.items) if(pair.second.id) return true;
+    for(const auto& pair:node.folders) if(populated(pair.second)) return true;
+    return false;
+}
+void loadSection(Section& section,const fs::path& base,const fs::path& legacy,bool writable) {
+    section={};
+    if(safePath(legacy)) readDir(section.top,legacy);
+    if(safePath(base/"Top Level")) readDir(section.top,base/"Top Level");
+    if(safePath(base/"Divisions")) readDir(section.divisions,base/"Divisions",0,true);
+    prepare(section.top,"Top Level",writable);
+    for(auto& [key,division]:section.divisions.folders)
+        prepare(division,fs::path("Divisions")/fs::u8path(division.label),writable);
+}
+// Only coalesce exact copies at the same logical location. Keep both
+// registered targets available for shortcuts. Never compare on popup display.
+bool identical(const fs::path& a,const fs::path& b) {
+    std::error_code ec;
+    auto size=fs::file_size(a,ec);
+    if(ec || size>4*1024*1024 || fs::file_size(b,ec)!=size || ec) return false;
+    std::ifstream left(a,std::ios::binary),right(b,std::ios::binary);
+    if(!left || !right) return false;
+    char x[4096],y[4096];
+    while(size) {
+        auto count=static_cast<std::streamsize>(std::min<uintmax_t>(size,sizeof(x)));
+        if(!left.read(x,count) || !right.read(y,count) || std::memcmp(x,y,count)) return false;
+        size-=count;
+    }
+    return true;
+}
+void collapseCopies(Node& node,const Node* preferred=nullptr) {
+    std::map<std::string,fs::path> seen;
+    if(preferred) for(const auto& [key,item]:preferred->items)
+        if(item.id) seen[item.file.filename().u8string()]=item.file;
+    for(auto& [key,item]:node.items) {
+        auto& prior=seen[item.file.filename().u8string()];
+        if(!prior.empty() && identical(prior,item.file)) {item.id=0;++mirrors;}
+        else if(item.id) prior=item.file;
+    }
+    for(auto& [key,sub]:node.folders) collapseCopies(sub);
+}
 void refresh() {
-    skipped=0;
-    tree={};bindings.clear();
-    dirty=true;
-    readDir(tree,personal);
-    prepare(tree,{},true);
-    prepare(bundled,{},false);
+    skipped=collisions=mirrors=0;
+    bindings.clear();
+    loadSection(factoryMenu,factory,legacyFactory,false);
+    loadSection(userMenu,personal,legacyUser,true);
+    collapseCopies(userMenu.top);
+    collapseCopies(factoryMenu.top,&userMenu.top);
+    ++generation;
 }
 void init() {
     prompt=reinterpret_cast<Prompt>(getApi("PromptForAction"));
@@ -102,53 +157,18 @@ void init() {
     text=reinterpret_cast<Text>(getApi("kbd_getTextFromCmd"));
     reverseName=reinterpret_cast<Reverse>(getApi("ReverseNamedCommandLookup"));
     lookup=reinterpret_cast<Lookup>(getApi("NamedCommandLookup"));
-    auto scripts=fs::u8path(GetResourcePath())/"Scripts";
-    personal=scripts/"N2N Actions";
-    factory=scripts/"AHS_Music_Tech"/"Scripts"/"N2N Factory Actions";
-    // Package menus are fixed for this load. Never rewrite the host's parent menu.
-    customizing=false;
-    bundled={};
-    readDir(bundled,factory);
-    std::error_code ec;
-    fs::create_directories(personal,ec);
+    scripts=fs::u8path(GetResourcePath())/"Scripts";
+    personal=scripts/"Numbers2Notes"/"N2N User Menu Addons";
+    factory=scripts/"AHS_Music_Tech"/"Numbers2Notes"/"N2N Factory Menu Addons";
+    legacyUser=scripts/"N2N Actions";
+    legacyFactory=scripts/"AHS_Music_Tech"/"Scripts"/"N2N Factory Actions";
     refresh();
 }
 std::string report() {
-    return "N2N Actions: "+personal.u8string()+"\nFactory: "+factory.u8string()+
-        "\nMenu commands: "+std::to_string(bindings.size())+", skipped: "+std::to_string(skipped)+"\n";
-}
-void render(HMENU menu,const Node& node,bool editing) {
-    for(auto& [key,sub]:node.folders) render(appendSub(menu,literalLabel(sub.label)),sub,editing);
-    for(auto& [key,item]:node.items) append(menu,literalLabel(item.label),item.id);
-    if(&node==&tree) {
-        if(GetMenuItemCount(menu)) append(menu,"",0,nullptr,true);
-        appendAction(menu,"Refresh Actions",RefreshActions);
-        appendAction(menu,"Customize Actions",CustomizeActions);
-    }
-    if(editing) {
-        if(GetMenuItemCount(menu)) append(menu,"",0,nullptr,true);
-        append(menu,"+ Add Action...",node.add);
-        append(menu,"+ Add Folder...",node.folder);
-    } else if(!GetMenuItemCount(menu)) append(menu,"(Empty)");
-}
-void renderFactory(HMENU root) {
-    if(bundled.folders.empty() && bundled.items.empty()) return;
-    render(root,bundled,false);
-    append(root,"",0,nullptr,true);
-}
-// Leave customized menus alone if another extension inserted an entry.
-bool owned(HMENU menu) {
-    for(int i=0;i<GetMenuItemCount(menu);++i) {
-        if(auto sub=GetSubMenu(menu,i)) {
-            if(!owned(sub)) return false;
-        } else {
-            int cmd=int(GetMenuItemID(menu,i));
-            if(cmd<=0 || cmd==actions[RefreshActions].id || cmd==actions[CustomizeActions].id) continue;
-            if(std::none_of(ids.begin(),ids.end(),[cmd](const auto& p){return p.second==cmd;}))
-                return false;
-        }
-    }
-    return true;
+    return "Personal menus: "+personal.u8string()+"\nFactory menus: "+factory.u8string()+
+        "\nAlso reading: "+legacyUser.u8string()+" and "+legacyFactory.u8string()+
+        "\nMenu bindings: "+std::to_string(bindings.size())+", skipped: "+std::to_string(skipped)+
+        ", duplicate labels: "+std::to_string(collisions)+", identical copies hidden: "+std::to_string(mirrors)+"\n";
 }
 bool shiftDown() {
 #ifdef _WIN32
@@ -157,23 +177,124 @@ bool shiftDown() {
     return (GetAsyncKeyState(VK_SHIFT)&0x8000)!=0;
 #endif
 }
-void onDisplay(HMENU menu) {
-    int n=GetMenuItemCount(menu);
-    if(n<2) return;
-    bool showing=n>=5 && tree.folder && int(GetMenuItemID(menu,n-1))==tree.folder &&
-        int(GetMenuItemID(menu,n-2))==tree.add;
-    int toggle=n-(showing?4:1);
-    if(int(GetMenuItemID(menu,toggle))!=actions[CustomizeActions].id ||
-       int(GetMenuItemID(menu,toggle-1))!=actions[RefreshActions].id) return;
-    bool editing=customizing || shiftDown();
-    if((dirty || showing!=editing) && owned(menu)) {
-        for(int i=n-1;i>=0;--i) if(!DeleteMenu(menu,i,MF_BYPOSITION)) return;
-        render(menu,tree,editing);
-        dirty=false;
-        toggle=GetMenuItemCount(menu)-(editing?4:1);
+// Insert only inside the range bounded by Open Tracks and Key Commands.
+// Keep nested menus alive throughout a popup unless its snapshot changed.
+struct View {
+    unsigned revision;
+    bool editing;
+    std::vector<int> signature;
+};
+std::map<HMENU,View> views;
+void snapshot(HMENU menu,int from,int end,std::vector<int>& out) {
+    for(int i=from;i<end;++i) {
+        if(auto sub=GetSubMenu(menu,i)) {
+            out.push_back(-2);
+            snapshot(sub,0,GetMenuItemCount(sub),out);
+            out.push_back(-3);
+        } else out.push_back(int(GetMenuItemID(menu,i)));
     }
-    // A temporary Shift reveal must not imply the session toggle is on.
-    if(toggle>=0) CheckMenuItem(menu,toggle,MF_BYPOSITION|(customizing?MF_CHECKED:MF_UNCHECKED));
+}
+struct Writer {
+    HMENU menu;
+    int index;
+    std::map<std::string,int> labels;
+    void line() {append(menu,"",0,nullptr,true,index++);}
+    void command(const std::string& name,int id) {
+        if(id>0) append(menu,literalLabel(name),id,nullptr,false,index++);
+    }
+    HMENU submenu(const std::string& name) {
+        auto sub=CreatePopupMenu();
+        append(menu,literalLabel(name),0,sub,false,index++);
+        return sub;
+    }
+    std::string unique(const std::string& name,const std::string& suffix) {
+        if(++labels[fold(name)]==1) return name;
+        ++collisions;
+        auto base=name+" ("+suffix+")",display=base;
+        for(int i=2;labels.count(fold(display));++i) display=base+" "+std::to_string(i);
+        labels[fold(display)]=1;
+        return display;
+    }
+    void controls(const Node& node) {
+        command("+ Add Action...",node.add);
+        command("+ Add Folder...",node.folder);
+    }
+    void contents(const Node& node,bool editing,bool personalSide) {
+        for(const auto& [key,sub]:node.folders) {
+            if(!editing && !populated(sub)) continue;
+            Writer child{submenu(unique(sub.label,personalSide?"personal":"folder")),0,{}};
+            child.contents(sub,editing,personalSide);
+            if(editing) {
+                if(child.index) child.line();
+                child.controls(sub);
+            }
+        }
+        for(const auto& [key,item]:node.items) {
+            if(!item.id) continue;
+            auto kind=fold(item.file.extension().u8string())==".lua"?"Lua":"action";
+            command(unique(item.label,std::string(personalSide?"personal ":"")+kind),item.id);
+        }
+    }
+    void section(const Section& section,bool editing,bool personalSide) {
+        auto group=[&](const Node& node) {
+            int start=index;
+            contents(node,editing,personalSide);
+            if(index>start) line();
+        };
+        group(section.top);
+        for(const auto& [key,division]:section.divisions.folders) group(division);
+        if(editing) {
+            controls(section.top);
+            if(!section.divisions.folders.empty()) {
+                Writer divisions{submenu("Edit Divisions"),0,{}};
+                for(const auto& [key,d]:section.divisions.folders) {
+                    Writer target{divisions.submenu(d.label),0,{}};
+                    target.controls(d);
+                }
+            }
+            command("Refresh Actions",actions[RefreshActions].id);
+            line();
+        }
+    }
+};
+void populate(HMENU menu,int at,bool editing) {
+    collisions=0;
+    Writer out{menu,at,{}};
+    out.section(factoryMenu,false,false);
+    out.section(userMenu,editing,true);
+    View view{generation,editing,{}};
+    snapshot(menu,at,out.index,view.signature);
+    if(views.size()>128) views.clear();
+    views[menu]=std::move(view);
+}
+void onDisplay(HMENU menu) {
+    auto it=views.find(menu);
+    bool editing=shiftDown();
+    if(it!=views.end() && it->second.revision==generation && it->second.editing==editing) return;
+    int n=GetMenuItemCount(menu),start=-1;
+    for(int i=0;i+1<n;++i) {
+        if(int(GetMenuItemID(menu,i))==actions[RestoreSongPatterns].id) {start=i+2;break;}
+    }
+    if(start<0) return;
+    for(int i=start;i<n;++i) {
+        auto keys=GetSubMenu(menu,i);
+        if(!keys || int(GetMenuItemID(keys,0))!=actions[BindOpen].id) continue;
+        std::vector<int> current;
+        snapshot(menu,start,i,current);
+        // Some hosts clone menus. Require both anchors and a known layout
+        // before touching the copy. Preserve foreign additions in this span.
+        if(it!=views.end()) {
+            if(current!=it->second.signature) return;
+        } else {
+            auto source=std::find_if(views.begin(),views.end(),[&](const auto& v) {
+                return v.second.signature==current;
+            });
+            if(source==views.end()) return;
+        }
+        for(int j=i-1;j>=start;--j) if(!DeleteMenu(menu,j,MF_BYPOSITION)) return;
+        populate(menu,start,editing);
+        return;
+    }
 }
 
 bool validTitle(const std::string& name) {
@@ -187,7 +308,8 @@ bool validTitle(const std::string& name) {
 }
 bool writeLink(const fs::path& path,const std::string& command) {
 #ifdef _WIN32
-    auto f=_wfopen(path.c_str(),L"wbx");
+    FILE* f=nullptr;
+    if(_wfopen_s(&f,path.c_str(),L"wbx")!=0) return false;
 #else
     auto f=std::fopen(path.c_str(),"wbx");
 #endif
@@ -206,21 +328,30 @@ void create(fs::path relative,std::string title={},std::string command={}) {
         if(!validTitle(name)) {notifyFailure("Please use a simple file name.");continue;}
         // Recheck the personal folder after the dialog.
         refresh();
-        auto dir=personal;
-        auto* node=&tree;
-        std::error_code ec;
-        if(!visible(dir)) {notifyFailure("Check your N2N Actions folder.");return;}
-        for(const auto& part:relative) {
-            auto found=node->folders.find(fold(part.u8string()));
+        auto part=relative.begin();
+        if(part==relative.end()) return;
+        Node* node=nullptr;
+        if(*part=="Top Level") node=&userMenu.top;
+        if(*part=="Divisions") node=&userMenu.divisions;
+        if(!node) return;
+        for(++part;part!=relative.end();++part) {
+            auto found=node->folders.find(orderKey(part->u8string()));
             if(found==node->folders.end()) {notifyFailure("That folder is gone. Choose another folder.");return;}
             node=&found->second;
-            dir/=part;
-            fs::create_directory(dir,ec);
-            if(ec || !visible(dir)) break;
         }
-        if(ec || !visible(dir)) {notifyFailure("Unable to open that folder.");return;}
-        if(node->items.count(fold(name)) || node->folders.count(fold(name))) {
+        bool duplicate=false;
+        for(const auto& pair:node->folders) duplicate|=fold(pair.second.label)==fold(name);
+        for(const auto& pair:node->items) duplicate|=fold(pair.second.label)==fold(name);
+        if(duplicate) {
             notifyFailure("That name is already in use. Choose another name.");continue;
+        }
+        auto dir=scripts;
+        std::error_code ec;
+        if(!visible(scripts)) {notifyFailure("Check your Scripts folder.");return;}
+        for(const auto& component:(personal/relative).lexically_relative(scripts)) {
+            dir/=component;
+            fs::create_directory(dir,ec);
+            if(ec || !visible(dir)) {notifyFailure("Unable to open that folder.");return;}
         }
         auto path=dir/fs::u8path(name+(folder?"":".n2naction"));
         if(folder?fs::create_directory(path,ec):writeLink(path,command)) {refresh();return;}
@@ -254,6 +385,7 @@ void runLink(const fs::path& path) {
     char buf[512]{};
     in.read(buf,sizeof(buf));
     std::string token(buf,size_t(in.gcount()));
+    if(token.size()<sizeof(buf)) while(!token.empty() && (token.back()=='\n' || token.back()=='\r')) token.pop_back();
     int cmd=0;
     if(!token.empty() && token.size()<sizeof(buf) && token.find('\0')==std::string::npos) {
         if(token.front()=='_' && lookup) cmd=lookup(token.c_str());
@@ -273,7 +405,7 @@ bool handle(int id) {
     switch(item.kind) {
     case Kind::Script:
     case Kind::Link:
-        if(!visible(item.path) || !isRegular(item.path))
+        if(!safePath(item.path) || !isRegular(item.path))
             notifyFailure("This item moved or was removed. Choose Refresh Actions.");
         else if(item.kind==Kind::Link) runLink(item.path);
         else if(!launchPath(item.path)) notifyFailure("REAPER could not open this script.");
@@ -281,7 +413,7 @@ bool handle(int id) {
     case Kind::Folder: create(item.path);break;
     case Kind::Add:
         if(!prompt || !inputs || !text || !reverseName || !lookup)
-            notifyFailure("The action picker is unavailable. You can still add Lua files to N2N Actions.");
+            notifyFailure("The action picker is unavailable. Existing menu items still work.");
         else if(!picking) {destination=item.path;picking=true;prompt(1,0,0);}
         break;
     }

@@ -30,7 +30,7 @@ reaper = {
 }
 set_the_bpm, set_the_time_sig, set_the_swing = noop, noop, noop
 G_ticks_per_measure, groove_data = 3840, {}
-config = {track_recipe={{type=4,vst_choice={transpose=2,flat=false}}}}
+config = {guard=dofile(dir.."numbers2notes_protection.lua"),track_recipe={{type=4,vst_choice={transpose=2,flat=false}}}}
 G_SOURCE_INDICES = {[17]=1}
 
 -- Exercise the real hub request handler with disposable tracks and memory.
@@ -94,13 +94,14 @@ end
 
 local function render(key,mode)
     header_area, G_render_mode = "Key: "..key.."\nBPM: 120\n", mode
-    Apply_Project_Settings()
+    Apply_Project_Settings({bpm=90,num=4,den=4,keep=true})
     chord_table = {{0,0,960,"1"},{0,0,960,"4"},{0,0,960,"5"},{0,0,960,"1/3"}}
     local abs, rel, custom, grid, lead, master = {},{},{},{},{},{}
     G_RENDER_TARGETS = {[6]={abs}, [5]={rel}, [4]={custom}, [7]={grid}, [15]={lead}}
     local tracks={{track_ptr=master}}
-    local count,l,c,b,cb,g = place_TEXT_data(tracks)
-    local _,_,gt,lt = place_MIDI_data(count,l,c,b,cb,g,tracks)
+    local count,l,c,b,cb,g,generated = place_TEXT_data(tracks)
+    assert(#generated[abs]==4 and #generated[grid]==1 and #generated[master]==1)
+    local _,_,gt,lt = place_MIDI_data(count,l,c,b,cb,g,tracks,generated)
     local compact={table.unpack(lead)}
     Generate_Spectrums(gt,lt)
     assert(rel[1]=="C" and rel[2]=="F" and rel[3]=="G" and custom[1]=="D")

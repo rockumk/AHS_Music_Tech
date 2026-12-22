@@ -95,3 +95,11 @@ The optional N2N_CapturePlaybackV1 call consumes a transient request in N2N_CORE
 ## Playback bank reader V1
 
 The earlier capture-only milestone now feeds the development reader. In N2N_Ecosystem_RSKennedy, 4000000 holds the page base, 4000001 the generation, 4000002 the Hub heartbeat. Two 131072-cell pages start at 4000016 and 4131088. Each has generation, session, revision, payload size and the V1 payload above. Lua stages the alternate page while managed playback is stopped, validates readback, commits in Core and switches generation last. Each slot i uses 4300000+32*i, with offsets 0..10 for challenge, key, zero-based track, kind, reply, confirmation, session, FX position, reserved, accepted generation and bound session. The private JSFX state is never serialized. The Hub sets a transient listener for the selected destination. The Core hook checks the current session, transport, listener ticket and heartbeat before swallowing a Play command. Live production verification remains pending.
+
+## Core V2 component discovery
+
+The hub requires Core V2 for active project membership. It caches the decoded registry by project, generation and project revision, then checks live FX GUIDs and slots before use. A stale read gets one immediate retry while stopped. During playback or recording, routine polling defers forced rescans. Explicit operations can request a fresh inventory. Failed validation blocks musical rendering before the undo block. The Lua reference scan is diagnostic only.
+
+Unknown component types reserve slots. Only recognized arrangers with unique valid slots receive song form keys. Assignment and retirement also check other open projects, master and input chains, nested FX and take FX. No GMEM offsets or saved formats changed.
+
+In a 19-track REAPER project the nine-round comparison medians were 0.0004 ms for a cached lookup, 0.0069 ms with FX checks and 0.4637 ms for the Lua reference scan. These measure the diagnostic, not end-to-end hub performance.

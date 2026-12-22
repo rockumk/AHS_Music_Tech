@@ -19,6 +19,16 @@
 
 #define REAPERAPI_IMPLEMENT
 #define REAPERAPI_MINIMAL
+#define REAPERAPI_WANT_GetTrackNumSends
+#define REAPERAPI_WANT_GetSetTrackSendInfo
+#define REAPERAPI_WANT_GetParentTrack
+#define REAPERAPI_WANT_GetProjExtState
+#define REAPERAPI_WANT_SetProjExtState
+#define REAPERAPI_WANT_Undo_BeginBlock2
+#define REAPERAPI_WANT_Undo_EndBlock2
+#define REAPERAPI_WANT_CreateTrackSend
+#define REAPERAPI_WANT_RemoveTrackSend
+#define REAPERAPI_WANT_SetTrackSendInfo_Value
 #define REAPERAPI_WANT_AddExtensionsMainMenu
 #define REAPERAPI_WANT_AddRemoveReaScript
 #define REAPERAPI_WANT_CountTracks
@@ -760,6 +770,64 @@ void openToplineTrack(ReaProject* project,const std::string& id) {
     set(kControl,"topline_stamp",std::to_string(time_precise()));
     set(kControl,"topline_request",id);
 }
+namespace topline_opener {
+using Focus=bool (*)(int,int*,int*,int*,int*,int*);
+using Floating=HWND (*)(MediaTrack*,int);
+using Chain=int (*)(MediaTrack*);
+Focus focused=nullptr;
+Floating floating=nullptr;
+Chain chain=nullptr;
+bool opening=false;
+std::string handled;
+
+bool matches(MediaTrack* tr,int fx) {
+    char text[1024]{};
+    if(TrackFX_GetNamedConfigParm(tr,fx,"fx_ident",text,sizeof(text))) {
+        auto file=lower(text);
+        file.erase(0,file.find_last_of("/\\")+1);
+        if(file=="n2n topline open.jsfx") return true;
+    }
+    if(!TrackFX_GetFXName(tr,fx,text,sizeof(text))) return false;
+    const auto name=lower(text);
+    return name=="js: n2n topline open" || name=="js: n2n topline open.jsfx";
+}
+
+void poll() {
+    if(!focused || !floating || !chain || !registryProject ||
+       registryProject!=EnumProjects(-1,nullptr,0) || (projectInLoad && projectInLoad())) return;
+    int ti=-1,item=-1,take=-1,fx=-1,flags=0;
+    if(!focused(1,&ti,&item,&take,&fx,&flags) || flags!=0 || ti<0 || item!=-1 ||
+       fx<0 || fx>=0x1000000) {handled.clear();return;}
+    auto* project=registryProject;
+    auto* tr=GetTrack(project,ti);
+    if(!tr || fx>=TrackFX_GetCount(tr)) {handled.clear();return;}
+    // A synth editor can remain focused for hours. Check its identity
+    // once, without repeatedly querying plug-in strings on the timer.
+    const auto* fxID=TrackFX_GetFXGUID(tr,fx);
+    if(!fxID) {handled.clear();return;}
+    static GUID other{};
+    static bool haveOther=false;
+    if(haveOther && std::memcmp(&other,fxID,sizeof(other))==0) {handled.clear();return;}
+    if(!matches(tr,fx)) {
+        other=*fxID;haveOther=true;handled.clear();return;
+    }
+    const bool window=floating(tr,fx)!=nullptr;
+    if(!window && chain(tr)!=fx) {handled.clear();return;}
+    const auto id=guid(GetTrackGUID(tr));
+    if(id.empty()) return;
+    const auto token=std::to_string(sessions.activation)+":"+id+":"+guid(TrackFX_GetFXGUID(tr,fx));
+    if(token==handled) return;
+    if(trackExt(tr,"P_EXT:N2N:TOPLINE")!="1" && trackExt(tr,"P_EXT:N2N:ID").rfind("41_",0)!=0) {
+        char name[1024]{};
+        if(!GetTrackName(tr,name,sizeof(name)) || !contains(lower(name),"n2n topline")) return;
+    }
+    handled=token;
+    opening=true;
+    TrackFX_Show(tr,fx,window?2:0);
+    if(EnumProjects(-1,nullptr,0)==project) openToplineTrack(project,id);
+    opening=false;
+}
+} // namespace topline_opener
 namespace action_menu { std::string report(); }
 void diagnostics() {
     const double priorAge=lastPublished>0 ? time_precise()-lastPublished : -1;
@@ -811,7 +879,7 @@ void diagnostics() {
 }
 
 enum ActionIndex { Open, Mix, Topline, Close, Start, Quit, Restart, Status,
-                   BindOpen, BindMix, BindTopline, OpenTracks, BindTracks, ToggleGUI, BindToggle, RefreshActions, CustomizeActions, ActionCount };
+                   BindOpen, BindMix, BindTopline, OpenTracks, BindTracks, ToggleGUI, BindToggle, RefreshActions, CustomizeActions, BackupPatterns, RestorePatterns, BackupSongPatterns, RestoreSongPatterns, ActionCount };
 struct Action { const char* key; const char* description; gaccel_register_t accel{}; int id=0; bool registered=false; };
 Action actions[ActionCount]={
     {"N2NCOREOpenGUI","Numbers2Notes: Open Numbers2Notes"},
@@ -830,12 +898,17 @@ Action actions[ActionCount]={
     {"N2NCOREToggleGUI","Numbers2Notes: Show / Hide Numbers2Notes"},
     {"N2NCOREBindToggle","Numbers2Notes: Assign shortcut to Show / Hide Numbers2Notes"},
     {"N2NCORERefreshActions","Numbers2Notes: Refresh N2N Actions"},
-    {"N2NCORECustomizeActions","Numbers2Notes: Customize Actions"}
+    {"N2NCORECustomizeActions","Numbers2Notes: Customize Actions"},
+    {"N2NCOREBackupPatterns","Numbers2Notes: Back Up All Patterns"},
+    {"N2NCORERestorePatterns","Numbers2Notes: Restore Pattern Backup"},
+    {"N2NCOREBackupSongPatterns","Numbers2Notes: Back Up All Patterns and Chart"},
+    {"N2NCORERestoreSongPatterns","Numbers2Notes: Restore All Patterns and Chart"}
 };
 bool registerActions() {
     for(auto& action:actions) {
         action.id=reg("command_id",const_cast<char*>(action.key));
         if(action.id<=0 || action.id>65535) return false;
+        if(&action==&actions[CustomizeActions]) continue; // Reserve the retired identifier only.
         action.accel.accel.cmd=static_cast<WORD>(action.id);
         action.accel.desc=action.description;
         if(!reg("gaccel",&action.accel)) return false;
@@ -871,8 +944,9 @@ std::string literalLabel(const std::string& value) {
     for(char c:value) {escaped+=c;if(c=='&') escaped+='&';}
     return escaped;
 }
-void append(HMENU menu,const std::string& label,int id=0,HMENU submenu=nullptr,bool separator=false) {
+void append(HMENU menu,const std::string& label,int id=0,HMENU submenu=nullptr,bool separator=false,int at=-1) {
     if(!menu) return;
+    if(at<0) at=GetMenuItemCount(menu);
     NativeMenuInfo info{};
     info.cbSize=sizeof(info);
     info.fMask=MIIM_TYPE;
@@ -883,9 +957,9 @@ void append(HMENU menu,const std::string& label,int id=0,HMENU submenu=nullptr,b
     if(submenu) {info.fMask|=MIIM_SUBMENU;info.hSubMenu=submenu;}
     if(!separator && id<=0 && !submenu) {info.fMask|=MIIM_STATE;info.fState=MFS_DISABLED;}
 #ifdef _WIN32
-    InsertMenuItemW(menu,static_cast<UINT>(GetMenuItemCount(menu)),TRUE,&info);
+    InsertMenuItemW(menu,static_cast<UINT>(at),TRUE,&info);
 #else
-    InsertMenuItem(menu,GetMenuItemCount(menu),TRUE,&info);
+    InsertMenuItem(menu,at,TRUE,&info);
 #endif
 }
 HMENU appendSub(HMENU menu,const std::string& label) {
@@ -958,15 +1032,18 @@ void menuHook(const char* name,HMENU menu,int flag) {
         appendAction(root,"Open N2N Topline",Topline);
         appendAction(root,"Open N2N Tracks",OpenTracks);
         append(root,"",0,nullptr,true);
-        action_menu::renderFactory(root);
-        action_menu::render(appendSub(root,"N2N Actions"),action_menu::tree,false);
+        appendAction(root,"Back Up All Patterns",BackupPatterns);
+        appendAction(root,"Restore Pattern Backup",RestorePatterns);
+        appendAction(root,"Back Up All Patterns and Chart",BackupSongPatterns);
+        appendAction(root,"Restore All Patterns and Chart",RestoreSongPatterns);
+        append(root,"",0,nullptr,true);
+        action_menu::populate(root,GetMenuItemCount(root),action_menu::shiftDown());
         auto keys=appendSub(root,"Key Commands");
         appendAction(keys,"Open Numbers2Notes...",BindOpen);
         appendAction(keys,"Show / Hide Numbers2Notes...",BindToggle);
         appendAction(keys,"Open N2N Mix...",BindMix);
         appendAction(keys,"Open N2N Topline...",BindTopline);
         appendAction(keys,"Open N2N Tracks...",BindTracks);
-        append(root,"",0,nullptr,true);
         appendAction(root,"System Status / Diagnostics",Status);
         appendAction(root,"Close Numbers2Notes GUI",Close);
         appendAction(root,"Start Numbers2Notes (background)",Start);
@@ -996,7 +1073,7 @@ bool commandHook(int id,int) {
                 restartDeadline=time_precise()+8.0;
             } else notifyFailure("Close the unmanaged Numbers2Notes script first.");
             break;
-        case CustomizeActions: action_menu::customizing=!action_menu::customizing;break;
+        case CustomizeActions: break;
         case RefreshActions: action_menu::refresh();break;
         case Status: diagnostics();break;
         case BindOpen: case BindMix: case BindTopline: case BindTracks: case BindToggle: {
@@ -1006,6 +1083,15 @@ bool commandHook(int id,int) {
             break;
         }
         case OpenTracks: if(!apiOpenTracks()) notifyFailure(lastStatus);break;
+        case BackupPatterns: case RestorePatterns: case BackupSongPatterns: case RestoreSongPatterns: {
+            if(!apiDraftContext()) { notifyFailure("Wait for the project to finish loading."); break; }
+            const char* names[]={"backup","restore","backupchart","restorechart"};
+            const auto request=std::string("patterns:")+names[i-BackupPatterns]+":"+ext(draftSection,"context");
+            bootAttempted=true;
+            restartPending=false;
+            if(!launchMain(request.c_str())) notifyFailure(lastStatus);
+            break;
+        }
         case ToggleGUI: if(!apiToggle()) notifyFailure(lastStatus);break;
         default: break;
         }
@@ -1013,9 +1099,190 @@ bool commandHook(int id,int) {
     }
     return false;
 }
+// Main-thread scheduler. The matched one-shot action owns the instrument
+// vocabulary and host calls. No active editor or deferred Lua poll is needed.
+namespace drum_sync {
+constexpr auto section="N2N_CORE_DRUM_V1";
+using Format=bool (*)(MediaTrack*,int,int,char*,int);
+using Saved=int (*)(ReaProject*,const char*,const char*,char*,int);
+Format format=nullptr;
+Saved saved=nullptr;
+struct State {
+    std::string last,waiting,candidate;
+    double stableAt=0;
+    bool force=false;
+};
+std::map<std::uint64_t,std::map<std::string,State>> states;
+double next=0, allowApplyAt=0;
+constexpr double settleSeconds=.5, cooldownSeconds=1.5;
+int action=0;
+bool dispatching=false;
+using GetPreset=bool (*)(MediaTrack*,int,char*,int);
+using SetPreset=bool (*)(MediaTrack*,int,const char*);
+using FxFlag=bool (*)(MediaTrack*,int);
+GetPreset getPreset=nullptr;
+SetPreset setPreset=nullptr;
+FxFlag enabled=nullptr,offline=nullptr;
+
+// Only an unambiguous local plug-in and a literal preset name are safe
+// here. The existing worker resolves aliases, routing and replacements.
+bool applyLocalPreset(ReaProject* project,MediaTrack* tr,int arranger,
+                      const std::string& id,const std::string& map) {
+    if(!getPreset || !setPreset || !enabled || !offline) return false;
+    auto stem=map;
+    if(stem.size()>4 && lower(stem.substr(stem.size()-4))==".txt") stem.resize(stem.size()-4);
+    const auto sep=stem.find(" - ");
+    if(sep==std::string::npos || !sep || sep+3>=stem.size()) return false;
+    const auto family=lower(stem.substr(0,sep)), preset=stem.substr(sep+3);
+    if(family=="general" || family=="chmaha avl" || family=="dr. nine" ||
+       lower(preset)=="default" || lower(preset).rfind(family+" - ",0)==0 ||
+       !ext("N2N_DrumMapAssociations",("map:"+lower(stem)).c_str()).empty()) return false;
+
+    int index=-1;
+    for(int i=0;i<TrackFX_GetCount(tr);++i) {
+        if(i==arranger) continue;
+        char name[1024]{};
+        if(!TrackFX_GetFXName(tr,i,name,sizeof(name))) continue;
+        auto label=lower(name);
+        const auto colon=label.find(": ");
+        if(colon==std::string::npos) continue;
+        const auto type=label.substr(0,colon);
+        if(type!="vst3i" && type!="vsti" && type!="vst2i" && type!="clapi" && type!="aui") continue;
+        label=label.substr(colon+2);
+        label=label.substr(0,label.find(" ("));
+        if(label!=family && !(family=="monster drums" && label=="monster drums v3")) continue;
+        if(index>=0 || !enabled(tr,i) || offline(tr,i)) return false;
+        index=i;
+    }
+    if(index<0) return false;
+    char current[4096]{};
+    getPreset(tr,index,current,sizeof(current));
+    bool ok=true;
+    if(preset!=current) {
+        // Avoid forcing a second FX state capture during automatic kit sync.
+        // MONSTER Drums v3 crashed in Undo_EndBlock2 after SetPreset returned.
+        ok=setPreset(tr,index,preset.c_str());
+        if(ok && dirtyDraft) dirtyDraft(project);
+    }
+    // A failed SetPreset must not trigger a second attempt through Lua.
+    if(!ok) {
+        const auto key=std::to_string(sessions.token)+":"+id;
+        const auto list=ext(section,"notices");
+        set(section,("notice:"+key).c_str(),map+"\nNative preset not found: "+stem+". Previous instrument retained.");
+        if(list.find(key+"\n")==std::string::npos) set(section,"notices",list+key+"\n");
+    }
+    SetProjExtState(project,"N2N_DrumKitSync",("map:"+id).c_str(),map.c_str());
+    return true;
+}
+void poll(double now) {
+    if(dispatching || !format || !saved || now<next || !registryProject || !sessions.token ||
+       (projectInLoad && projectInLoad())) return;
+    next=now+.5;
+    if(fresh(section,"busy",2.0)) return;
+    auto* project=registryProject;
+    if(project!=EnumProjects(-1,nullptr,0)) return;
+    for(auto i=states.begin();i!=states.end();) {
+        bool open=false;
+        for(const auto& pair:sessions.open) if(pair.second==i->first) {open=true;break;}
+        if(!open) i=states.erase(i); else ++i;
+    }
+    auto& seen=states[sessions.token];
+    const int play=GetPlayStateEx(project);
+    for(const auto& row:tracks) for(const auto& f:row.fx) {
+        if(f.kind!=Kind::Drum || f.id.empty() || f.arrangerID<1 || f.arrangerID>512) continue;
+        const auto count=arrangerCounts.find(f.arrangerID);
+        if(count==arrangerCounts.end() || count->second!=1) continue;
+        auto* tr=GetTrack(project,row.number-1);
+        if(!tr || guid(GetTrackGUID(tr))!=row.id || f.index>=TrackFX_GetCount(tr) ||
+           guid(TrackFX_GetFXGUID(tr,f.index))!=f.id || arrangerID(tr,f.index)!=f.arrangerID ||
+           TrackFX_GetNumParams(tr,f.index)<=9) continue;
+        char text[4096]{};
+        if(!format(tr,f.index,9,text,sizeof(text)) || !text[0]) continue;
+        std::string map=text;
+        map.erase(0,map.find_last_of("/\\")+1);
+        if(map.empty()) continue;
+        const auto id=f.id;
+        auto [it,first]=seen.try_emplace(id);
+        auto& state=it->second;
+        const auto key="map:"+id;
+        char baseline[4096]{};
+        if(first) {
+            state.last=saved(project,"N2N_DrumKitSync",key.c_str(),baseline,sizeof(baseline))>0?baseline:map;
+        }
+        const auto force="force:"+std::to_string(sessions.token)+":"+id;
+        if(!ext(section,force.c_str()).empty()) {
+            state.force=true;
+            clear(section,force.c_str());
+        }
+        if(map!=state.waiting) state.waiting.clear();
+        if(!state.force && state.last==map) {state.candidate.clear();continue;}
+        if(!state.force && !first && state.waiting.empty() && saved(project,"N2N_DrumKitSync",key.c_str(),baseline,sizeof(baseline))>0 &&
+           map==baseline) {state.last=map;state.candidate.clear();continue;}
+        if(!state.waiting.empty() && play!=0) continue;
+        // Never queue intermediate maps. Validate the current selection again
+        // on each tick, including while the last instrument is settling.
+        if(state.candidate!=map) {
+            state.candidate=map;
+            state.stableAt=now+settleSeconds;
+        }
+        if(now<state.stableAt || now<allowApplyAt) {
+            next=now+.1;
+            continue;
+        }
+        dispatching=true;
+        const bool handled=applyLocalPreset(project,tr,f.index,id,map);
+        dispatching=false;
+        if(handled) {
+            allowApplyAt=time_precise()+cooldownSeconds;
+            state.last=map;state.waiting.clear();state.candidate.clear();state.force=false;
+            next=now;
+            return; // preset loads may invalidate registry iterators
+        }
+        if(!action) {
+            const auto main=findMain();
+            if(main.empty()) return;
+            const auto path=main.parent_path()/"numbers2notes_drum_sync.lua";
+            if(!isRegular(path)) {lastStatus="Missing drum sync worker";return;}
+            action=AddRemoveReaScript(true,0,path.u8string().c_str(),true);
+            if(action<=0) {action=0;lastStatus="Cannot register drum sync worker";return;}
+        }
+        set(section,"track",std::to_string(row.number-1));
+        set(section,"fx",std::to_string(f.index));
+        set(section,"slot",std::to_string(f.arrangerID));
+        set(section,"guid",id);
+        set(section,"map",map);
+        set(section,"previous",state.force?"":state.last);
+        set(section,"session",std::to_string(sessions.token));
+        clear(section,"result");
+        dispatching=true;
+        Main_OnCommand(action,0);
+        dispatching=false;
+        const auto result=ext(section,"result");
+        clear(section,"guid");
+        if(result=="stop") state.waiting=map;
+        else if(result!="retry") {
+            // A synchronous plug-in load may outlast the entire interval.
+            // Start the cooldown when it returns, not when it was requested.
+            allowApplyAt=time_precise()+cooldownSeconds;
+            state.last=map;state.waiting.clear();state.candidate.clear();state.force=false;
+            if(result.empty()) lastStatus="Drum sync worker did not respond";
+        }
+        // The action can invalidate any registry iterator. Poll again on the
+        // next host tick to service other instances without blocking this one.
+        if(result!="retry") next=now;
+        return;
+    }
+}
+} // namespace drum_sync
+
+#include "track_review.hpp"
 void timer() {
+    if(drum_sync::dispatching || track_review::running || topline_opener::opening) return;
     action_menu::poll();
     refreshRegistry();
+    topline_opener::poll();
+    drum_sync::poll(time_precise());
+    track_review::poll(time_precise());
     const double now=time_precise();
     if(managedRunning()) {
         if(firstHeartbeatAt==0.0) firstHeartbeatAt=now;
@@ -1047,6 +1314,8 @@ void timer() {
 }
 void unload() {
     if(!reg) return;
+    track_review::reset();
+    drum_sync::states.clear(); drum_sync::action=0; drum_sync::next=drum_sync::allowApplyAt=0;
     action_menu::finish();
 #ifdef _WIN32
     if(menuSubclassInstalled) {
@@ -1099,6 +1368,17 @@ extern "C" REAPER_PLUGIN_DLL_EXPORT int REAPER_PLUGIN_ENTRYPOINT(
     if(loadHook && projectInLoad && newOrigin) features+=",project-origin-v1";
     if(loadHook && projectInLoad && dirtyDraft) features+=",draft-v1,playback-capture-v1,playback-banks-v1,render-state-v1,render-restore-v1";
     if(paramName) features+=",component-slot-v1";
+    topline_opener::handled.clear();
+    topline_opener::focused=reinterpret_cast<topline_opener::Focus>(getApi("GetTouchedOrFocusedFX"));
+    topline_opener::floating=reinterpret_cast<topline_opener::Floating>(getApi("TrackFX_GetFloatingWindow"));
+    topline_opener::chain=reinterpret_cast<topline_opener::Chain>(getApi("TrackFX_GetChainVisible"));
+    drum_sync::getPreset=reinterpret_cast<drum_sync::GetPreset>(getApi("TrackFX_GetPreset"));
+    drum_sync::setPreset=reinterpret_cast<drum_sync::SetPreset>(getApi("TrackFX_SetPreset"));
+    drum_sync::enabled=reinterpret_cast<drum_sync::FxFlag>(getApi("TrackFX_GetEnabled"));
+    drum_sync::offline=reinterpret_cast<drum_sync::FxFlag>(getApi("TrackFX_GetOffline"));
+    drum_sync::format=reinterpret_cast<drum_sync::Format>(getApi("TrackFX_GetFormattedParamValue"));
+    drum_sync::saved=reinterpret_cast<drum_sync::Saved>(getApi("GetProjExtState"));
+    if(drum_sync::format && drum_sync::saved) features+=",drum-sync-v1";
     set(kV2,"capabilities",features);
     reg("hookcommand",reinterpret_cast<void*>(commandHook));
     reg("hookcustommenu",reinterpret_cast<void*>(menuHook));

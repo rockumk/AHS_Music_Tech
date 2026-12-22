@@ -32,3 +32,7 @@ Read [AGENTS.md](../AGENTS.md). Verify live GitHub refs, local status, installed
 * [Roadmap](ROADMAP.md) records musical decisions, the future public home, setup and instrument choices. [JSFX update tests](JSFX_UPDATE_PLAN.md) explain why Full Recompile is unsafe for patterns.
 
 Refresh this page at handoff with the branch, production SHA, installed differences, outstanding failures and next test. Never commit personal charts, backups or machine-specific updater state.
+
+## Direct launch requires Core
+
+Numbers2Notes.lua checks N2N_OpenGUI before initializing the hub. If missing, it recommends reinstalling Numbers2Notes and restarting REAPER, then stops. The same message goes to the console if ReaImGui is also missing. No separate startup checker or installer hook. This supersedes earlier standalone hub instructions. All fifteen Lua simulations passed, including missing Core, dismissal and managed startup. The installed DLL was left in place.

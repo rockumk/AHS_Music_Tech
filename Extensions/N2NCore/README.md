@@ -12,15 +12,21 @@ After building, run `ctest --test-dir build/n2n-core -C Release --output-on-fail
 
 Inside the disposable host run [the registry comparison](tests/N2N_Registry_V2_Test.lua) with Arp, Drum Arranger and Step on separate tracks. Check each PASS or SKIP. Repeat after reordering, renaming, duplicating, deleting, undoing and switching A → B → A. Compare session and activation numbers. Reopen a copy in the same tab to verify rotation. Check Diagnostics before forcing a scan to assess idle caching. Test menus while stopped, starting, headless, visible and quitting. A zero callback count after opening Extensions is useful evidence if menu states fail.
 
-## N2N Actions (development)
+## Numbers2Notes menus (development)
 
-Open Extensions → Numbers2Notes. After Open N2N Tracks, Core inserts the contents of the package folder `Scripts/AHS_Music_Tech/Scripts/N2N Factory Actions`. A Lua file becomes a command and a directory becomes a submenu. The development package includes Samples. Core reads this section at startup, omits it when empty and never offers editing commands there. Restart REAPER after a package change. Earlier development samples under the package's old N2N Actions folder are ignored and left intact.
+Open Extensions → Numbers2Notes. The five opening commands stay first, followed by populated factory groups, personal groups, Key Commands and lifecycle utilities. Empty folders and divisions disappear in ordinary use. Hold Shift while opening Numbers2Notes to reveal **+ Add Action...**, **+ Add Folder...** and **Refresh Actions**. Reopen without Shift to hide them. The old Customize identifier is reserved and has no toggle. Refresh remains assignable as N2NCORERefreshActions.
 
-**N2N Actions** uses the personal folder `Scripts/N2N Actions` under the REAPER resource path. **Customize Actions** toggles editing until turned off or Core reloads. Hold Shift while opening N2N Actions for temporary access without changing the checkmark. Both modes show **+ Add Action...** and **+ Add Folder...** in every personal folder. Changes appear when reopening the menu. Use **Refresh Actions** for external edits to personal files. Refresh and Customize are assignable Main actions.
+Paths relative to the REAPER resource directory
 
-Choose a Main action and edit its title to save a personal .n2naction file with a stable named command or built-in number. Existing files are preserved. If the picker API is missing, Lua files still work. Scripts register in Main and run only on selection. Use trusted scripts. Moving a registered script may leave its separate REAPER action behind.
+- Personal writes go under `Scripts/Numbers2Notes/N2N User Menu Addons`, outside the package. The first addition creates the needed folders. Root additions go to `Top Level`. Nested additions use the corresponding personal folder.
+- Optional factory additions live under `Scripts/AHS_Music_Tech/Numbers2Notes/N2N Factory Menu Addons`. Factory folders never offer editing. Package staging retains the existing sample location until distribution is coordinated.
+- Core also reads `Scripts/N2N Actions` and `Scripts/AHS_Music_Tech/Scripts/N2N Factory Actions` as personal and factory top-level content respectively. Nothing is copied or moved. An addition to a legacy personal submenu creates its counterpart in the new tree. Existing bindings keep their original file paths.
 
-See [action_menu.hpp](src/action_menu.hpp). Scanning skips dot names, symbolic links, Windows hidden entries and junctions, and folders beyond 24 levels. Diagnostics list both paths. The picker polls only during selection. No continuous file watcher or project state.
+Both roots support **Top Level** and **Divisions**. Each immediate folder in Divisions becomes a flat group. Files directly in Divisions are ignored. Create division directories in the filesystem and refresh. Shift → Edit Divisions targets an existing personal division. Deeper folders become submenus. Folders precede commands, sorted by ASCII-folded names with original spelling as a tie breaker. Keep visible prefixes. No menu.txt syntax is interpreted.
+
+Choose a Main action and title to create a .n2naction link. Trusted Lua files and existing links work without a picker. Only selecting a command runs it. Same-title entries get a distinguishing suffix. Exact same-name copies up to 4 MiB in the two top levels appear once, preferring personal content. Menu bindings remain separate. Diagnostics report roots, skipped entries and collisions. Refresh rescans both sections. Scans skip hidden paths, symlinks, Windows junctions and deep nesting. Use ReaPackLab for script installation.
+
+Windows x64 development check at the menu checkpoint following fa410e6. The old host assertions required the removed wrapper. Updated full and reduced API simulations passed alongside foundation and sequencer slot tests. Tested empty and populated layouts, separators, Shift reset, divisions, picker cancellation, invalid and duplicate names, legacy shortcuts, Unicode, mixed links and scripts, stale commands and unrelated menu entries. Live Windows and macOS mouse and keyboard opening, native menu caching and installer behavior still require verification.
 
 ## Host acceptance
 
@@ -47,3 +53,27 @@ The Windows development profile now uses N2N_PlaybackV1 for active project bank 
 Switching defaults to automatic. The Hub Playback menu can ask first or turn off the three-second notification. Foreground tab selection alone does not stop another playing song. The native command hook handles 1007, 40044 and 40073 for a confirmed destination. Starts that bypass it are observed by the Hub, so transport may move briefly. The switch only stops a playing owner, never a recording or paused owner. Core refuses exchanges with active managed transports.
 
 The Windows simulated host ran the compiled extension with the Lua service through A/B/A, recording and stale request checks. EEL tested the common bank reader with both pages and heartbeat fallback. All six previous files were backed up. Seven installed files passed hash checks. Rollback was tested on a profile replica. Full REAPER playback, switch notification appearance, optional confirmation and Mac behavior remain to be verified.
+
+### Drum map synchronization
+
+The native Core timer checks the active project's cached Drum Arranger slots every 500 ms. It validates track and FX GUIDs, unique slot and the formatted map, tracks pending changes per project session, and waits for a stable map for 500 ms. For one enabled, online local instrument matching a conventional family and preset name, Core calls TrackFX_SetPreset directly. A failed preset lookup queues the existing notice without retrying through Lua. Custom associations, ambiguous matches, routed instruments and replacements use the private numbers2notes_drum_sync.lua action. This synchronous worker shares instrument matching with Setup. Instrument replacement waits for stop. Core allows at least 1.5 seconds after the previous application returns before applying another preset.
+
+Windows Release CTest passed all four tests, including 100 simulated native switches without a worker launch, a slow load, selection cancellation and missing preset handling. The first direct build crashed in MONSTER Drums v3 after the preset call returned, with the Core return address at the explicit Undo_EndBlock2 call. The revised direct path marks the project dirty without requesting a separate FX undo snapshot. Replacement undo is unchanged. Repeated simulated switches passed without undo blocks. Live verification is pending. It does not run an editor loop. Install the Core and scripts as a set. The session-only N2N_CORE_DRUM_V1 section carries dispatch, setup requests, transfer holds and exception notices. Existing map baselines and the Launchpad heartbeat remain compatible.
+
+A playing or paused project can change kits on a matching enabled instrument, including a unique MIDI destination. Insertion, activation and replacement wait for full stop. Selecting another map supersedes queued work. Initial discovery respects the current patch unless a saved map differs or Setup explicitly requested synchronization. Only manual exception dialogs require the hub.
+
+Windows x64 simulated host tests cover timing, baseline, cancellation, pause, stop, and project changes. The Lua worker test covers MONSTER Drums, Drum8, Drumtastic, a rejected preset, stale FX and retaining the previous instrument. Test audible changes and the host action dispatch in REAPER. macOS is untested.
+
+### Track review
+
+Core observes registry generations using per-session track GUIDs. Only newly seen copies of 16, 17 and 20 receiver rows can be offered a MIDI connection to the unique 17_0 source. Existing sends, including muted sends, are respected. F7 stamps each new track with its own owner GUID. On older tracks a matching role, name and FX chain provide evidence for duplication. A copied arranger with a shared slot produces a warning. JSFX retains slot ownership. No automatic manual ID reassignment is attempted.
+
+Core queues prompts and applies accepted MIDI-only routing when stopped. The N2N_CORE_TRACK_REVIEW_V1 mailbox is session-only. Preferences can reopen appearance review and clear the project's remembered duplicate choice. The editor matches tagged legacy defaults against the configured palette, validates the preview before applying, and groups the changes into one undo action. Ask Later defers until the next project session. Save the project to persist choices.
+
+Windows simulated host tests cover connection, existing sends, deletion, exclusions and remembered opt-out. Lua fixtures cover customized names and colors, stable bindings, unrelated tracks and stale projects. Confirm actual duplication, modal focus, routing and undo in REAPER. Mac remains untested.
+
+### N2N Topline Open
+
+New type 41 tracks get this window-only JSFX first in their configured chain. Core recognizes a focused floating or chain FX on a Topline track, closes its window, and sends the existing track GUID request to the managed hub. It ignores take FX, input FX, containers and stale focus. No gmem allocation is needed. Older projects can add the JSFX manually. Mix uses the launcher when available and keeps its direct region navigation.
+
+Windows Release CTest passed all four tests including simulated focus. All 21 Lua suites passed. Verify the first FX, TCP focus, repeat launches and section navigation in REAPER.

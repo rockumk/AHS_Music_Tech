@@ -1,5 +1,9 @@
 // Execute extracted JSFX registration code in a single-threaded WDL EEL2 VM.
 #include <cmath>
+#include <vector>
+#include <cstring>
+#include <algorithm>
+#include <regex>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
@@ -106,10 +110,68 @@ static void test_ruler(const std::string& src){
     else check("choice==0");
     NSEEL_code_free(menu);
 }
+// Round-trip the sparse tab loops with a memory-backed file in place of REAPER.
+static void test_sparse_tabs(const std::string& src){
+    const auto save=src.substr(src.find("// SAVING SECTION"));
+    const auto reset=extract(src,"t_rst = 0; loop(TOTAL_TABS,", "file_mem(0, ui_base");
+    const auto writer=extract(save,"t=0; loop(TOTAL_TABS,", "file_var(0, requested_start_bar)");
+    // JSFX file_var writes through its second argument on load.
+    const auto reader=std::regex_replace(
+        extract(src,"cont_load = 1;", "file_var(0, requested_start_bar)"),
+        std::regex(R"(file_var\(0, (\w+)\))"),"$1=read_scalar()");
+    auto roundtrip=compile(
+        extract(src,"function check_tab_population(", "function scan_active_tab(")+
+        extract(src,"function eligible_song_tab(", "function default_tab(")+
+        "function default_tab()(26);"+
+        extract(src,"function needs_fallback(", "function update_active_row_list(")+R"(
+        function file_var(f,x)(mem[pos]=x;pos+=1;);
+        function read_scalar() local(x)(x=mem[pos];pos+=1;x;);
+        function file_mem(f,base,n)(
+            loading ? memcpy(base,pos,n) : memcpy(pos,base,n);
+            pos+=n;
+        );
+        mem=0; TOTAL_TABS=80; vel_stride_row=128; vel_stride_tab=16384;
+        bars_ov_base=100; subdiv_ov_base=200; hum_ov_base=300;
+        swing_ov_base=400; half_speed_ov_base=500; tab_mute_base=600;
+        LOC_TAB_POPULATED=700; LOC_TAB_ROW_EXTENT=800;
+        vel_base=1000; grid_base=vel_base+80*16384; step_len_base=grid_base+80*16384;
+        last=80*16384-1;
+        fallback_base=5000000;
+        mem[fallback_base+10]=79; mem[fallback_base+20]=79;
+    )"+reset+R"(
+        mem[601]=1; mem[102]=3; mem[203]=0; mem[304]=0;
+        mem[405]=0; mem[506]=1; mem[607]=2; mem[608]=3;
+        mem[grid_base+last]=1; mem[vel_base+last]=91; mem[step_len_base+last]=4;
+        i=0; loop(80,check_tab_population(i);i+=1;);
+        pos=4000000; loading=0;
+    )"+writer+R"(
+        saved=pos; pos=4000000; loading=1;
+        memset(vel_base,0,3*80*16384);
+    )"+reset+reader+R"(
+        i=0; loop(80,check_tab_population(i);i+=1;);
+    )",NSEEL_CODE_COMPILE_FLAG_COMMONFUNCS);
+    NSEEL_code_execute(roundtrip);
+    check("pos==saved && saved==4000000+9*(7+3*16384)+1 && mem[4000000]==1");
+    check("!should_save_tab(0) && mem[601]==1 && !mem[701]");
+    check("mem[102]==3 && mem[203]==0 && mem[304]==0 && mem[405]==0 && mem[506]==1");
+    check("!(mem[702] || mem[703] || mem[704] || mem[705] || mem[706])");
+    check("mem[607]==2 && mem[707] && mem[608]==3 && mem[708]");
+    check("mem[779] && mem[879]==128 && mem[vel_base+last]==91 && mem[step_len_base+last]==4");
+    check("get_active_fallback(1)==79 && get_active_fallback(2)==79 && get_active_fallback(7)==7");
+    run("mem[601]=0;check_tab_population(1);");
+    check("!mem[701] && !should_save_tab(1) && get_active_fallback(1)==79");
+    NSEEL_code_free(roundtrip);
+}
+
+#include "arp_state.inc"
+
 int main(int argc,char** argv) {
     if(argc<2)return 2;
     NSEEL_init();
     EEL_atomic_register();
+    NSEEL_addfunc_retval("file_avail",1,NSEEL_PProc_THIS,&available);
+    NSEEL_addfunc_retval("file_var",2,NSEEL_PProc_THIS,&scalar_io);
+    NSEEL_addfunc_retval("file_mem",3,NSEEL_PProc_THIS,&memory_io);
     for(int i=1;i<argc;++i){
         void *gram=nullptr;
         vm=NSEEL_VM_alloc();
@@ -146,6 +208,8 @@ int main(int argc,char** argv) {
         if(source.str().find("// --- DRAW SLOTS MODE ---")!=std::string::npos)
             test_clicks(source.str(),"i");
         test_ruler(source.str());
+        if(std::string(argv[i]).find("N2N Arp.jsfx")==std::string::npos) test_sparse_tabs(source.str());
+        else test_arp_state(source.str());
         NSEEL_code_free(init);
         NSEEL_VM_free(vm);
         NSEEL_VM_FreeGRAM(&gram);

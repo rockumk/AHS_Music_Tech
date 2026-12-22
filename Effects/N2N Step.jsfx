@@ -485,6 +485,15 @@ local(ptr, k, extent)
     mem[LOC_TAB_POPULATED+t_idx]=(extent>0 || (mem[tab_mute_base+t_idx]&2)) ? 1 : 0;
 );
 
+// Inherited tabs can carry settings without supplying a playback pattern.
+// Match the omitted-tab defaults in the 27060 reader.
+function should_save_tab(t_idx) (
+    mem[LOC_TAB_POPULATED+t_idx] || mem[tab_mute_base+t_idx] != 0 ||
+    mem[bars_ov_base+t_idx] != 0 || mem[subdiv_ov_base+t_idx] != -1 ||
+    mem[hum_ov_base+t_idx] != -1 || mem[swing_ov_base+t_idx] != -1 ||
+    mem[half_speed_ov_base+t_idx] != 0;
+);
+
 function scan_active_tab() (
     check_tab_population(mem[ui_edit_tab]);
     flush_inventory_to_gmem();
@@ -1878,7 +1887,7 @@ file_avail(0) > 0 ? (
     i=0; loop(MAX_ROWS, file_string(0, row_name_str_base + i); i+=1;);
     
     t=0; loop(TOTAL_TABS,
-        mem[LOC_TAB_POPULATED + t] ? (
+        should_save_tab(t) ? (
             file_var(0, t); 
             file_var(0, mem[bars_ov_base+t]); 
             file_var(0, mem[subdiv_ov_base+t]);

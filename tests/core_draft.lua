@@ -27,6 +27,9 @@ c.notes=("  B♭  \t//Test\r\n"):rep(400)
 assert(edit(c))
 local _,restored=m.bind(r,p)
 assert(restored.notes==c.notes and restored.mode==7)
+c.chart_notes="Public ♭ <&>\n"
+assert(edit(c) and data:sub(1,2)=="D2")
+assert(m.decode(data).chart_notes==c.chart_notes and m.decode(data).notes==c.notes)
 if arg[1] then local f=assert(io.open(arg[1],"wb"));f:write(data);f:close() end
 local ok,what=edit(c);assert(ok and what=="unchanged")
 p=2;assert(not edit(c));p=1

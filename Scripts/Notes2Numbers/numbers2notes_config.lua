@@ -6,7 +6,7 @@
 --   Configuration file for Numbers2Notes.
 --   Contains Plugin Source URLs and the Master Track Layout.
 -- @changelog
---   + Optional N2N Step Sequencer track, appended for saved recipe compatibility.
+--   + Default N2N Step Sequencer track, appended for saved recipe compatibility.
 --   + Added N2N Topline Output Option
 
 local config = {}
@@ -45,7 +45,7 @@ config.pluginsources = {
 }
 
 config.vsti_drum_options = {
-    { selection_label = "Monster Drums", search = "VSTi: MONSTER Drums v3", preset = "N2N_Start", pluginsources = 10 },
+    { selection_label = "MONSTER Drums", family="MONSTER Drums", search = "VSTi: MONSTER Drums v3", preset = "", pluginsources = 10 },
     { selection_label = "Pro Punk Drums", search = "VST3i: Pro Punk Drums", preset = "Pro Punk Drums", pluginsources = 10 },
     { selection_label = "Drum8", search = "Drum8", preset = "Drum8", pluginsources = 13 },
     { selection_label = "Drumtastic", search = "Drumtastic", preset = "Drumtastic", pluginsources = 14 },
@@ -54,123 +54,20 @@ config.vsti_drum_options = {
 }
 
 
-config.drum_preset_options = {
-  { selection_label = "One Based MIDI", preset = "One Based MIDI" },
-  { selection_label = "Pro Punk Drums", preset = "Pro Punk Drums" },
-  { selection_label = "Read_Me_For_Kit_Info", preset = "Read_Me_For_Kit_Info" },
-  { selection_label = "Roland SRX", preset = "Roland SRX" },
-  { selection_label = "Spitfire-LABS", preset = "Spitfire-LABS" },
-  { selection_label = "SSD5 Frees", preset = "SSD5 Frees" },
-  { selection_label = "Zero Based MIDI", preset = "Zero Based MIDI" },
-  { selection_label = "[8-BIT] 01 Game Over", preset = "[8-BIT] 01 Game Over" },
-  { selection_label = "[8-BIT] 02 Krusty Kit", preset = "[8-BIT] 02 Krusty Kit" },
-  { selection_label = "[BEATBOX] 01 Street Jam", preset = "[BEATBOX] 01 Street Jam" },
-  { selection_label = "[BEATBOX] 02 Humana Hit", preset = "[BEATBOX] 02 Humana Hit" },
-  { selection_label = "[BEATBOX] 03 Disco Bee", preset = "[BEATBOX] 03 Disco Bee" },
-  { selection_label = "[BEATBOX] 04 Big Badda Boom", preset = "[BEATBOX] 04 Big Badda Boom" },
-  { selection_label = "[CINE] 01 Hellboy Cube", preset = "[CINE] 01 Hellboy Cube" },
-  { selection_label = "[CINE] 02 CineFlix Perc", preset = "[CINE] 02 CineFlix Perc" },
-  { selection_label = "[CINE] 03 Doomsday 2040", preset = "[CINE] 03 Doomsday 2040" },
-  { selection_label = "[DDUT] 01 Vian Dangdut Kit", preset = "[DDUT] 01 Vian Dangdut Kit" },
-  { selection_label = "[DDUT] 02 Paralon Yona", preset = "[DDUT] 02 Paralon Yona" },
-  { selection_label = "[DDUT] 03 Yonk Graffity", preset = "[DDUT] 03 Yonk Graffity" },
-  { selection_label = "[DISCO] 01 Discoria", preset = "[DISCO] 01 Discoria" },
-  { selection_label = "[DISCO] 02 Dance Club", preset = "[DISCO] 02 Dance Club" },
-  { selection_label = "[DRUM MC] 01 Roland R8", preset = "[DRUM MC] 01 Roland R8" },
-  { selection_label = "[DRUM MC] 02 Korg DDD-1", preset = "[DRUM MC] 02 Korg DDD-1" },
-  { selection_label = "[DRUM MC] 03 Casio VL-1", preset = "[DRUM MC] 03 Casio VL-1" },
-  { selection_label = "[DRUM MC] 04 Roland TR-606", preset = "[DRUM MC] 04 Roland TR-606" },
-  { selection_label = "[DRUM MC] 05 Roland TR-626", preset = "[DRUM MC] 05 Roland TR-626" },
-  { selection_label = "[DRUM MC] 06 Roland TR-707", preset = "[DRUM MC] 06 Roland TR-707" },
-  { selection_label = "[DRUM MC] 07 Roland TR-727", preset = "[DRUM MC] 07 Roland TR-727" },
-  { selection_label = "[DRUM MC] 08 Roland TR-808", preset = "[DRUM MC] 08 Roland TR-808" },
-  { selection_label = "[DRUM MC] 09 Roland TR-909", preset = "[DRUM MC] 09 Roland TR-909" },
-  { selection_label = "[DRUM MC] 10 Clavia Nord Drum", preset = "[DRUM MC] 10 Clavia Nord Drum" },
-  { selection_label = "[DRUM MC] 11 Linn LinnDrum", preset = "[DRUM MC] 11 Linn LinnDrum" },
-  { selection_label = "[DRUM MC] 12 Linn Linn9000", preset = "[DRUM MC] 12 Linn Linn9000" },
-  { selection_label = "[DRUM MC] 13 Alesis HR16", preset = "[DRUM MC] 13 Alesis HR16" },
-  { selection_label = "[DRUM MC] 14 E-mu Drumulator", preset = "[DRUM MC] 14 E-mu Drumulator" },
-  { selection_label = "[DRUM MC] 15 Yamaha RX5", preset = "[DRUM MC] 15 Yamaha RX5" },
-  { selection_label = "[DRUM MC] 16 Korg KR-55", preset = "[DRUM MC] 16 Korg KR-55" },
-  { selection_label = "[DRUM MC] 17 Oberheim DMX", preset = "[DRUM MC] 17 Oberheim DMX" },
-  { selection_label = "[DRUM MC] 18 Linn LM-1", preset = "[DRUM MC] 18 Linn LM-1" },
-  { selection_label = "[DRUM MC] 19 Boss DR-110", preset = "[DRUM MC] 19 Boss DR-110" },
-  { selection_label = "[DRUM MC] 20 SCI DrumTrax", preset = "[DRUM MC] 20 SCI DrumTrax" },
-  { selection_label = "[ELECTRO] 01 Futura Kit", preset = "[ELECTRO] 01 Futura Kit" },
-  { selection_label = "[ELECTRO] 02 ElectroGroove", preset = "[ELECTRO] 02 ElectroGroove" },
-  { selection_label = "[ELECTRO] 03 Dream Catcher", preset = "[ELECTRO] 03 Dream Catcher" },
-  { selection_label = "[ELECTRO] 04 Techa Kit", preset = "[ELECTRO] 04 Techa Kit" },
-  { selection_label = "[ELECTRO] 05 Matrix Kit", preset = "[ELECTRO] 05 Matrix Kit" },
-  { selection_label = "[ELECTRO] 06 Trappa Kit", preset = "[ELECTRO] 06 Trappa Kit" },
-  { selection_label = "[FUNK] 01 Funk It", preset = "[FUNK] 01 Funk It" },
-  { selection_label = "[FUNK] 02 SoulVibe", preset = "[FUNK] 02 SoulVibe" },
-  { selection_label = "[FUNK] 03 FonkaWonka", preset = "[FUNK] 03 FonkaWonka" },
-  { selection_label = "[FUNK] 04 Funky Flix", preset = "[FUNK] 04 Funky Flix" },
-  { selection_label = "[HIP HOP] 01 CocaCola Kit", preset = "[HIP HOP] 01 CocaCola Kit" },
-  { selection_label = "[HIP HOP] 02 Drop It, Hop It", preset = "[HIP HOP] 02 Drop It, Hop It" },
-  { selection_label = "[HIP HOP] 03 Groove Ghetto", preset = "[HIP HOP] 03 Groove Ghetto" },
-  { selection_label = "[INDUST] 01 Factory Reset", preset = "[INDUST] 01 Factory Reset" },
-  { selection_label = "[INDUST] 02 Barrel Beater", preset = "[INDUST] 02 Barrel Beater" },
-  { selection_label = "[JAZZ] 01 Tooth Brush Kit", preset = "[JAZZ] 01 Tooth Brush Kit" },
-  { selection_label = "[JAZZ] 02 Jive Kit", preset = "[JAZZ] 02 Jive Kit" },
-  { selection_label = "[JAZZ] 03 Jazz For You", preset = "[JAZZ] 03 Jazz For You" },
-  { selection_label = "[LOFI] 01 Summer Picnic", preset = "[LOFI] 01 Summer Picnic" },
-  { selection_label = "[METAL] 01 RacikSuara Metal", preset = "[METAL] 01 RacikSuara Metal" },
-  { selection_label = "[METAL] 02 Kalkal Tremor", preset = "[METAL] 02 Kalkal Tremor" },
-  { selection_label = "[METAL] 03 Caveman", preset = "[METAL] 03 Caveman" },
-  { selection_label = "[METAL] 04 Animus Monster", preset = "[METAL] 04 Animus Monster" },
-  { selection_label = "[METAL] 05 Metal Mayhem", preset = "[METAL] 05 Metal Mayhem" },
-  { selection_label = "[METAL] 06 Adun SG Djent Kit", preset = "[METAL] 06 Adun SG Djent Kit" },
-  { selection_label = "[ORCH] 01 Marching Ants", preset = "[ORCH] 01 Marching Ants" },
-  { selection_label = "[POP] 01 Acoustica Hits", preset = "[POP] 01 Acoustica Hits" },
-  { selection_label = "[POP] 02 Pidux Pop Kit", preset = "[POP] 02 Pidux Pop Kit" },
-  { selection_label = "[POP] 03 Pop Jam", preset = "[POP] 03 Pop Jam" },
-  { selection_label = "[POP] 04 eNKa Worship Kit", preset = "[POP] 04 eNKa Worship Kit" },
-  { selection_label = "[POP] 05 YPB Cajon Kit", preset = "[POP] 05 YPB Cajon Kit" },
-  { selection_label = "[POP] 06 Red Drums", preset = "[POP] 06 Red Drums" },
-  { selection_label = "[POP] 07 Pepadu Kit", preset = "[POP] 07 Pepadu Kit" },
-  { selection_label = "[POP] 08 Steven's LAS Kit", preset = "[POP] 08 Steven's LAS Kit" },
-  { selection_label = "[POP] 09 K Drum", preset = "[POP] 09 K Drum" },
-  { selection_label = "[POP] 10 Teffy's Kit", preset = "[POP] 10 Teffy's Kit" },
-  { selection_label = "[POP] 11 Emerald Kit", preset = "[POP] 11 Emerald Kit" },
-  { selection_label = "[PUNK] 01 Punkadelic Kit", preset = "[PUNK] 01 Punkadelic Kit" },
-  { selection_label = "[PUNK] 02 Altanative Kit", preset = "[PUNK] 02 Altanative Kit" },
-  { selection_label = "[REGGAE] 01 Adun SG Reggae Kit", preset = "[REGGAE] 01 Adun SG Reggae Kit" },
-  { selection_label = "[REGGAE] 02 Reggae Cezzo Kit", preset = "[REGGAE] 02 Reggae Cezzo Kit" },
-  { selection_label = "[REGGAE] 03 Zion Reggae", preset = "[REGGAE] 03 Zion Reggae" },
-  { selection_label = "[RNB] 01 Groove Nation", preset = "[RNB] 01 Groove Nation" },
-  { selection_label = "[RNB] 02 Soul N Joy", preset = "[RNB] 02 Soul N Joy" },
-  { selection_label = "[ROCK] 01 Sonic Rock", preset = "[ROCK] 01 Sonic Rock" },
-  { selection_label = "[ROCK] 02 Dragon Yao Gun", preset = "[ROCK] 02 Dragon Yao Gun" },
-  { selection_label = "[ROCK] 03 Water Jug Kit", preset = "[ROCK] 03 Water Jug Kit" },
-  { selection_label = "[ROCK] 04 RacikSuara V-Rock", preset = "[ROCK] 04 RacikSuara V-Rock" },
-  { selection_label = "[ROCK] 05 Pulse Rock", preset = "[ROCK] 05 Pulse Rock" },
-  { selection_label = "[ROCK] 06 Heavy Hitter", preset = "[ROCK] 06 Heavy Hitter" },
-  { selection_label = "[ROCK] 07 Boom Bang Kit", preset = "[ROCK] 07 Boom Bang Kit" },
-  { selection_label = "[SYNWAV] 01 G-Linn Kit", preset = "[SYNWAV] 01 G-Linn Kit" },
-  { selection_label = "[SYNWAV] 02 Groovebox Story", preset = "[SYNWAV] 02 Groovebox Story" },
-  { selection_label = "[SYNWAV] 03 Midnight Glow", preset = "[SYNWAV] 03 Midnight Glow" },
-  { selection_label = "Clear All", preset = "Clear All" },
-  { selection_label = "Drum8", preset = "Drum8" },
-  { selection_label = "Drumtastic", preset = "Drumtastic" },
-  { selection_label = "EZdrummer 2 Americana", preset = "EZdrummer 2 Americana" },
-  { selection_label = "Ezdrummer 2 Classic", preset = "Ezdrummer 2 Classic" },
-  { selection_label = "EZDrummer Default Kit", preset = "EZDrummer Default Kit" },
-  { selection_label = "EZDrummer Nashville", preset = "EZDrummer Nashville" },
-  { selection_label = "EZDrummer", preset = "EZDrummer" },
-  { selection_label = "EzDrummer2", preset = "EzDrummer2" },
-  { selection_label = "EZDrummer2_Hip-Hop", preset = "EZDrummer2_Hip-Hop" },
-  { selection_label = "Funkbass", preset = "Funkbass" },
-  { selection_label = "GMajor", preset = "GMajor" },
-  { selection_label = "LilKit", preset = "LilKit" },
-  { selection_label = "MT-PowerDrumKit", preset = "MT-PowerDrumKit" },
-  { selection_label = "MultiKit", preset = "MultiKit" },
-  { selection_label = "Nashville Copy", preset = "Nashville Copy" },
-  { selection_label = "Note Names", preset = "Note Names" }
-}
-
-
-
+-- Stable map identity, independent of catalog sort order and native presets.
+config.default_drum={selection_label="[POP] 10 Teffy's Kit",preset="MONSTER Drums - [POP] 10 Teffy's Kit",
+    map="MONSTER Drums - [POP] 10 Teffy's Kit.txt"}
+config.drum_preset_options={config.default_drum}
+-- Reuse the time-sliced MIDI note-name scan instead of duplicating the library.
+function config.setDrumCatalog(instruments,byFamily)
+    config.vsti_drum_options=instruments
+    config.drum_preset_options={}
+    for _,instrument in ipairs(instruments) do
+        for _,kit in ipairs(byFamily[instrument.family] or {}) do
+            table.insert(config.drum_preset_options,kit)
+        end
+    end
+end
 
 config.vsti_synth_options = {
     { selection_label = "Surge Sustained", search = "CLAP: Surge XT", preset = "N2N_Ambient2", pluginsources = 8 },
@@ -207,16 +104,58 @@ config.vsti_bass_options = {
 }
 
 config.vst_fx_options = {
-    { selection_label = "Blue Lexikan S2", search = "JS: CLAP: Surge", preset = "", pluginsources = 7 },
+    { selection_label = "Blue Lexikan S2", search = "JS: Blue Lexikan S2", preset = "", pluginsources = 7 },
     { selection_label = "Bricastic2", search = "CLAP: Bricastic2", preset = "", pluginsources = 17 },
     { selection_label = "Deelay", search = "CLAP: Deelay", preset = "", pluginsources = 18 },
     { selection_label = "Delay Machine2", search = "JS: Delay Machine2", preset = "", pluginsources = 7 },
     { selection_label = "Lava Reverb", search = "JS: Lava Reverb", preset = "", pluginsources = 5 },
     { selection_label = "Lexican 2", search = "JS: Lexican 2", preset = "", pluginsources = 7 },
-    { selection_label = "Matrix Delay S2", search = "Matrix Delay S2", preset = "", pluginsources = 7 },
+    { selection_label = "Matrix Delay S2", search = "JS: Matrix Delay S2", preset = "", pluginsources = 7 },
     { selection_label = "Red Lexikan S2", search = "JS: Red Lexikan S2", preset = "", pluginsources = 7 },
     { selection_label = "Select Other...", search = "", preset = "", pluginsources = 0 }
 }
+
+-- Keep the V1 row order. New recipes start with a second shared FX row,
+-- exactly like pressing + and choosing the delay.
+function config.addDelayReturn(rows,copy)
+    for i,tr in ipairs(rows) do
+        if tr.type==30 then
+            local delay=copy(tr)
+            delay.is_clone=true
+            delay.active=true -- Create the return with silent sends.
+            delay.divider_before=false
+            delay.Tr_divider_before=false
+            delay.vst_choice=copy(config.vst_fx_options[7])
+            table.insert(rows,i+1,delay)
+            return
+        end
+    end
+end
+
+function config.returnRole(name)
+    name=(name or ""):lower()
+    if name:find("delay",1,true) or name=="deelay" then return "Delay" end
+    if name:find("rev",1,true) or name:find("lexi",1,true) or name=="bricastic2" then return "Reverb" end
+    return "FX"
+end
+
+-- Only initialize the verified dry controls on new default returns.
+function config.initializeReturn(r,track,fx,search)
+    local settings
+    if search=="JS: Red Lexikan S2" then settings={["dry mix %"]=0}
+    elseif search=="JS: Matrix Delay S2" or search=="Matrix Delay S2" then
+        settings={["mix dry left"]=-60,["mix dry right"]=-60}
+    else return true end
+    for i=0,r.TrackFX_GetNumParams(track,fx)-1 do
+        local ok,name=r.TrackFX_GetParamName(track,fx,i,"")
+        local key=ok and name:lower():gsub("^%s*%-?%s*",""):gsub("%s+$","")
+        local target=settings[key]
+        if target and r.TrackFX_SetParam(track,fx,i,target) and
+           math.abs(r.TrackFX_GetParam(track,fx,i)-target)<.001 then settings[key]=nil end
+        if not next(settings) then return true end
+    end
+    return false
+end
 
 config.letter_render_key = {
     { selection_label = "C", transpose = 0, flat = false },
@@ -269,6 +208,27 @@ config.drum_arp_mode_options = {"On/Off", "Every Section", "Every 4 Bars"}
 
 
 -- "Default Template" Recipe
+-- Keep existing instrument indices and the final custom selection intact.
+local step_choice
+local grand={selection_label="MONSTER Grand",search="VST3i: MONSTER Grand v1",preset="",pluginsources=0}
+for _,list in ipairs({config.vsti_synth_options,config.vsti_bass_options}) do
+    table.insert(list,#list,grand)
+    local seen={}
+    for _,opt in ipairs(list) do
+        if opt.search=="VST3i: Vital" then opt.preset="N2N Vital Default" end
+        if opt.search=="CLAP: Surge XT" then seen[opt.preset]=true end
+    end
+    for _,alias in ipairs({"N2N Crisp Noise Brass","N2N_Ambient","N2N_Ambient2","N2N_Bass 1",
+        "N2N_Bass","N2N_Blips","N2N_Chill","N2N_Chords","N2N_Delay Pops 2","N2N_Distort",
+        "N2N_Like","N2N_Pie","N2N_Plucks","N2N Step"}) do
+        if not seen[alias] then
+            local opt={selection_label="Surge "..alias:sub(5),search="CLAP: Surge XT",preset=alias,pluginsources=8}
+            table.insert(list,#list,opt)
+            if alias=="N2N Step" and list==config.vsti_synth_options then step_choice=opt end
+        end
+    end
+end
+
 config.track_recipe = {
   { type = 0, ItemLabel = "Region Markers        Example:    Intro   Verse   Chorus   Verse   Chorus   Chorus    Outro", IndentMIDI = -1, divider_before = false, Tr_divider_before = false, active = true, single = true, addchain = false },
   { type = 1, ItemLabel = "Nashville Number System Chord Chart                      Example in A:    1     4Maj7      2m7        5", IndentMIDI = -1, divider_before = true, Tr_divider_before = false, active = true, single = true, addchain = false  },
@@ -292,21 +252,21 @@ config.track_recipe = {
   
   { type = 16, ItemLabel = "Chords", IndentMIDI = 0, divider_before = true, Tr_divider_before = true, active = true, single = false, vsti_choice = config.vsti_synth_options[1], vsti_list = config.vsti_synth_options, mode = config.mode_options[2], addchain = true },
   { type = 16, ItemLabel = "Chords", IndentMIDI = 1, divider_before = false, Tr_divider_before = true, active = true, single = false, vsti_choice = config.vsti_synth_options[2], vsti_list = config.vsti_synth_options, mode = config.mode_options[1], addchain = true },
-  { type = 17, ItemLabel = "Chords and Bass", IndentMIDI = 1, divider_before = true, Tr_divider_before = true, active = true, single = false, vsti_choice = config.vsti_synth_options[6], vsti_list = config.vsti_synth_options, mode = config.mode_options[1], addchain = true},
+  { type = 17, ItemLabel = "Chords and Bass", IndentMIDI = 1, divider_before = true, Tr_divider_before = true, active = true, single = false, vsti_choice = grand, vsti_list = config.vsti_synth_options, mode = config.mode_options[1], addchain = true},
   { type = 20, ItemLabel = "Bass", IndentMIDI = 1, divider_before = true, Tr_divider_before = true, active = true, single = false, vsti_choice = config.vsti_bass_options[3], vsti_list = config.vsti_bass_options, mode = config.mode_options[2], addchain = true },
   { type = 20, ItemLabel = "Bass", IndentMIDI = 1, divider_before = true, Tr_divider_before = true, active = true, single = false, vsti_choice = config.vsti_bass_options[1], vsti_list = config.vsti_bass_options, mode = config.mode_options[1], addchain = true },
 
   
   -- END INDENTATION
   
-  { type = 31, ItemLabel = "N2N Drum Arranger - N2N Swing and Groove integration", IndentMIDI = -1, divider_before = true, Tr_divider_before = true, active = true, single = false, vsti_choice = config.vsti_drum_options[1], vsti_list = config.vsti_drum_options, preset_choice = config.drum_preset_options[64], preset_list = config.drum_preset_options, addchain = true },
+  { type = 31, ItemLabel = "N2N Drum Arranger - N2N Swing and Groove integration", IndentMIDI = -1, divider_before = true, Tr_divider_before = true, active = true, single = false, vsti_choice = config.vsti_drum_options[1], vsti_list = config.vsti_drum_options, preset_choice = config.default_drum, preset_list = config.drum_preset_options, addchain = true },
   { type = 32, ItemLabel = "Create Cues for all N2N Drum Arranger tracks", IndentMIDI = -1, divider_before = true, Tr_divider_before = false, active = true, single = true, drum_arp_mode = config.drum_arp_mode_options[3], addchain = false },
   { type = 33, ItemLabel = "Create Cues for all N2N Arp tracks", IndentMIDI = -1, divider_before = false, Tr_divider_before = false, active = true, single = true, drum_arp_mode = config.drum_arp_mode_options[3], addchain = false },
   
   { type = 99, ItemLabel = "Empty Tracks for Audio", IndentMIDI = -1, divider_before = true, Tr_divider_before = true, active = true, single = false, audio_choice = config.audiochoice[1], audio_list = config.audiochoice, addchain = true },
 	
   { type = 30, ItemLabel = "Shared FX with Sends on all N2N channels", IndentMIDI = -1, divider_before = true, Tr_divider_before = true, active = true, single = false, vst_choice = config.vst_fx_options[8], vst_list = config.vst_fx_options, addchain = false },
-  { type = 42, ItemLabel = "N2N Step Sequencer", IndentMIDI = -1, divider_before = true, Tr_divider_before = true, active = false, single = false, vsti_choice = config.vsti_synth_options[1], vsti_list = config.vsti_synth_options, addchain = true }
+  { type = 42, ItemLabel = "N2N Step Sequencer", IndentMIDI = -1, divider_before = true, Tr_divider_before = true, active = true, single = false, vsti_choice = step_choice, vsti_list = config.vsti_synth_options, addchain = true }
   
   
   
@@ -361,7 +321,7 @@ config.track_table = {
 
 	[41] = {
 		[1] = {"N2N Topline", true, true, 0, {
-            {nil , true, nil, 0},
+            {"JS: N2N Topline Open.jsfx", true, nil, 3},
             {"REPLACEFX", true, "N2N Vital Default", 0}
         }, {}, 0, {207, 179, 160}, 0.75}
     },	
@@ -526,5 +486,56 @@ config.track_table = {
 -- New audio presets are empty tracks with metadata; retain the first eight recipe IDs.
 for i=9,#config.audiochoice do
     config.track_table[99][i]={config.audiochoice[i].selection_label,true,true,0,{}, {},0,{207,207,160},1.0}
+end
+-- IDs and FX chains stay stable. Only the display layer uses these defaults.
+config.legacyTracks={}
+for id,modes in pairs(config.track_table) do
+    for mode,row in pairs(modes) do
+        config.legacyTracks[id.."_"..mode]={name=row[1],color=row[8]}
+    end
+end
+local palette={
+    [1]={"Numbers",0x969696},[6]={"Letters",0x969696},[5]={"C Letters",0x969696},
+    [4]={"Letters",0x969696},[7]={"BG Grid",0x969696},[15]={"C BG Grid",0x969696},
+    [16]={"Chord",0xCF9696},[17]={"Split",0xC6A0CF},[20]={"Bass",0xA0B3CF},
+    [42]={"Step",0xA0C6CF},[31]={"Drums",0x909090},[41]={"Topline",0xA2C5A5},
+    [21]={"Black Key Jam",0x494B50},[22]={"White Key Jam",0xE6E6E6},
+    [30]={"Reverb",0xADAED4}
+}
+local function rgb(hex) return {hex>>16,(hex>>8)&255,hex&255} end
+local modes={"Arp","Pad","Drum","LibreArp","Saike Arp","Blue Arp"}
+for id,info in pairs(palette) do
+    for mode,row in pairs(config.track_table[id]) do
+        local role,color=info[1],info[2]
+        if mode==0 then role,color="MIDI",0xE4C36A
+        elseif id==16 or id==17 or id==20 then role=role.." "..modes[mode] end
+        row[1],row[8]="#♫ "..role,rgb(color)
+    end
+end
+for _,row in pairs(config.track_table[99]) do row[8]=rgb(0xD6AD88) end
+
+local function keyName(key) return (key:gsub("b","♭"):gsub("#","♯")) end
+function config.trackLabel(row,id,mode,choice,song)
+    local label=row[1]
+    if not palette[id] or mode==0 then return label end
+    if id==6 or id==7 then return "#♫ "..keyName(song).." "..palette[id][1] end
+    if id==5 or id==15 then
+        if song=="C" then return (label:gsub("C ","C Rel ")) end
+        return label
+    end
+    if not choice then return label end
+    local name=choice.selection_label or ""
+    if id==4 then
+        return "#♫ "..keyName(name)..((name==song or name=="C") and " Pref" or "").." Letters"
+    end
+    if id==30 then
+        local role=config.returnRole(name)
+        label="#♫ "..role
+        if role=="Delay" then row[8]=rgb(0x86B5AF) end
+    end
+    if id==31 then name=choice.family or name end
+    if choice.patch_label then name=choice.patch_label end
+    if name=="" or name=="Select Other..." then return label end
+    return label.." · "..name
 end
 return config

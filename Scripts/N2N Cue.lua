@@ -5,6 +5,14 @@
 -- # N2N Cue
 --  - Live and layout cuing of N2N drum and arp patterns
 
+-- Standalone installations without the Hub still use the host timeline.
+local songRegionAt
+do
+    local dir=debug.getinfo(1,"S").source:match("^@(.+[\\/])")
+    local loadRegions=dir and loadfile(dir.."Notes2Numbers/numbers2notes_regions.lua")
+    songRegionAt=loadRegions and loadRegions().enum or reaper.EnumProjectMarkers3
+end
+
 local r = reaper
 
 ----------------------------------------------------------------
@@ -591,6 +599,13 @@ local function process_gmem_state_machine()
 end
 
 local function find_track(name)
+  if name==TRACK_SWING then
+    for i=0,r.CountTracks(0)-1 do
+      local tr=r.GetTrack(0,i)
+      local _,id=r.GetSetMediaTrackInfo_String(tr,"P_EXT:N2N:ID","",false)
+      if id=="1_1" then return tr end
+    end
+  end
   for i=0,r.CountTracks(0)-1 do
     local tr = r.GetTrack(0,i)
     local _,n = r.GetTrackName(tr)
@@ -822,7 +837,7 @@ local function process_regions_for_track(tr, bank)
   local _, num_markers, num_regions = r.CountProjectMarkers(0)
   local total = (num_markers or 0) + (num_regions or 0)
   for i=0,total-1 do
-    local rv, isrgn, pos, rgnend, name = r.EnumProjectMarkers(i)
+    local rv, isrgn, pos, rgnend, name = songRegionAt(0,i)
     if rv and isrgn then
       local prog = parse_region_to_prog(name or "")
       if prog then

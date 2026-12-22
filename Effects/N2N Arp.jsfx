@@ -1563,38 +1563,177 @@ function n2n_clear_pattern() (
     memset(curr_pat_g_ptr, 0, vel_stride_tab); memset(curr_pat_v_ptr, 0, vel_stride_tab); memset(curr_pat_l_ptr, 0, vel_stride_tab); mem[tab_mute_base+t_e]=0; scan_active_tab();
 );
 
-@serialize
-arp_loading=file_avail(0)>0;
-arp_loading ? (arp_epoch+=1;arp_stage_token=0;);
-file_mem(0, ui_base, 32);
-file_mem(0, row_mute_base, MAX_ROWS); file_mem(0, row_solo_base, MAX_ROWS); 
-file_mem(0, row_chan_base, MAX_ROWS); 
-file_mem(0, row_level_base, MAX_ROWS); file_mem(0, row_human_base, MAX_ROWS); file_mem(0, row_len_base, MAX_ROWS); file_mem(0, row_color_base, MAX_ROWS);
-file_mem(0, row_in_chan_base, MAX_ROWS); 
-file_mem(0, bars_ov_base, MAX_TABS); file_mem(0, subdiv_ov_base, MAX_TABS); file_mem(0, hum_ov_base, MAX_TABS); file_mem(0, swing_ov_base, MAX_TABS);
-file_mem(0, half_speed_ov_base, MAX_TABS); 
-file_mem(0, vel_base, TOTAL_TABS * MAX_ROWS * MAX_STEPS); file_mem(0, grid_base, TOTAL_TABS * MAX_ROWS * MAX_STEPS); file_mem(0, step_len_base, TOTAL_TABS * MAX_ROWS * MAX_STEPS);
-file_var(0, input_filter_mask);
-file_var(0, global_out_mask);
-arp_loading ? (
-    file_avail(0)>0 ? (
-    file_var(0,arp_ext_magic);
-    arp_ext_magic==24632 ? (
-        file_mem(0,tab_mute_base,TOTAL_TABS);
-        file_var(0,form_count); form_count=max(0,min(FORM_MAX,floor(form_count)));
-        form_count>0 ? file_mem(0,form_cache,form_count*3);
-    );
-    );
-    form_rev=-1;
-    scan_all_tabs();
-) : (
-        !nb_managed ? form_refresh(); arp_ext_magic=24632; file_var(0,arp_ext_magic);
-        file_mem(0,tab_mute_base,TOTAL_TABS); file_var(0,form_count);
-        form_count>0 ? file_mem(0,form_cache,form_count*3);
+// Arp project state. Keep this scratch space separate from staged bank transfers.
+arp_masks=mem_pos; mem_pos+=TOTAL_TABS;
+arp_write_dense=0; // Set to 1 in a rollback build to export the previous dense format.
+
+// A cleared grid may still have velocity or length data. Test each plane
+// independently, using an exact zero comparison on the sum of absolute values.
+function arp_plane_mask(tab) local(offset) (
+    offset=tab*vel_stride_tab;
+    (mem_multiply_sum(-2,vel_base+offset,vel_stride_tab) !== 0) +
+    2*(mem_multiply_sum(-2,grid_base+offset,vel_stride_tab) !== 0) +
+    4*(mem_multiply_sum(-2,step_len_base+offset,vel_stride_tab) !== 0);
 );
 
+// REAPER reports availability as a flag, not a remaining-item count.
+// Stage the known minimum except its last value. Count the bounded tail
+// one scalar at a time so even a short bulk read cannot pass as complete.
+arp_read_buf=mem_pos; // final allocation, released after loading
+function arp_read_record(minimum,extra) local(n,k,value) (
+    n=minimum-1;
+    while(n>0 && file_avail(0)>0) (
+        k=min(n,vel_stride_tab);
+        file_mem(0,arp_read_buf+minimum-1-n,k);
+        n-=k;
+    );
+    n=minimum-1;
+    while(n<minimum+extra && file_avail(0)>0) (
+        file_var(0,value);
+        mem[arp_read_buf+n]=value;
+        n+=1;
+    );
+    n>=minimum && file_avail(0)<=0 ? n : -1;
+);
 
+function arp_array_io(base,n) (
+    arp_loading ? (
+        memcpy(base,arp_cursor,n);
+        arp_cursor+=n;
+    ) : file_mem(0,base,n);
+);
 
+function arp_plane_io(base,present) (
+    present ? arp_array_io(base,vel_stride_tab) :
+    arp_loading ? memset(base,0,vel_stride_tab);
+);
+
+@serialize
+arp_loading=file_avail(0)>=0;
+arp_bank_size=TOTAL_TABS*vel_stride_tab;
+arp_settings=32+8*MAX_ROWS+5*MAX_TABS;
+arp_dense_items=arp_settings+3*arp_bank_size+2;
+arp_valid=1;
+arp_sparse=!arp_write_dense;
+arp_old_rows=arp_old_overrides=0;
+arp_extra=0;
+
+arp_loading ? (
+    arp_valid=file_avail(0)>0;
+    arp_first=0;
+    arp_valid ? file_var(0,arp_first);
+    arp_sparse=arp_first===-24633;
+    arp_cursor=arp_read_buf;
+    arp_valid && !arp_sparse ? (
+        // The first UI value has already been read. The shortest legacy
+        // layout omits row input, half speed and both channel masks.
+        arp_short=arp_dense_items-MAX_ROWS-MAX_TABS-2;
+        arp_items=1+arp_read_record(arp_short-1,MAX_ROWS+MAX_TABS+2+TOTAL_TABS+2+3*FORM_MAX);
+        arp_old_overrides=arp_items==arp_short;
+        arp_old_rows=arp_old_overrides || arp_items==arp_dense_items-MAX_ROWS-1;
+        arp_extra=arp_items-arp_dense_items;
+        arp_valid=arp_old_rows || arp_extra==0;
+        arp_extra>=TOTAL_TABS+2 ? (
+            arp_tail=arp_read_buf+arp_dense_items-1;
+            arp_spans=mem[arp_tail+1+TOTAL_TABS];
+            arp_valid=mem[arp_tail]===24632 && arp_spans>=0 && arp_spans<=FORM_MAX &&
+                arp_spans===floor(arp_spans) && arp_extra==TOTAL_TABS+2+3*arp_spans;
+        );
+    );
+) : (
+    !nb_managed ? form_refresh();
+    arp_sparse ? (arp_first=-24633; file_var(0,arp_first););
+);
+
+arp_sparse && arp_valid ? (
+    arp_version=1; arp_spans=form_count;
+    !arp_loading || file_avail(0)>0 ? file_var(0,arp_version) : arp_valid=0;
+    !arp_loading || file_avail(0)>0 ? file_var(0,arp_spans) : arp_valid=0;
+    arp_valid=arp_valid && arp_version===1 && arp_spans>=0 && arp_spans<=FORM_MAX && arp_spans===floor(arp_spans);
+    arp_valid ? (
+        !arp_loading ? (
+            arp_t=0; loop(TOTAL_TABS,
+                mem[arp_masks+arp_t]=arp_plane_mask(arp_t);
+                arp_t+=1;
+            );
+        );
+        file_mem(0,arp_masks,TOTAL_TABS);
+        arp_loading ? (
+            arp_planes=arp_t=0;
+            loop(TOTAL_TABS,
+                arp_m=mem[arp_masks+arp_t];
+                arp_m>=0 && arp_m<=7 && arp_m===floor(arp_m) ? (
+                    arp_planes+=(arp_m&1)+((arp_m&2)/2)+((arp_m&4)/4);
+                ) : arp_valid=0;
+                arp_t+=1;
+            );
+            arp_size=arp_settings+2+TOTAL_TABS+3*arp_spans+arp_planes*vel_stride_tab;
+            arp_valid ? arp_valid=arp_read_record(arp_size,0)==arp_size;
+        );
+    );
+);
+
+arp_valid ? (
+    arp_loading ? (arp_epoch+=1; arp_stage_token=0;);
+    arp_loading && !arp_sparse ? (
+        mem[ui_base]=arp_first;
+        arp_array_io(ui_base+1,31);
+    ) : arp_array_io(ui_base,32);
+    arp_array_io(row_mute_base,MAX_ROWS);
+    arp_array_io(row_solo_base,MAX_ROWS);
+    arp_array_io(row_chan_base,MAX_ROWS);
+    arp_array_io(row_level_base,MAX_ROWS);
+    arp_array_io(row_human_base,MAX_ROWS);
+    arp_array_io(row_len_base,MAX_ROWS);
+    arp_array_io(row_color_base,MAX_ROWS);
+    arp_old_rows ? memset(row_in_chan_base,-1,MAX_ROWS) : arp_array_io(row_in_chan_base,MAX_ROWS);
+    arp_array_io(bars_ov_base,MAX_TABS);
+    arp_array_io(subdiv_ov_base,MAX_TABS);
+    arp_array_io(hum_ov_base,MAX_TABS);
+    arp_array_io(swing_ov_base,MAX_TABS);
+    arp_old_overrides ? memset(half_speed_ov_base,0,MAX_TABS) : arp_array_io(half_speed_ov_base,MAX_TABS);
+
+    arp_sparse ? (
+        arp_t=0; loop(TOTAL_TABS,
+            arp_m=mem[arp_masks+arp_t];
+            arp_offset=arp_t*vel_stride_tab;
+            arp_plane_io(vel_base+arp_offset,arp_m&1);
+            arp_plane_io(grid_base+arp_offset,arp_m&2);
+            arp_plane_io(step_len_base+arp_offset,arp_m&4);
+            arp_t+=1;
+        );
+    ) : (
+        arp_array_io(vel_base,arp_bank_size);
+        arp_array_io(grid_base,arp_bank_size);
+        arp_array_io(step_len_base,arp_bank_size);
+    );
+    arp_loading ? (
+        arp_old_overrides ? input_filter_mask=32767 : (
+            input_filter_mask=mem[arp_cursor]; arp_cursor+=1;
+        );
+        arp_old_rows ? global_out_mask=1 : (
+            global_out_mask=mem[arp_cursor]; arp_cursor+=1;
+        );
+        arp_sparse || arp_extra>0 ? (
+            !arp_sparse ? arp_cursor+=1; // validated 24632 tag
+            arp_array_io(tab_mute_base,TOTAL_TABS);
+            !arp_sparse ? arp_cursor+=1; // validated form count
+            form_count=arp_spans;
+        ) : (
+            memset(tab_mute_base,0,TOTAL_TABS);
+            form_count=0;
+        );
+    ) : (
+        file_var(0,input_filter_mask);
+        file_var(0,global_out_mask);
+        !arp_sparse ? (arp_ext_magic=24632; file_var(0,arp_ext_magic););
+        file_mem(0,tab_mute_base,TOTAL_TABS);
+        !arp_sparse ? file_var(0,form_count);
+    );
+    form_count>0 ? arp_array_io(form_cache,form_count*3);
+    arp_loading ? (form_rev=-1; scan_all_tabs(););
+);
+arp_loading ? freembuf(arp_read_buf);
 
 @block
 nb_kind=1;

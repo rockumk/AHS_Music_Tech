@@ -9,6 +9,7 @@ local current,stamp,writes,reads="A","1/1",0,0
 local settings={A={RenderMode="1",DrumCueMode="On/Off",ArpCueMode="Every 4 Bars"},B={}}
 local fail=false
 reaper={
+    CountTracks=function() return 0 end,
     EnumProjects=function() return current end,
     N2N_DraftContextV1=function() return true end,
     GetExtState=function() return stamp end,
@@ -65,3 +66,39 @@ assert(config.LoadBuilderForProject())
 check(1,"Every 4 Bars","Every Section")
 assert(writes==3)
 print("PASS: A/B/A modes, recipe and cue defaults, idle reads/writes, stale sessions, failed write and no Core")
+
+-- Changing TCP order must not change which recipe row owns a saved GUID.
+config.track_recipe[1].bound_guid="{AA-11}"
+config.SaveBuilderForProject(true)
+local originalRecipe=settings.B.BuilderRecipeV1
+assert(settings.B.BuilderLinksV1:find("{AA-11}",1,true))
+current="A";assert(config.LoadBuilderForProject())
+current="B";assert(config.LoadBuilderForProject())
+assert(config.track_recipe[1].bound_guid=="{AA-11}")
+settings.B.BuilderLinksV1="1 {BB-22}\n\nstale"
+current="A";config.LoadBuilderForProject()
+current="B";config.LoadBuilderForProject()
+assert(not config.track_recipe[1].bound_guid and originalRecipe==settings.B.BuilderRecipeV1)
+print("PASS stable track binding, stale binding rejection, original recipe compatibility")
+-- Two independent defaults, persisted as a normal + row. A user who
+-- removes the delay and old projects with a single return retain that choice.
+local function returns()
+    local fx={}
+    for i,row in ipairs(config.track_recipe) do
+        if row.type==30 then fx[#fx+1]={row=row,index=i} end
+    end
+    return fx
+end
+local fx=returns()
+assert(#fx==2 and fx[1].row.vst_choice.search=="JS: Red Lexikan S2")
+assert(fx[2].row.is_clone and fx[2].row.vst_choice.search=="JS: Matrix Delay S2")
+table.remove(config.track_recipe,fx[2].index)
+config.SaveBuilderForProject(true)
+current="A";config.LoadBuilderForProject()
+current="B";config.LoadBuilderForProject()
+assert(#returns()==1)
+current="A";settings.A={SetupCompleteV1="1"};config.LoadBuilderForProject()
+assert(#returns()==1)
+current="B";settings.B={};config.LoadBuilderForProject()
+assert(#returns()==2)
+print("PASS fresh, saved, removed and legacy shared returns")

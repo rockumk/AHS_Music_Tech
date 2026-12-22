@@ -4,7 +4,7 @@
 #include <vector>
 
 namespace n2n {
-// D1 is an opaque envelope. Core checks transfer integrity, Lua owns chart fields.
+// D1 and D2 are opaque envelopes. Core checks transfer integrity, Lua owns chart fields.
 struct Draft {
     static constexpr size_t limit=2*1024*1024;
     static constexpr size_t width=768;
@@ -17,7 +17,9 @@ struct Draft {
         return -1;
     }
     static bool valid(const std::string& data) {
-        if(data.size()<60 || data.size()>limit || data.size()%2 || data.compare(0,2,"D1")) return false;
+        const bool extended=data.compare(0,2,"D2")==0;
+        const int count=extended ? 7 : 6;
+        if(data.size()<60 || data.size()>limit || data.size()%2 || (!extended && data.compare(0,2,"D1"))) return false;
         std::uint32_t want=0,hash=2166136261u;
         for(size_t i=2;i<10;i++) {
             int d=digit(data[i]); if(d<0) return false;
@@ -33,12 +35,12 @@ struct Draft {
             if(i==10) {
                 if(octet!='1' && octet!='7') return false;
             } else if(bytes || remaining==0) {
-                if(fields==6) return false;
+                if(fields==count) return false;
                 remaining |= static_cast<size_t>(octet)<<(bytes*8);
                 if(++bytes==4) { bytes=0; ++fields; }
             } else --remaining;
         }
-        return fields==6 && !bytes && !remaining && hash==want;
+        return fields==count && !bytes && !remaining && hash==want;
     }
     std::string join() const {
         std::string data;

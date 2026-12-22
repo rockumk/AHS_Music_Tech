@@ -21,17 +21,51 @@ def scalar(data, offset):
     return int(value)
 
 
+def sparse_arp(data):
+    check(scalar(data, 4) == 1, "unsupported sparse Arp version")
+    spans = scalar(data, 8)
+    check(0 <= spans <= 4096, "invalid Arp form size")
+    masks = [scalar(data, 12 + tab * 4) for tab in range(128)]
+    check(all(0 <= mask <= 7 for mask in masks), "invalid Arp mask")
+    offset = (3 + 128 + 32 + 8 * 128 + 5 * 128) * 4
+    tail = offset + sum(mask.bit_count() for mask in masks) * PLANE
+    check(tail + (2 + 128 + 3 * spans) * 4 == len(data), "invalid sparse Arp size")
+    for tab, mask in enumerate(masks):
+        if mask:
+            planes = []
+            for bit in (1, 2, 4):
+                if mask & bit:
+                    planes.append(data[offset:offset+PLANE])
+                    offset += PLANE
+                else:
+                    planes.append(ZERO)
+            yield tab, tuple(planes)
+
+
 def tab_data(data, arp):
+    if arp and scalar(data, 0) == -24633:
+        yield from sparse_arp(data)
+        return
     if arp:
-        offset = (32 + 8 * 128 + 5 * 128) * 4
-        tail = offset + 3 * 128 * PLANE + 8  # two channel masks
-        check(scalar(data, tail) == 24632, "unsupported Arp trailer")
+        # Older dense formats predate the mute/form extension. Recognize their
+        # exact lengths before interpreting the row and override array counts.
+        bank_bytes = 3 * 128 * PLANE
+        headers = {11: 0, 12: 4, 13: 8}
+        sizes = {bank_bytes + (32 + n*128)*4 + masks: n for n, masks in headers.items()}
+        arrays = sizes.get(len(data), 13)
+        offset = (32 + arrays*128) * 4
+        tail = offset + bank_bytes + headers[arrays]
+        if len(data) != tail:
+            check(len(data) >= tail + 130*4 and scalar(data, tail) == 24632,
+                  "unsupported Arp trailer")
         for tab in range(128):
             start = offset + tab * PLANE
             planes = tuple(data[i:i+PLANE] for i in
                            (start, start+128*PLANE, start+256*PLANE))
             if any(p != ZERO for p in planes):
                 yield tab, planes
+        if len(data) == tail:
+            return
         count_at = tail + 4 * 129
     else:
         check(scalar(data, 0) == 27060, "unsupported sparse version")
@@ -62,6 +96,8 @@ def audit(path):
         close = b"\n" + match[1] + b">"
         end = raw.index(close, match.end()) + len(close)
         start = end + len(raw[end:end+64]) - len(raw[end:end+64].lstrip())
+        if raw.startswith(b"JS_DIMS ", start):
+            start = raw.index(b"\n", start) + 1 + len(match[1])
         check(raw.startswith(b"<JS_SER", start), "missing JS_SER")
         finish = raw.index(close, start)
         data = base64.b64decode(b"".join(raw[start+7:finish].split()), validate=True)

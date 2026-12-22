@@ -6,6 +6,14 @@
 --   + Visible independent measure fold controls; fine fader overlay window; compact corner values.
 --   + Measure-to-beat unfolding; ALT-drag fine gain and pan; persistent fine gain offsets.
 -- Live estimated Track/Master Squash; Auto Mix measures only the selected settings.
+-- Standalone installations without the Hub still use the host timeline.
+local songRegionAt
+do
+    local dir=debug.getinfo(1,"S").source:match("^@(.+[\\/])")
+    local loadRegions=dir and loadfile(dir.."Notes2Numbers/numbers2notes_regions.lua")
+    songRegionAt=loadRegions and loadRegions().enum or reaper.EnumProjectMarkers3
+end
+
 local r=reaper
 local proj=r.EnumProjects(-1,"")
 local NS="N2N_Mix_Analysis_v1"
@@ -169,7 +177,7 @@ local function read_sections()
   local a={}
   local i=0
   while true do
-    local ok,region,x,y,name,id,col=r.EnumProjectMarkers3(proj,i)
+    local ok,region,x,y,name,id,col=songRegionAt(proj,i)
     if ok==0 then break end
     if region and y>x then a[#a+1]={a=x,b=y,name=name~="" and name or ("Region "..id),id=id,color=col} end
     i=i+1
@@ -340,7 +348,7 @@ local function project_layout_signature()
   end
   local i=0
   while true do
-    local ok,region,a,b,name,id,col=r.EnumProjectMarkers3(proj,i)
+    local ok,region,a,b,name,id,col=songRegionAt(proj,i)
     if ok==0 then break end
     if region then add(id,a,b,name,col,r.TimeMap2_timeToQN(proj,a),r.TimeMap2_timeToQN(proj,b)) end
     i=i+1
@@ -2065,10 +2073,24 @@ local function open_track_plugin(t,fx,j,b,arranger)
   r.TrackFX_Show(t.track,fx,3)
 end
 function ui.is_topline(t)
-  return t.name:lower():find("n2n topline",1,true)~=nil
+  local _,tag=r.GetSetMediaTrackInfo_String(t.track,"P_EXT:N2N:TOPLINE","",false)
+  local _,recipe=r.GetSetMediaTrackInfo_String(t.track,"P_EXT:N2N:ID","",false)
+  return tag=="1" or (recipe or ""):match("^41_")~=nil or t.name:lower():find("n2n topline",1,true)~=nil
 end
 function ui.launch_topline(t,j)
   if job or pending_start or not valid(t.track) then return end
+  -- The track menu uses the same launcher as the TCP. Section clicks
+  -- retain the region-aware path, as do older projects without the JSFX.
+  if not j then
+    for fx=0,r.TrackFX_GetCount(t.track)-1 do
+      local _,name=r.TrackFX_GetFXName(t.track,fx,"")
+      local label=(name or ""):lower()
+      if label=="js: n2n topline open" or label=="js: n2n topline open.jsfx" then
+        r.TrackFX_Show(t.track,fx,3)
+        return
+      end
+    end
+  end
   local sec="N2N_TOPLINE_HUB"
   local owner=r.GetExtState(sec,"owner")
   local hb=tonumber(r.GetExtState(sec,"heartbeat"))

@@ -209,3 +209,13 @@ All rows are **pending**. Run the applicable rows on Windows x64, native Apple S
 | Project chart persistence on new, legacy, duplicated and Save As fixtures, with hidden and visible editor. | Confirm ownership prompts, intentional mismatches, successful restore and recovery after failed or empty render. No hidden dialogs or unsolicited rendering. |
 
 No workflow was dispatched during review. No production acceptance row is claimed as passing.
+
+## Core V2 discovery comparison after 6d40e47
+
+Windows x64, Release. All four CTest cases and fourteen Lua suites passed. The native DLL matched the standard profile DLL byte for byte. With N2N_TEST_PRINT_REGISTRY=1, the full Windows test host prints its simulated V2 snapshot. Pass the V2 through END rows as a file to lua tests/registry_parity.lua. The actual host rows matched the Lua scanner for Arp, Drum and Step. The additional keys component was reported separately. Deliberate stale slots, mismatched identities, missing instances, duplicate slots, bad rows, changed revisions, tab switches and missing APIs were detected. Simulated scan times do not measure REAPER performance.
+
+Run Extensions/N2NCore/tests/N2N_Registry_V2_Test.lua once from the Main Actions list on a populated project. It reads the installed hub scanner functions in a restricted environment, refreshes Core session inventory and prints counts and exceptions. It does not load the hub, change projects, touch playback or assign slots. Compare ordinary track FX only. PASS covers the instances present. REVIEW flags slot conflicts. SKIP indicates absent coverage. A live Windows comparison and macOS verification remain pending. Keep the Lua inventory in production until parity and performance are established.
+
+Live Windows follow-up. Session 2 reported 18 tracks and 3 Arps, 1 Drum and 1 Step. Duplicating, renaming and reordering gave 19 tracks and 4 Arps. Removal and Undo passed. Session 6 activation 7 reported 21 tracks and 4/1/2 sequencers. Returning to session 2 activation 8 gave 19 tracks and 4/1/1. Both switches had zero differences and zero slot warnings. Forced Core refresh took 0.73–0.76 ms on the two switch samples versus Lua 0.51–0.52 ms.
+
+The diagnostic now samples warm generation and project checks, warm lookup plus FX pointer, GUID and slot checks, and fresh Lua scans. Short stopped-transport medians measure discovery costs only. They exclude building a cold cache and do not establish write safety or authorize switching the hub. Simulated checks cover stale timing samples and transport skips. Live medians pending.

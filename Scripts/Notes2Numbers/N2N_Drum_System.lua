@@ -500,9 +500,10 @@ local function sync_pair(data)
     if a_changed then
         local name=current_a:gsub("\\","/"):match("([^/]+)$") or ""
         local preset=name:gsub("%.[Tt][Xx][Tt]$","")
-        -- The running Numbers2Notes hub owns instrument synchronization.
+        -- Core owns map changes even when the editor is closed.
         -- Standalone mode retains the original one-way Monster Drums algorithm.
-        local hub_online=math.abs(reaper.time_precise()-reaper.gmem_read(6600009))<2
+        local hub_online=reaper.GetExtState("N2N_CORE_REGISTRY_V2","capabilities"):find("drum-sync-v1",1,true)
+            or math.abs(reaper.time_precise()-reaper.gmem_read(6600009))<2
         if not hub_online and preset:match("^%[[^%]]+%]%s+%d%d%s+") and data.fx_b ~= nil then
             if reaper.GetPlayState()~=0 then return end
             if current_b~=preset and current_b~=name then

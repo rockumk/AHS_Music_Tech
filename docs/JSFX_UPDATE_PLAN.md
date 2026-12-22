@@ -37,3 +37,10 @@ Creator-reported REAPER tests on a disposable Reload Probe. Exact REAPER build, 
 Test actual Arp, Drum and Step versions on Windows, Apple Silicon and supported Intel Macs. Begin with isolated fixtures and an external source replacement, then test real ReaPack synchronization. Include multiple instances and tabs, legacy formats, empty and muted sections, kit and tonal maps, automation, routing, MIDI output, unsaved drafts, failed saves, unavailable plug-ins and undo behavior. Check a tab left running the old build while another reloads. Confirm the new build using an independent runtime identifier. Keep backward-compatible @serialize readers and test old saves with each schema change.
 
 The manual set protocol in numbers2notes_gmem.lua remains valuable for pattern exchange. It does not preserve all host relationships. Revisit individual replacement only after a demonstrated reload limitation and separate safety review.
+
+### Drum kit selection
+Restored the original native slider10 dropdown. Core waits for the same map to be observed for at least 500 ms and discards intermediate selections. After a preset worker finishes, Core waits at least 1.5 seconds before the next application. Instrument replacements still wait for stop. Windows Release CTest 4/4 passed, including scrolling, a slow worker, cancellation, playback and project isolation. Live MONSTER Drums stability is unverified.
+Fresh setups include Delay with new sends at zero gain. Reverb starts at -12 dB. Existing sends retain their levels. Lua track default tests passed.
+
+### First setup and render
+On new Drum Arranger insertion, try the named REAPER preset before selecting the map directly. Leave existing banks alone. Across slow setup batches revalidate tracks, item state, markers and timing when the host revision changes. Retain exact review checks for user decisions. Windows Lua tests passed for project identity, FX revision, edited MIDI, tempo and preset/map fallback. The standard install retains VST3 preference. The development fixture expects VST2, so the installed-catalog check must use its VST3 expectation. First-build host verification still pending.

@@ -116,10 +116,19 @@ local function draw(now)
     color(r.ImGui_Col_WindowBg(),0x506070FF);color(r.ImGui_Col_Text(),0xFFFFFFFF)
     color(r.ImGui_Col_Button(),0x82C7E3FF);color(r.ImGui_Col_ButtonHovered(),0xD0E9F5FF)
     color(r.ImGui_Col_ButtonActive(),0xADD8EBFF)
-    r.ImGui_PushStyleVar(ctx,r.ImGui_StyleVar_WindowPadding(),16,13)
+    r.ImGui_PushStyleVar(ctx,r.ImGui_StyleVar_WindowPadding(),32,26)
     r.ImGui_PushStyleVar(ctx,r.ImGui_StyleVar_WindowRounding(),6)
     r.ImGui_PushFont(ctx,font)
-    r.ImGui_SetNextWindowSize(ctx,385,0,r.ImGui_Cond_Always())
+    local x,y
+    if r.JS_Window_GetRect and r.ImGui_PointConvertNative then
+        local ok,left,top,right,bottom=r.JS_Window_GetRect(r.GetMainHwnd())
+        if ok and right>left and top~=bottom and left> -30000 then
+            x,y=r.ImGui_PointConvertNative(ctx,(left+right)/2,(top+bottom)/2)
+        end
+    end
+    if not x then x,y=r.ImGui_Viewport_GetCenter(r.ImGui_GetMainViewport(ctx)) end
+    r.ImGui_SetNextWindowPos(ctx,x,y,r.ImGui_Cond_Always(),.5,.5)
+    r.ImGui_SetNextWindowSize(ctx,450,0,r.ImGui_Cond_Always())
     if r.ImGui_Begin(ctx,"Numbers2Notes playback",nil,flags) then
         if view.untilTime then
             r.ImGui_TextWrapped(ctx,"Playback switched to "..view.to)

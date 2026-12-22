@@ -2,6 +2,14 @@
 -- @author Rock Kennedy + ChatGPT
 -- @version 2.5
 
+-- Standalone installations without the Hub still use the host timeline.
+local songRegionAt
+do
+    local dir=debug.getinfo(1,"S").source:match("^@(.+[\\/])")
+    local loadRegions=dir and loadfile(dir.."Notes2Numbers/numbers2notes_regions.lua")
+    songRegionAt=loadRegions and loadRegions().enum or reaper.EnumProjectMarkers3
+end
+
 local r = reaper
 
 ----------------------------------------------------------------
@@ -599,7 +607,7 @@ local function process_regions(tr_drums, bank)
   local last_region_end  = nil
 
   for i=0,total-1 do
-    local rv, isrgn, pos, rgnend, name = r.EnumProjectMarkers(i)
+    local rv, isrgn, pos, rgnend, name = songRegionAt(0,i)
     if rv and isrgn then
       if (not last_region_end) or (rgnend > last_region_end) then
         last_region_end = rgnend
@@ -626,7 +634,7 @@ local function process_regions(tr_drums, bank)
   end
 
   for i=0,total-1 do
-    local rv, isrgn, pos, rgnend, name = r.EnumProjectMarkers(i)
+    local rv, isrgn, pos, rgnend, name = songRegionAt(0,i)
     if rv and isrgn then
       local prog = parse_region_to_prog(name or "")
       if prog then

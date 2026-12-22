@@ -28,9 +28,23 @@ int position(HMENU m,const string& name) {
     return -1;
 }
 bool limited=false;
-double now=100;
-int playing=0, slot=6, launches=0;
+double now=100, drumLoadTime=0;
+int playing=0, slot=6, launches=0, drumRuns=0;
+int nativeKits=0, undoStarts=0;
+int focusedFX=-1, focusFlags=0, focusItem=-1, chainFX=-1, hiddenLauncher=0;
+bool floatingFX=false,toplineTrack=false;
+string drumPlugin,activeKit;
+string drumMap="Drum8 - Original.txt";
+const string drums="N2N_CORE_DRUM_V1/";
 int tabs[2], track;
+int reviewCount=0,routeDepth=0,addedRoutes=0;
+GUID reviewIds[10]{};
+string reviewRoles[]={"17_0","16_1","31_1","42_1","16_1","31_1","42_1","16_1","16_1","16_1"};
+const string review="N2N_CORE_TRACK_REVIEW_V1/";
+vector<MediaTrack*> destinations;
+map<string,double> routeSettings;
+MediaTrack* testTrack(int i){return reinterpret_cast<MediaTrack*>(&reviewIds[i]);}
+int trackNumber(MediaTrack* t){return int(reinterpret_cast<GUID*>(t)-reviewIds);}
 auto project(int i) {return reinterpret_cast<ReaProject*>(&tabs[i]);}
 ReaProject* active=project(0);
 ReaProject* saving=nullptr;
@@ -68,7 +82,7 @@ int install(const char* key,void* val) {
 void unexpected(){std::fprintf(stderr,"Unexpected host call\n");std::exit(2);}
 void* resolve(const char* key) {
     string k=key;
-    if(limited && (k=="TrackFX_GetParamName" || k=="GetCurrentProjectInLoadSave")) return nullptr;
+    if(limited && (k=="TrackFX_GetFormattedParamValue" || k=="TrackFX_GetParamName" || k=="GetCurrentProjectInLoadSave")) return nullptr;
 #define HOST(name,fn) if(k==#name) return reinterpret_cast<void*>(+fn)
     HOST(AddExtensionsMainMenu,[](){return true;});
     HOST(time_precise,[](){return now;});
@@ -76,28 +90,71 @@ void* resolve(const char* key) {
     HOST(GetCurrentProjectInLoadSave,[](){return saving;});
     HOST(MarkProjectDirty,[](ReaProject* p){CHECK(p==active);++dirtyCount;});
     HOST(EnumProjects,[](int i,char*,int){return i<0 ? active : i<2 ? project(i) : nullptr;});
-    HOST(CountTracks,[](ReaProject* p){return p==project(0)?1:0;});
-    HOST(GetTrack,[](ReaProject*,int){return reinterpret_cast<MediaTrack*>(&track);});
-    HOST(GetTrackGUID,[](MediaTrack*){return &ids[0];});
-    HOST(GetTrackName,[](MediaTrack*,char* buf,int n){snprintf(buf,n,"Test");return true;});
+    HOST(CountTracks,[](ReaProject* p){return p==project(0)?1:reviewCount;});
+    HOST(GetTrack,[](ReaProject* p,int i){return p==project(1)?testTrack(i):reinterpret_cast<MediaTrack*>(&track);});
+    HOST(GetTrackGUID,[](MediaTrack* t){return reviewCount?reinterpret_cast<GUID*>(t):&ids[0];});
+    HOST(GetTrackName,[](MediaTrack*,char* buf,int n){snprintf(buf,n,"%s",reviewCount?"N2N Arp Chord 1":"Test");return true;});
     HOST(GetProjectStateChangeCount,[](ReaProject*){return 17;});
     HOST(GetPlayStateEx,[](ReaProject*){return playing;});
     HOST(GetMediaTrackInfo_Value,[](MediaTrack*,const char*){return 1.;});
-    HOST(GetSetMediaTrackInfo_String,[](MediaTrack*,const char*,char* s,bool write){CHECK(!write);*s=0;return true;});
+    HOST(GetSetMediaTrackInfo_String,[](MediaTrack* t,const char* k,char* s,bool write){
+        CHECK(!write);*s=0;
+        if(toplineTrack && string(k)=="P_EXT:N2N:TOPLINE") strcpy_s(s,8,"1");
+        if(reviewCount && string(k)=="P_EXT:N2N:ID") strcpy_s(s,32,reviewRoles[trackNumber(t)].c_str());
+        return true;
+    });
+    HOST(GetParentTrack,[](MediaTrack*)->MediaTrack*{return nullptr;});
+    HOST(GetTrackNumSends,[](MediaTrack* t,int){return t==testTrack(0)?int(destinations.size()):0;});
+    HOST(GetSetTrackSendInfo,[](MediaTrack*,int,int i,const char*,void*)->void*{return destinations.at(i);});
+    HOST(CreateTrackSend,[](MediaTrack* t,MediaTrack* dst){
+        CHECK(t==testTrack(0) && routeDepth==1 && playing==0);
+        ++addedRoutes;destinations.push_back(dst);return int(destinations.size()-1);
+    });
+    HOST(SetTrackSendInfo_Value,[](MediaTrack*,int,int,const char* key,double v){routeSettings[key]=v;return true;});
+    HOST(Undo_BeginBlock2,[](ReaProject* p){CHECK(active==p);++routeDepth;++undoStarts;});
+    HOST(Undo_EndBlock2,[](ReaProject* p,const char*,int){CHECK(active==p);--routeDepth;});
+    HOST(SetProjExtState,[](ReaProject*,const char*,const char* key,const char* v){values[key]=v;return 1;});
     HOST(genGuid,[](GUID* g){static unsigned next=9000;g->Data1=++next;});
     HOST(guidToString,[](const GUID* g,char* s){
         if(g->Data1>9000)snprintf(s,64,"{%08lX-0000-4000-8000-000000000000}",g->Data1);
         else snprintf(s,64,"{%lu}",g->Data1);
     });
+    HOST(TrackFX_GetEnabled,[](MediaTrack*,int){return true;});
+    HOST(TrackFX_GetOffline,[](MediaTrack*,int){return false;});
+    HOST(TrackFX_GetPreset,[](MediaTrack*,int i,char* s,int n){
+        CHECK(i==3);snprintf(s,n,"%s",activeKit.c_str());return true;
+    });
+    HOST(TrackFX_SetPreset,[](MediaTrack*,int i,const char* kit){
+        CHECK(i==3 && routeDepth==0);++nativeKits;
+        if(string(kit)=="Missing") return false;
+        activeKit=kit;now+=drumLoadTime;return true;
+    });
+    HOST(GetTouchedOrFocusedFX,[](int mode,int* tr,int* it,int* tk,int* fx,int* flags){
+        CHECK(mode==1);*tr=0;*it=focusItem;*tk=-1;*fx=focusedFX;*flags=focusFlags;return focusedFX>=0;
+    });
+    HOST(TrackFX_GetFloatingWindow,[](MediaTrack*,int)->HWND{return floatingFX?reinterpret_cast<HWND>(1):nullptr;});
+    HOST(TrackFX_GetChainVisible,[](MediaTrack*){return chainFX;});
+    HOST(TrackFX_Show,[](MediaTrack*,int fx,int mode){
+        CHECK(fx==3 && mode==(floatingFX?2:0));++hiddenLauncher;
+    });
     HOST(TrackFX_GetInstrument,[](MediaTrack*){return -1;});
-    HOST(TrackFX_GetCount,[](MediaTrack*){return 4;});
+    HOST(TrackFX_GetCount,[](MediaTrack*){return reviewCount?0:4;});
     HOST(TrackFX_GetFXGUID,[](MediaTrack*,int i){return &ids[i+1];});
-    HOST(TrackFX_GetNumParams,[](MediaTrack*,int){return 8;});
+    HOST(TrackFX_GetNumParams,[](MediaTrack*,int){return 12;});
+    HOST(TrackFX_GetFormattedParamValue,[](MediaTrack*,int i,int p,char* buf,int n){
+        CHECK(i==1 && p==9);
+        snprintf(buf,n,"%s",drumMap.c_str());return true;
+    });
+    HOST(GetProjExtState,[](ReaProject*,const char*,const char* key,char* out,int size){
+        snprintf(out,size,"%s",values[key].c_str());return *out?1:0;
+    });
     HOST(TrackFX_GetParam,[](MediaTrack*,int i,int p,double*,double*){CHECK(p==4);return double(i==2?slot:i+1);});
     HOST(TrackFX_GetParamName,[](MediaTrack*,int i,int p,char* s,int n){
         CHECK(p==4);snprintf(s,n,"%s",i==3?"N2N/1/keys/1.2/sections":"Instance ID");return true;
     });
-    HOST(TrackFX_GetFXName,[](MediaTrack*,int i,char* s,int n){snprintf(s,n,"JS: %s",names[i]);return true;});
+    HOST(TrackFX_GetFXName,[](MediaTrack*,int i,char* s,int n){if(i==3 && !drumPlugin.empty()) snprintf(s,n,"%s",drumPlugin.c_str());
+        else snprintf(s,n,"JS: %s",names[i]);
+        return true;});
     HOST(TrackFX_GetNamedConfigParm,[](MediaTrack*,int i,const char*,char* s,int n){
         snprintf(s,n,"AHS/Effects/%s.jsfx",names[i]);return true;
     });
@@ -122,8 +179,13 @@ void* resolve(const char* key) {
         if(reply.empty()) return false;
         snprintf(buf,len,"%s",reply.c_str());reply.clear();return true;
     });
-    HOST(AddRemoveReaScript,[](bool add,int,const char* path,bool){CHECK(add);script=path;return 5555;});
-    HOST(Main_OnCommand,[](int i,int){if(i==5555) ++launches;else executed=i;});
+    HOST(AddRemoveReaScript,[](bool add,int,const char* path,bool){CHECK(add);script=path;return script.find("numbers2notes_drum_sync.lua")!=string::npos?5556:5555;});
+    HOST(Main_OnCommand,[](int i,int){if(i==5555) ++launches;
+        else if(i==5556) {
+            ++drumRuns;now+=drumLoadTime;
+            CHECK(values[drums+"map"]==drumMap && values[drums+"guid"]=="{102}");
+            values[drums+"result"]=playing && drumMap.find("Drum8")!=0?"stop":"done";
+        } else executed=i;});
     return reinterpret_cast<void*>(&unexpected);
 }
 bool api(const char* name) {
@@ -140,7 +202,10 @@ int main(int argc,char** argv) {
     CHECK(fs::create_directory(temp));
     resource=temp.u8string();
     auto scripts=temp/"Scripts";
-    auto personal=scripts/"N2N Actions";
+    auto legacy=scripts/"N2N Actions";
+    auto user=scripts/"Numbers2Notes"/"N2N User Menu Addons";
+    auto personal=user/"Top Level";
+    auto package=scripts/"AHS_Music_Tech"/"Numbers2Notes"/"N2N Factory Menu Addons";
     auto factory=scripts/"AHS_Music_Tech"/"Scripts"/"N2N Factory Actions";
     fs::create_directories(scripts/"Notes2Numbers");
     fs::copy_file(fs::path(argv[2])/"Scripts"/"Notes2Numbers"/"Numbers2Notes.lua",
@@ -148,8 +213,8 @@ int main(int argc,char** argv) {
     fs::create_directories(factory);
     fs::copy(fs::path(argv[2])/"Scripts"/"N2N Factory Actions",factory,fs::copy_options::recursive);
     ofstream(factory/"Factory test.lua")<<"-- test";
-    fs::create_directories(personal/"Personal");
-    ofstream(personal/"Personal"/"Local test.lua")<<"-- test";
+    fs::create_directories(legacy/"Personal");
+    ofstream(legacy/"Personal"/"Local test.lua")<<"-- test";
     // Set only the simulated host thread's virtual keyboard state.
     BYTE keys[256]{};
     CHECK(SetKeyboardState(keys));
@@ -162,7 +227,7 @@ int main(int argc,char** argv) {
     auto fixed=count_if(commands.begin(),commands.end(),[](const auto& p){
         return p.first.find("N2NCOREMenu")!=0;
     });
-    CHECK(fixed==(baseline?15:17));
+    CHECK(fixed==(baseline?15:21));
     auto timer=reinterpret_cast<void(*)()>(hooks.at("timer"));
     auto menu=reinterpret_cast<void(*)(const char*,HMENU,int)>(hooks.at("hookcustommenu"));
     auto action=reinterpret_cast<bool(*)(int,int)>(hooks.at("hookcommand"));
@@ -181,6 +246,14 @@ int main(int argc,char** argv) {
     values[heart]=to_string(now);values[control+"protocol"]="1";values[control+"gui"]="0";
     menu("Main extensions",popup,1);CHECK(enabled("Restart") && !enabled("CloseGUI"));
     CHECK(api("OpenTracks") && values[control+"command"]=="tracks");
+    if(!baseline && !limited) {
+        const char* keys[]={"BackupPatterns","RestorePatterns","BackupSongPatterns","RestoreSongPatterns"};
+        const char* modes[]={"backup","restore","backupchart","restorechart"};
+        for(int j=0;j<4;j++) {
+            CHECK(action(commands.at(string("N2NCORE")+keys[j]),0));
+            CHECK(values[control+"command"]==string("patterns:")+modes[j]+":1/1");
+        }
+    }
     CHECK(api("OpenGUI") && launches==1);
     values[control+"gui"]="1";
     menu("Main extensions",popup,1);
@@ -201,6 +274,8 @@ int main(int argc,char** argv) {
     } else if(hooks.count("API_N2N_RegistryV2")) {
         CHECK(api("RegistryV2"));
         CHECK(values[v2+"snapshot"].find("V2\t1\t1\t1\t17\n")==0);
+        if(std::getenv("N2N_TEST_PRINT_REGISTRY"))
+            std::printf("%s",values[v2+"snapshot"].c_str());
         CHECK(values[v2+"snapshot"].find("{103}\t6\tstep\t-\tslot\n")!=string::npos);
         CHECK(values[v2+"snapshot"].find("{104}\t4\tkeys\t1.2\tslot,sections\n")!=string::npos);
         now+=2;timer();CHECK(values[v2+"generation"]=="1");
@@ -398,33 +473,57 @@ int main(int argc,char** argv) {
         puts("PASS: V2, Step, unfamiliar JSFX, duplicate/changed slots, playback, tab switch, undo, reload");
     } else CHECK(baseline);
     if(!baseline) {
-        auto m=GetSubMenu(root,position(root,"N2N Actions"));CHECK(m);
+        auto m=root;CHECK(position(m,"N2N Actions")==-1);
         auto click=[&](HMENU parent,const char* label) {
             int i=position(parent,label);CHECK(i>=0);
             CHECK(action(GetMenuItemID(parent,i),0));
         };
         auto redraw=[&](){menu("Main extensions",popup,1);};
-        CHECK(position(m,"Samples")==-1);
-        CHECK(position(root,"Samples")>position(root,"Open N2N Tracks"));
+        CHECK(position(m,"Customize Actions")==-1);
+        int prior=position(root,"Open N2N Tracks");
+        CHECK(prior>=0);
+        ++prior;
+        CHECK((GetMenuState(root,prior,MF_BYPOSITION)&MF_SEPARATOR)!=0);
+        for(auto label:{"Back Up All Patterns","Restore Pattern Backup","Back Up All Patterns and Chart","Restore All Patterns and Chart"}) {
+            CHECK(position(root,label)==prior+1);
+            ++prior;
+        }
+        CHECK(position(root,"Samples")>prior);
         CHECK(position(root,"Factory test")>position(root,"Samples"));
-        CHECK(position(root,"Factory test")<position(root,"N2N Actions"));
+        CHECK(position(root,"Factory test")<position(root,"Personal"));
         auto samples=GetSubMenu(root,position(root,"Samples"));CHECK(samples);
         auto sub=GetSubMenu(samples,position(samples,"Project"));CHECK(sub);
         CHECK(launches==1 && executed==0);
         click(sub,"Selected tracks");
         CHECK(launches==2 && fs::u8path(script)==factory/"Samples"/"Project"/"Selected tracks.lua");
-        CHECK(position(m,"+ Add Action...")==-1 && position(m,"Customize Actions")>=0);
         auto local=[&](){return GetSubMenu(m,position(m,"Personal"));};
-        auto checked=[&](){return GetMenuState(m,commands.at("N2NCORECustomizeActions"),MF_BYCOMMAND)&MF_CHECKED;};
-        CHECK(local() && position(local(),"Local test")>=0 && !checked());
-        keys[VK_SHIFT]=0x80;CHECK(SetKeyboardState(keys));redraw();
-        CHECK(!checked() && position(m,"+ Add Folder...")>=0 && position(local(),"+ Add Action...")>=0);
+        auto refresh=[&](){CHECK(action(commands.at("N2NCORERefreshActions"),0));redraw();};
+        auto shift=[&](bool held){keys[VK_SHIFT]=held?0x80:0;CHECK(SetKeyboardState(keys));redraw();};
+        auto separators=[&](){
+            int count=0;
+            bool previous=true;
+            for(int i=0;i<GetMenuItemCount(m);++i) {
+                bool divider=(GetMenuState(m,i,MF_BYPOSITION)&MF_SEPARATOR)!=0;
+                CHECK(!(previous && divider));
+                if(divider) ++count;
+                previous=divider;
+            }
+            CHECK(!previous);
+            return count;
+        };
+        CHECK(local() && position(local(),"Local test")>=0 && separators()==4);
+        int legacyCmd=GetMenuItemID(local(),position(local(),"Local test"));
+        CHECK(position(m,"Refresh Actions")==-1 && position(m,"+ Add Action...")==-1);
+        shift(true);
+        CHECK(position(m,"+ Add Folder...")>=0 && position(local(),"+ Add Action...")>=0);
+        samples=GetSubMenu(m,position(m,"Samples"));
+        sub=GetSubMenu(samples,position(samples,"Project"));
         CHECK(position(samples,"+ Add Action...")==-1 && position(sub,"+ Add Folder...")==-1);
-        keys[VK_SHIFT]=0;CHECK(SetKeyboardState(keys));redraw();
+        shift(false);
         CHECK(position(m,"+ Add Folder...")==-1 && position(local(),"+ Add Action...")==-1);
-        click(m,"Customize Actions");redraw();redraw();
-        CHECK(checked() && position(local(),"+ Add Action...")>=0);
-        CHECK(position(samples,"+ Add Folder...")==-1 && position(sub,"+ Add Action...")==-1);
+        CHECK(action(commands.at("N2NCORECustomizeActions"),0));redraw();
+        CHECK(position(m,"+ Add Folder...")==-1);
+        shift(true);
         reply="Practice";click(m,"+ Add Folder...");redraw();
         CHECK(fs::is_directory(personal/"Practice"));
         auto practice=GetSubMenu(m,position(m,"Practice"));CHECK(practice);
@@ -449,22 +548,167 @@ int main(int argc,char** argv) {
             CHECK(!fs::exists(personal/"bad"));
             click(m,"+ Add Action...");CHECK(sessions==1);
         }
-        click(m,"Customize Actions");redraw();
-        CHECK(!checked() && position(m,"+ Add Folder...")==-1);
-        practice=GetSubMenu(m,position(m,"Practice"));CHECK(practice);
-        CHECK(position(practice,"+ Add Action...")==-1);
-        if(limited) CHECK(position(practice,"(Empty)")>=0);
-        else {click(practice,"Named");CHECK(executed==456);}
+        shift(false);
+        CHECK(position(m,"+ Add Folder...")==-1);
+        if(limited) CHECK(position(m,"Practice")==-1);
+        else {
+            practice=GetSubMenu(m,position(m,"Practice"));CHECK(practice);
+            CHECK(position(practice,"+ Add Action...")==-1);
+            click(practice,"Named");CHECK(executed==456);
+        }
+        fs::create_directories(package/"Divisions"/"01 Tools"/"Nested");
+        fs::create_directories(package/"Divisions"/"02 Empty"/"Empty");
+        ofstream(package/"Divisions"/"Ignore.lua")<<"-- ignored";
+        ofstream(package/"Divisions"/"01 Tools"/"Nested"/"Test.n2naction")<<"123";
+        fs::create_directories(user/"Divisions"/"My group");
+        ofstream(user/"Divisions"/"My group"/"Example.lua")<<"-- personal";
+        ofstream(factory/"Mirror.lua")<<"-- personal updater";
+        ofstream(personal/"Mirror.lua")<<"-- personal updater";
+        ofstream(personal/"A&B.lua")<<"-- literal";
         ofstream(personal/"Local.lua")<<"-- sample";
+        ofstream(personal/"Local.n2naction")<<"123";
         ofstream(personal/".hidden.lua")<<"-- ignored";
         CHECK(position(m,"Local")==-1);
-        click(m,"Refresh Actions");redraw();
-        CHECK(position(m,".hidden")==-1 && position(m,"Local")>=0);
+        refresh();
+        CHECK(position(m,"Mirror")>position(m,"Nested") && position(m,"Mirror (personal Lua)")==-1);
+        CHECK(position(m,"A&&B")>=0);
+        CHECK(position(m,"Local")>=0 && position(m,"Local (personal action)")>=0);
+        CHECK(position(m,".hidden")==-1 && position(m,"Ignore")==-1 && position(m,"Empty")==-1);
+        CHECK(position(m,"01 Tools")==-1 && position(m,"My group")==-1);
+        CHECK(position(m,"Nested")>position(m,"Factory test") && position(m,"Nested")<position(m,"Personal"));
+        CHECK(position(m,"Example")>position(m,"Personal") && separators()==6);
+        CHECK(launches==2);
+        CHECK(action(legacyCmd,0) && fs::u8path(script)==legacy/"Personal"/"Local test.lua");
+        CHECK(launches==3);
+        auto nested=GetSubMenu(m,position(m,"Nested"));
+        click(nested,"Test");CHECK(executed==123);
+        int stale=GetMenuItemID(m,position(m,"Local"));
         fs::remove(personal/"Local.lua");
-        click(m,"Local");CHECK(launches==2);
-        click(m,"Refresh Actions");redraw();CHECK(position(m,"Local")==-1);
+        click(m,"Local");CHECK(launches==3);
+        refresh();CHECK(!action(stale,0) && launches==3);
+        shift(true);
+        auto divisions=GetSubMenu(m,position(m,"Edit Divisions"));CHECK(divisions);
+        auto group=GetSubMenu(divisions,position(divisions,"My group"));CHECK(group);
+        reply="Inside";click(group,"+ Add Folder...");redraw();
+        CHECK(fs::is_directory(user/"Divisions"/"My group"/"Inside"));
+        CHECK(position(m,"Inside")>=0);
+        shift(false);CHECK(position(m,"Inside")==-1);
+        fs::rename(user,temp/"user-away");
+        fs::rename(legacy,temp/"legacy-away");
+        refresh();CHECK(separators()==4);
+        fs::rename(package,temp/"package-away");
+        fs::rename(factory,temp/"factory-away");
+        refresh();CHECK(separators()==2 && position(m,"+ Add Action...")==-1);
+        shift(true);CHECK(separators()==3 && position(m,"+ Add Folder...")>=0);
+        reply="First";click(m,"+ Add Folder...");redraw();
+        CHECK(fs::is_directory(personal/"First") && position(m,"First")>=0);
+        shift(false);CHECK(position(m,"First")==-1 && separators()==2);
+        ofstream(personal/"Only.lua")<<"-- user";
+        ofstream(personal/"Missing.n2naction")<<"_NOT_AVAILABLE";
+        ofstream(personal/fs::u8path(u8"Caf\u00e9.lua"))<<"-- unicode";
+        refresh();CHECK(position(m,"Only")>=0 && separators()==3);
         CHECK(GetMenuState(popup,1234,MF_BYCOMMAND)&MF_GRAYED);
+        int beforeMissing=msgCount;
+        click(m,"Missing");CHECK(msgCount==beforeMissing+1);
+        bool foundUnicode=false;
+        for(int i=0;i<GetMenuItemCount(m);++i) {
+            wchar_t buf[64]{};
+            GetMenuStringW(m,i,buf,64,MF_BYPOSITION);
+            if(wstring(buf)==L"Caf\u00e9") foundUnicode=true;
+        }
+        CHECK(foundUnicode);
+        InsertMenuA(m,position(m,"Only"),MF_BYPOSITION|MF_STRING,1222,"Other extension");
+        shift(true);CHECK(position(m,"Other extension")>=0);
         puts("PASS: menu discovery, nested scripts, folder creation, action selection and refresh");
+    }
+    if(!limited && !baseline) {
+        ofstream(scripts/"Notes2Numbers"/"numbers2notes_drum_sync.lua")<<"-- test";
+        active=project(0);playing=0;slot=6;now+=2;
+        CHECK(api("RefreshRegistryNow"));timer();CHECK(drumRuns==0);
+        playing=1;
+        auto tick=[&](double elapsed,int runs){now+=elapsed;timer();CHECK(drumRuns==runs);};
+        drumMap="Drum8 - Scroll 1.txt";tick(.51,0);
+        drumMap="Drum8 - Scroll 2.txt";tick(.33,0);
+        drumMap="Drum8 - Live.txt";tick(.29,0);tick(.38,0);
+        drumLoadTime=2;tick(.13,1);drumLoadTime=0;
+        drumMap="Drum8 - Skipped.txt";tick(.11,1);
+        drumMap="Drum8 - Final.txt";tick(.27,1);tick(.55,1);tick(.45,1);
+        tick(.13,2); // 1.51 seconds since the slow worker returned
+        drumMap="Drum8 - Cancel.txt";tick(.12,2);
+        drumMap="Drum8 - Final.txt";tick(.25,2);tick(1.3,2);
+        drumMap="Drumtastic - Rock.txt";tick(.51,2);tick(.51,3);
+        tick(.51,3);
+        drumMap="Drum8 - Final.txt";
+        tick(.51,3);playing=0;tick(.51,3);
+        playing=1;drumMap="Drumtastic - Blues.txt";
+        tick(.51,3);tick(.51,4);
+        playing=2;tick(.51,4);
+        playing=0;active=project(1);tick(.51,4);
+        active=project(0);tick(.51,5);
+        tick(.51,5);
+        const int priorUndo=undoStarts, priorDirty=dirtyCount;
+        drumPlugin="VST3i: MONSTER Drums v3 (AgusHardiman.TV) (32 out)";
+        playing=1;
+        drumMap="MONSTER Drums - [POP] 10 Teffy's Kit.txt";
+        tick(1.1,5);drumLoadTime=2;tick(.51,5);drumLoadTime=0;
+        CHECK(nativeKits==1 && activeKit=="[POP] 10 Teffy's Kit" && routeDepth==0);
+        CHECK(values["map:{102}"]==drumMap);
+        drumMap="MONSTER Drums - Scroll.txt";tick(.12,5);
+        drumMap="MONSTER Drums - Final.txt";tick(.24,5);tick(.94,5);
+        CHECK(nativeKits==1);tick(.21,5);CHECK(nativeKits==2 && activeKit=="Final");
+        for(int i=0;i<100;++i) {
+            drumMap="MONSTER Drums - Kit "+to_string(i)+".txt";
+            tick(1.1,5);tick(.51,5);
+            CHECK(nativeKits==3+i && activeKit=="Kit "+to_string(i) && routeDepth==0);
+        }
+        drumMap="MONSTER Drums - Missing.txt";tick(1.1,5);tick(.51,5);tick(2,5);
+        CHECK(undoStarts==priorUndo && dirtyCount>=priorDirty+102);
+        CHECK(nativeKits==103 && activeKit=="Kit 99" && !values[drums+"notices"].empty());
+        playing=0;
+        values["N2N_DrumMapAssociations/map:monster drums - custom"]="Other";
+        drumMap="MONSTER Drums - Custom.txt";tick(.51,5);tick(.51,6);
+        CHECK(nativeKits==103);
+        drumPlugin.clear();
+        puts("PASS: direct kit changes, cooldown, missing preset, custom association");
+        values[heart]=to_string(now);values[control+"protocol"]="1";
+        names[3]="N2N Topline Open";
+        focusedFX=3;floatingFX=true;timer();CHECK(hiddenLauncher==0);
+        toplineTrack=true;focusFlags=1;timer();CHECK(hiddenLauncher==0);
+        focusFlags=0;focusItem=0;timer();CHECK(hiddenLauncher==0);
+        focusItem=-1;focusedFX=1;timer();CHECK(hiddenLauncher==0);
+        focusedFX=3;playing=1;timer();timer();
+        CHECK(hiddenLauncher==1 && values[control+"topline_request"]=="{100}");
+        values.erase(control+"topline_request");
+        floatingFX=false;timer();CHECK(!values.count(control+"topline_request"));
+        chainFX=3;timer();CHECK(hiddenLauncher==2 && values[control+"topline_request"]=="{100}");
+        focusedFX=chainFX=-1;toplineTrack=false;playing=0;names[3]="Unfamiliar";timer();
+        puts("PASS: Topline launcher, focus, track identity, chain, floating, repeat guard");
+        puts("PASS: drum scheduler, live map, pause, cancellation, project isolation and stop");
+    }
+    if(!limited && !baseline) {
+        for(int i=0;i<10;++i) reviewIds[i].Data1=500+i;
+        active=project(1);reviewCount=4;
+        destinations={testTrack(1)};
+        auto tick=[&](){now+=1.1;CHECK(api("RefreshRegistryNow"));timer();};
+        tick();
+        auto& offer=values[review+"offer"];
+        CHECK(offer.find("|layout")!=string::npos);
+        values[review+"answer"]=offer+"|later";tick();
+        CHECK(values[review+"offer"].empty());
+        reviewCount=7;tick();
+        CHECK(values[review+"offer"].find("|midi|")!=string::npos);
+        values[review+"answer"]=values[review+"offer"]+"|connect";
+        tick();tick();
+        CHECK(addedRoutes==1 && destinations.back()==testTrack(4) && routeDepth==0);
+        CHECK(routeSettings.at("I_SRCCHAN")==-1 && routeSettings.at("I_MIDIFLAGS")==0);
+        destinations.pop_back();tick();CHECK(values[review+"offer"].empty());
+        destinations.push_back(testTrack(7));reviewCount=8;tick();
+        CHECK(values[review+"offer"].empty());
+        reviewCount=9;tick();CHECK(values[review+"offer"].find("|midi|")!=string::npos);
+        values[review+"answer"]=values[review+"offer"]+"|never";
+        tick();reviewCount=10;tick();
+        CHECK(values["DuplicateMidiV1"]=="skip" && addedRoutes==1 && values[review+"offer"].empty());
+        puts("PASS legacy offer, duplicate-only MIDI, no drum/step routing, remembered skip");
     }
     DestroyMenu(popup);
     entry(lib,nullptr);

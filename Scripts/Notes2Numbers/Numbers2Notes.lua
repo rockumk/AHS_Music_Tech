@@ -8,12 +8,19 @@
 --   On macOS, includes signed and Apple-notarized N2N Core 0.2.0.
 --   Restart REAPER after installing or updating the native extension.
 -- @provides
+--   numbers2notes_chart.lua
+--   [nomain] numbers2notes_webcast.png
 --   numbers2notes_project_state.lua
 --   numbers2notes_project_editor.lua
 --   numbers2notes_advanced_user_setup.lua
 --   numbers2notes_config.lua
+--   numbers2notes_track_review.lua
+--   numbers2notes_presets.lua
 --   numbers2notes_form.lua
 --   numbers2notes_gmem.lua
+--   [nomain] numbers2notes_drum_sync.lua
+--   numbers2notes_protection.lua
+--   numbers2notes_regions.lua
 --   numbers2notes_help.lua
 --   numbers2notes_musictheory.lua
 --   numbers2notes_songs.lua
@@ -87,7 +94,7 @@
 
 -- N2N_CORE_TRACKS_V1
 -- Stage 1 protocol: extension and Lua communicate via session-only ExtState.
--- Without N2N Core installed, the original standalone GUI behavior remains.
+-- Check Core before loading the hub or touching project state.
 local N2N_Lifecycle = {
     section = "N2N_CORE_STAGE1",
     window_section = "N2N_EDITOR_WINDOWS",
@@ -98,7 +105,36 @@ local N2N_Lifecycle = {
     last_heartbeat = -math.huge,
     published_gui = nil,
 }
-if N2N_Lifecycle.managed then
+if not N2N_Lifecycle.managed then
+    local r=reaper
+    local message="N2N Core is required. Please reinstall Numbers2Notes and restart REAPER."
+    if not r.ImGui_CreateContext then
+        r.ShowConsoleMsg(message.."\n")
+        return
+    end
+    local ctx=r.ImGui_CreateContext("Numbers2Notes - Core required")
+    local function notice()
+        local x,y=r.ImGui_Viewport_GetCenter(r.ImGui_GetMainViewport(ctx))
+        r.ImGui_SetNextWindowPos(ctx,x,y,r.ImGui_Cond_Appearing(),0.5,0.5)
+        r.ImGui_SetNextWindowSize(ctx,420,0,r.ImGui_Cond_Always())
+        r.ImGui_PushStyleColor(ctx,r.ImGui_Col_WindowBg(),0x2E3440FF)
+        r.ImGui_PushStyleColor(ctx,r.ImGui_Col_Text(),0xFFFFFFFF)
+        r.ImGui_PushStyleColor(ctx,r.ImGui_Col_Button(),0x345C82FF)
+        r.ImGui_PushStyleColor(ctx,r.ImGui_Col_ButtonHovered(),0x436E99FF)
+        r.ImGui_PushStyleColor(ctx,r.ImGui_Col_ButtonActive(),0x294B70FF)
+        local visible,open=r.ImGui_Begin(ctx,"Numbers2Notes",true,r.ImGui_WindowFlags_NoCollapse())
+        if visible then
+            r.ImGui_TextWrapped(ctx,message)
+            if r.ImGui_Button(ctx,"Close",-1,28) then open=false end
+            r.ImGui_End(ctx)
+        end
+        r.ImGui_PopStyleColor(ctx,5)
+        if open then r.defer(notice) end
+    end
+    r.defer(notice)
+    return
+end
+do
     local request = reaper.GetExtState(N2N_Lifecycle.section,"command")
     N2N_Lifecycle.gui = request ~= "start" and request ~= "close" and request ~= "quit"
     if reaper.set_action_options then reaper.set_action_options(2|4) end
@@ -142,6 +178,10 @@ local songs = require("numbers2notes_songs")
 local help = require("numbers2notes_help")
 local form = require("numbers2notes_form")
 local config = require("numbers2notes_config")
+config.snapshots = require("numbers2notes_presets")
+config.trackReview = require("numbers2notes_track_review")
+config.guard = require("numbers2notes_protection")
+config.regions = require("numbers2notes_regions")
 local gmem_export = require("numbers2notes_gmem")
 if reaper.N2N_PlaybackV1 then
     local ok,service=pcall(require,"numbers2notes_playback")
@@ -229,7 +269,16 @@ last_play_root = 0
 auidition_key_shift = 0
 audition_track = nil
 lyrics_charting_area = ""
-notes_charting_area = ""
+notes_charting_area = "" -- Existing notes remain project-only.
+N2N_Lifecycle.chart_notes = ""
+function N2N_Lifecycle.chart_notes_tag(value)
+    local escaped=(value or ""):gsub("&","&amp;"):gsub("<","&lt;"):gsub(">","&gt;")
+    return "<chart_notes>\n"..escaped.."\n</chart_notes>\n"
+end
+function N2N_Lifecycle.read_chart_notes(raw)
+    local v=raw:match("<chart_notes>\n(.-)\n</chart_notes>") or ""
+    return (v:gsub("&gt;",">"):gsub("&lt;","<"):gsub("&amp;","&"))
+end
 user_left_section_empty = false
 the_OM_fail = ""
 OM_ex_warning = ""
@@ -332,6 +381,16 @@ do
         end
         return table.concat(rows,"\n")
     end
+    -- Optional companion to the unchanged V1 recipe. Reject stale row indices
+    -- when an older Hub has edited or reordered the saved recipe.
+    local function bindings(saved)
+        local ids={}
+        for i,row in ipairs(config.track_recipe) do
+            if row.bound_guid then ids[#ids+1]=i.." "..row.bound_guid end
+        end
+        if #ids==0 then return "" end
+        return table.concat(ids,"\n").."\n\n"..saved
+    end
     local function restore(saved)
         assert(#saved < 2000000)
         local rows, base = {},0
@@ -363,6 +422,7 @@ do
         -- disturbing their original rows, clones or instrument selections.
         if base==#defaults-1 and defaults[#defaults].type==42 then
             rows[#rows+1]=copy(defaults[#defaults])
+            rows[#rows].active=false
             base=base+1
         end
         assert(base==#defaults)
@@ -381,15 +441,33 @@ do
         local ok, rows = pcall(restore,saved or "")
         if ok then
             config.track_recipe=rows
+            local _,links=reaper.GetProjExtState(project,"N2N","BuilderLinksV1")
+            local ids,recipe=links:match("^(.-)\n\n(.*)$")
+            if recipe==saved then
+                for i,guid in ids:gmatch("(%d+) ({[%x%-]+})") do
+                    if rows[tonumber(i)] then rows[tonumber(i)].bound_guid=guid end
+                end
+            end
         else
             config.track_recipe=copy(defaults)
             local _, legacy = reaper.GetProjExtState(project,"N2N","RecipeState")
             local _, cues = reaper.GetProjExtState(project,"N2N","ManualCueTrackState")
             -- Legacy positions cannot be trusted if added rows changed the row count.
             for i,tr in ipairs(config.track_recipe) do
+                if tr.type==42 and i>#legacy and (#legacy>0 or (saved or "")~="") then tr.active=false end
                 if i<=#legacy and (#legacy==#defaults or (#legacy==#defaults-1 and defaults[#defaults].type==42)) then tr.active=legacy:sub(i,i)=="1" end
                 tr.manual_cue=i<=#cues and (#cues==#defaults or (#cues==#defaults-1 and defaults[#defaults].type==42)) and cues:sub(i,i)=="1"
                 if tr.type==32 or tr.type==33 then tr.active=false end
+            end
+            -- Older projects may have tagged tracks but no saved recipe.
+            if legacy=="" and (saved or "")=="" and cues=="" then
+                local _,built=reaper.GetProjExtState(project,"N2N","SetupCompleteV1")
+                local fresh=built~="1"
+                for i=0,reaper.CountTracks(project)-1 do
+                    local _,tag=reaper.GetSetMediaTrackInfo_String(reaper.GetTrack(project,i),"P_EXT:N2N:ID","",false)
+                    if tag and tag~="" then fresh=false;break end
+                end
+                if fresh then config.addDelayReturn(config.track_recipe,copy) end
             end
         end
         last_saved=snapshot()
@@ -399,6 +477,10 @@ do
         if not ownsSettings() then return end
         local saved=snapshot()
         if (force or saved~=last_saved) and reaper.SetProjExtState(project,"N2N","BuilderRecipeV1",saved)>0 then
+            local links=bindings(saved)
+            if links~="" then
+                assert(reaper.SetProjExtState(project,"N2N","BuilderLinksV1",links)>0,"Could not save track identities")
+            end
             last_saved=saved
         end
     end
@@ -642,51 +724,41 @@ end
 -- ________________________________________________________ PLUGIN AUDIT SYSTEM
 
 function Check_Plugins_On_Startup()
-    reaper.PreventUIRefresh(1)
-
-    local missing_log = {}
-    local missing_count = 0
-
-    -- Core Engine Plugins + Bundled VSTis required for N2N to function
+    G_startup_missing_report = ""
+    -- Instantiating FX on a temporary track dirties even an empty project.
+    if not reaper.EnumInstalledFX then return false end
+    local installed = {}
+    for i=0,math.huge do
+        local ok,name,ident = reaper.EnumInstalledFX(i)
+        if not ok then break end
+        name = (name or ""):lower()
+        local file = (ident or ""):lower():gsub("\\","/"):match("([^/]+)$") or ""
+        installed[file:gsub("%.jsfx$","")] = true
+        local js = name:match("^jsi?:%s*(.+)")
+        if js then
+            installed[js] = true
+            if js:match("^padsynth %(") then installed["pad-synth"] = true end
+        end
+        local synth = name:match("^clapi?:%s*(.+)") or name:match("^vst3i:%s*(.+)")
+        if synth and (synth=="surge xt" or synth:match("^surge xt%s*%(")) then installed.surge = true end
+    end
+    if not next(installed) then return false end
+    local missing_log, missing_count = {}, 0
     local core_plugins = {
-        {name = "pad-synth", ext = ".jsfx", source = 4},
-        {name = "SwingProjectMIDI", ext = "", source = 3},
-        {name = "N2N Chooser", ext = ".jsfx", source = 3},
-        {name = "N2N Arp", ext = ".jsfx", source = 3},
-        {name = "N2N Drum Arranger", ext = ".jsfx", source = 3},
-        -- Added your bundled VSTis (Fallback strings will catch VST3 vs CLAP differences)
-        {name = "CLAP: Surge XT", fallback = "VST3i: Surge XT", ext = "", source = 8}
-        -- Drum instruments are optional; the track builder offers installed families.
+        {name="pad-synth", source=4},
+        {name="SwingProjectMIDI", source=3},
+        {name="N2N Chooser", alias="n2n_chooser", source=3},
+        {name="N2N Arp", source=3},
+        {name="N2N Drum Arranger", source=3},
+        {name="Surge XT", alias="surge", source=8}
     }
-
-    local track_idx = reaper.CountTracks(0)
-    reaper.InsertTrackAtIndex(track_idx, false)
-    local temp_track = reaper.GetTrack(0, track_idx)
-
-    for _, plug in ipairs(core_plugins) do
-        local index = reaper.TrackFX_AddByName(temp_track, plug.name, false, 1)
-
-        -- Try extension fallback
-        if index == -1 and plug.ext ~= "" then
-            index = reaper.TrackFX_AddByName(temp_track, plug.name .. plug.ext, false, 1)
-        end
-
-        -- Try alternate format fallback (e.g. VST3i instead of CLAP)
-        if index == -1 and plug.fallback then
-            index = reaper.TrackFX_AddByName(temp_track, plug.fallback, false, 1)
-        end
-
-        if index == -1 then
+    for _,plug in ipairs(core_plugins) do
+        if not installed[plug.name:lower()] and not installed[plug.alias] then
             missing_count = missing_count + 1
             local source_msg = config.pluginsources[plug.source] or "Unknown Source"
             table.insert(missing_log, "CRITICAL MISSING: '" .. plug.name .. "'\nSource: " .. source_msg)
-        else
-            reaper.TrackFX_Delete(temp_track, index)
         end
     end
-
-    reaper.DeleteTrack(temp_track)
-    reaper.PreventUIRefresh(-1)
 
     if missing_count > 0 then
         G_startup_missing_report =
@@ -759,10 +831,13 @@ Form: # I V C V C B C O]]
     end
 
     -- 2. ATTEMPT TO LOAD FILE
-    local settings = io.open(full_path, "r")
+    -- Existing projects bind their draft before considering a starting chart.
+    local project,projectPath=reaper.EnumProjects(-1,"")
+    if (projectPath and projectPath~="") or reaper.CountTracks(project)>0 or reaper.CountProjectMarkers(project)>0 then return end
+    local settings = io.open(chordchart_path.."Last_Numbers2Notes_Draft.txt","r") or io.open(full_path,"r")
 
     if settings ~= nil then
-        local readfilecontents = settings:read("*all")
+        local readfilecontents = settings:read("*all"):gsub("\r\n","\n")
         settings:close()
 
         -- Extract the sections
@@ -795,6 +870,9 @@ Form: # I V C V C B C O]]
             lyrics_charting_area = string.sub(readfilecontents, lyrics_startie + 1, lyrics_endie - 1)
         end
 
+        N2N_Lifecycle.chart_notes = N2N_Lifecycle.read_chart_notes(readfilecontents)
+        N2N_Lifecycle.include_project_notes=false
+        notes_charting_area = ""
         if notes_startie and notes_endie and notes_endie > notes_startie then
             notes_charting_area = string.sub(readfilecontents, notes_startie + 1, notes_endie - 1)
         end
@@ -845,14 +923,12 @@ function Set_Mood2Mode_Parameters(r_tonic, m_center)
         mode_val = 7 -- Locrian
     end
 
-    -- Scan all tracks in the project for JS: Mood2Mode
-    local track_count = reaper.CountTracks(0)
-    for i = 0, track_count - 1 do
-        local track = reaper.GetTrack(0, i)
-
-        -- BULLETPROOF FX FINDER
+    -- Only configured receivers belong to this render.
+    for _, row in ipairs(G_DYNAMIC_TABLE) do
+        local track = row.track_ptr
+        -- Keep skipped recipe slots in place for routing indices.
         local fx_idx = -1
-        for j = 0, reaper.TrackFX_GetCount(track) - 1 do
+        for j = 0, (track and reaper.TrackFX_GetCount(track) or 0) - 1 do
             local retval, fx_name = reaper.TrackFX_GetFXName(track, j, "")
             if retval and fx_name:find("Mood2Mode") then
                 fx_idx = j
@@ -869,16 +945,12 @@ function Set_Mood2Mode_Parameters(r_tonic, m_center)
             reaper.TrackFX_SetParam(track, fx_idx, 2, m_center)
 
             -- Param 3 = Slider 4 (White vs Black Keys)
-            -- Automatically detect based on the track name!
-            local _, tr_name = reaper.GetSetMediaTrackInfo_String(track, "P_NAME", "", false)
-            if tr_name:lower():find("black", 1, true) then
+            if row.type_id == 21 then
                 -- Use raw value: 2 = Black Keys 1
                 reaper.TrackFX_SetParam(track, fx_idx, 3, 2)
-                local actual = reaper.TrackFX_GetParam(track, fx_idx, 3)
-            else
+            elseif row.type_id == 22 then
                 -- Use raw value: 1 = White Keys
                 reaper.TrackFX_SetParam(track, fx_idx, 3, 1)
-                local actual = reaper.TrackFX_GetParam(track, fx_idx, 3)
             end
         end
     end
@@ -892,7 +964,7 @@ end
 ----------------------------------------------- CHECK OR BUILD "N2N Audition" TRACK
 function Ensure_Audition_Track_Exists()
     -- 1. Check if we already have it safely cached
-    if audition_track and reaper.ValidatePtr(audition_track, "MediaTrack*") then
+    if audition_track and reaper.ValidatePtr2(0, audition_track, "MediaTrack*") then
         return audition_track
     end
 
@@ -971,7 +1043,7 @@ end
 local font, fontsmall -- Existing monospaced chart and miniature annotation fonts.
 -- Keep the additional handle on the existing lifecycle table (Lua local limit).
 N2N_Lifecycle.ui_family = "Arial"
--- Temporary visual evaluation controls. Do not persist to project or ExtState.
+-- Interface font is a user preference shared across projects.
 N2N_Lifecycle.ui_default_family = "Arial"
 N2N_Lifecycle.ui_default_size = 14
 N2N_Lifecycle.ui_size = N2N_Lifecycle.ui_default_size
@@ -1003,6 +1075,9 @@ function N2N_Lifecycle.init_ui_fonts(context)
             end
         end
     end
+    local family=r.GetExtState("Numbers2Notes","InterfaceFamily")
+    local size=tonumber(r.GetExtState("Numbers2Notes","InterfaceSize"))
+    if L.ui_fonts[family] and L.ui_fonts[family][size] then L.ui_family,L.ui_size=family,size end
     L.ui_font = L.ui_fonts[L.ui_family] and L.ui_fonts[L.ui_family][L.ui_size]
     if not L.ui_font then
         L.ui_family,L.ui_size,L.ui_font=font_name,font_size,font
@@ -1011,9 +1086,8 @@ end
 
 function N2N_Lifecycle.draw_font_menu(context)
     local L=N2N_Lifecycle
-    if not r.ImGui_BeginMenu(context,"Font") then return end
-    r.ImGui_Text(context,"Interface only - temporary")
-    r.ImGui_Separator(context)
+    if not r.ImGui_BeginMenu(context,"Fonts") then return end
+    local previous,points=L.ui_family,L.ui_size
     for _,family in ipairs(L.ui_families) do
         local label=family==font_name and (family.." (original)") or family
         local candidate=L.ui_fonts[family][L.ui_size]
@@ -1036,6 +1110,10 @@ function N2N_Lifecycle.draw_font_menu(context)
     if r.ImGui_MenuItem(context,"Reset to default",nil,false,default~=nil) then
         L.ui_family,L.ui_size,L.ui_font=L.ui_default_family,L.ui_default_size,default
     end
+    if previous~=L.ui_family or points~=L.ui_size then
+        r.SetExtState("Numbers2Notes","InterfaceFamily",L.ui_family,true)
+        r.SetExtState("Numbers2Notes","InterfaceSize",tostring(L.ui_size),true)
+    end
     r.ImGui_EndMenu(context)
 end
 
@@ -1052,12 +1130,66 @@ function N2N_Lifecycle.foreground(color, background)
 end
 
 -- Scope chart typography to the field, not the surrounding UI.
+function N2N_Lifecycle.drawRenderFeedback()
+    local text=render_feedback or ""
+    local width=math.max(1,math.min(592,(r.ImGui_GetContentRegionAvail(ctx))))
+    r.ImGui_TextColored(ctx,verylightgray,"Render Feedback")
+    r.ImGui_SameLine(ctx)
+    if r.ImGui_SmallButton(ctx,"Copy All") then r.ImGui_SetClipboardText(ctx,text) end
+    local L=N2N_Lifecycle
+    r.ImGui_SameLine(ctx)
+    local toggle,wrap=r.ImGui_Checkbox(ctx,"Wrap##feedback",L.wrapFeedback~=false)
+    if toggle then L.wrapFeedback=wrap end
+    local bg=r.ImGui_GetStyleColor(ctx,r.ImGui_Col_FrameBg())
+    local border=r.ImGui_ChildFlags_Borders and r.ImGui_ChildFlags_Borders()
+        or r.ImGui_ChildFlags_Border and r.ImGui_ChildFlags_Border() or 0
+    r.ImGui_PushStyleColor(ctx,r.ImGui_Col_ChildBg(),bg)
+    r.ImGui_PushStyleColor(ctx,r.ImGui_Col_Text(),N2N_Lifecycle.foreground(bg,0x506070FF))
+    if r.ImGui_BeginChild(ctx,"##feedback_zone",width,598,border) then
+        r.ImGui_PushFont(ctx,font)
+        local fieldWidth=math.max(1,r.ImGui_GetContentRegionAvail(ctx)-2)
+        local columns=math.max(8,math.floor((fieldWidth-20)/math.max(1,(r.ImGui_CalcTextSize(ctx,"M")))))
+        if L.wrapFeedback==false then columns=0 end
+        -- Cache the visual line breaks. Copy All always uses the original log.
+        if L.feedbackSource~=text or L.feedbackColumns~=columns then
+            local display=text
+            if columns>0 then
+                display=text:gsub("[^\r\n]+",function(line)
+                    local parts={}
+                    while #line>columns do
+                        local ok,pos=pcall(utf8.offset,line,columns+1)
+                        if not ok or not pos then break end
+                        local prefix=line:sub(1,pos-1)
+                        local cut=prefix:match(".*()%s") or #prefix
+                        parts[#parts+1]=line:sub(1,cut)
+                        line=line:sub(cut+1)
+                    end
+                    parts[#parts+1]=line
+                    return table.concat(parts,"\n")
+                end)
+            end
+            L.feedbackSource,L.feedbackColumns,L.feedbackDisplay=text,columns,display
+            L.feedbackRows=1+select(2,display:gsub("\n",""))
+        end
+        local height=math.max(580,L.feedbackRows*r.ImGui_GetTextLineHeight(ctx)+16)
+        r.ImGui_InputTextMultiline(ctx,"##feedback_selection",L.feedbackDisplay,fieldWidth,height,r.ImGui_InputTextFlags_ReadOnly())
+        r.ImGui_PopFont(ctx)
+        if r.ImGui_SetScrollHereY and text~=N2N_Lifecycle.lastFeedback then
+            r.ImGui_Dummy(ctx,1,1)
+            r.ImGui_SetScrollHereY(ctx,1)
+            N2N_Lifecycle.lastFeedback=text
+        end
+    end
+    r.ImGui_EndChild(ctx)
+    r.ImGui_PopStyleColor(ctx,2)
+end
+
 function N2N_Lifecycle.mono_input(context, label, ...)
     local fg = N2N_Lifecycle.foreground(r.ImGui_GetStyleColor(context,r.ImGui_Col_FrameBg()),0x506070FF)
     r.ImGui_PushFont(context,font)
     r.ImGui_PushStyleColor(context,r.ImGui_Col_Text(),fg)
     local visible_label = label:sub(1,2) ~= "##"
-    if N2N_Lifecycle.draft and (label=="##header_area" or label=="##lyrics_charting_area" or label=="##notes_charting_area") then
+    if N2N_Lifecycle.draft and (label=="##header_area" or label=="##lyrics_charting_area" or label=="##notes_charting_area" or label=="##n2n_chart_notes") then
         label=label.."_"..N2N_Lifecycle.draft.epoch
     end
     local changed, value = r.ImGui_InputTextMultiline(context,visible_label and ("##"..label) or label,...)
@@ -1481,6 +1613,11 @@ local drum_catalog_revision = -1
 local drum_catalog_scanning = false
 local drum_catalog_ready = false
 
+function config.ChartIsBlank(text)
+    -- Empty section headings and the default count-in are not music.
+    return not (text or ""):gsub("%b{}",""):find("[^%s%-%[%]|]")
+end
+
 function Draw_Track_Builder_Modal()
     if is_track_builder_open and config.LoadBuilderForProject() then
         drum_catalog_revision=-1
@@ -1488,14 +1625,15 @@ function Draw_Track_Builder_Modal()
     end
     -- Consume a small in-memory snapshot; never scan preset INIs from the modal.
     if is_track_builder_open and gmem_export.RefreshDrumChoices then
-        local instruments,revision,scanning,ready = gmem_export.RefreshDrumChoices()
+        local instruments,revision,scanning,ready,byFamily = gmem_export.RefreshDrumChoices()
         drum_catalog_scanning,drum_catalog_ready=scanning,ready
         if ready and revision~=drum_catalog_revision then
             drum_catalog_revision=revision
+            config.setDrumCatalog(instruments,byFamily)
             for _,tr in ipairs(config.track_recipe) do
                 if tr.type == 31 then
                     local prev = tr.vsti_choice
-                    local family = prev and gmem_export.DrumInstrumentFamily(prev.search)
+                    local family = prev and (prev.family or gmem_export.DrumInstrumentFamily(prev.search))
                     tr.vsti_list = instruments
                     local selected
                     for _,opt in ipairs(instruments) do if family and opt.family == family then selected=opt;break end end
@@ -1601,6 +1739,7 @@ function Draw_Track_Builder_Modal()
                 -- DYNAMIC TEXT REPLACEMENT: Swap <TYPE SELECT> with the active radio button choice
                 local display_label = tr.ItemLabel or ("Type " .. tostring(tr.type))
                 if tr.type==31 then display_label="N2N Drum Arranger" end
+                if tr.type==30 then display_label=config.returnRole(tr.vst_choice and tr.vst_choice.selection_label).." return" end
                 if display_label:find("<TYPE SELECT>") then
                     local mode_str = (G_render_mode == 0) and "Relative" or "Absolute"
                     display_label = display_label:gsub("<TYPE SELECT>", mode_str)
@@ -1672,6 +1811,7 @@ function Draw_Track_Builder_Modal()
                                     mode = tr.mode,
                                     manual_cue = false,
                                     is_clone = true,
+                                    request_new = true,
                                     addchain = tr.addchain,
                                     IndentMIDI = tr.IndentMIDI
                                 }
@@ -1740,7 +1880,8 @@ function Draw_Track_Builder_Modal()
         reaper.ImGui_Separator(ctx)
         reaper.ImGui_Dummy(ctx, 0, 5)
 
-        if reaper.ImGui_Button(ctx, "Build Tracks & Render", 200, 35) then
+        local buildOnly=config.ChartIsBlank(chord_charting_area)
+        if reaper.ImGui_Button(ctx, buildOnly and "Build Tracks" or "Build Tracks & Render", 200, 35) then
             if drum_catalog_scanning and not drum_catalog_ready then
                 reaper.ShowMessageBox("The initial drum library listing is still being prepared. Please try Build Tracks & Render again after the listing is ready.","Numbers2Notes",0)
             else
@@ -1748,7 +1889,7 @@ function Draw_Track_Builder_Modal()
 
             is_track_builder_open = false
             reaper.ImGui_CloseCurrentPopup(ctx)
-            Start_Render_Coroutine()
+            Start_Render_Coroutine("setup")
             end
         end
 
@@ -1772,18 +1913,6 @@ function Draw_Track_Builder_Modal()
     end
 
     reaper.ImGui_PopStyleColor(ctx, 9) -- Dialog palette
-end
-
-local last_audition_validate_time = 0
-
-local function Ensure_Audition_Track_Valid()
-    local now = reaper.time_precise()
-    -- Validate at most once every 3 seconds to save CPU/prevent UI stutter
-    if now - last_audition_validate_time < 3.0 then
-        return
-    end
-    last_audition_validate_time = now
-    Ensure_Audition_Track_Exists()
 end
 
 ----------------------------------------------- STYLE COLOR MANAGER
@@ -1854,11 +1983,13 @@ do
         for i=1,32 do values[i]=tostring(groove_data[i] or 0) end
         local letters = last_charting_tab==7 and chord_charting_area_letters~=nil
         return {header=header_area or "", text=(letters and chord_charting_area_letters or chord_charting_area) or "",
-            mode=letters and 7 or 1, lyrics=lyrics_charting_area or "", notes=notes_charting_area or "",
+            mode=letters and 7 or 1, lyrics=lyrics_charting_area or "", notes=notes_charting_area or "",chart_notes=N2N_Lifecycle.chart_notes,
             groove=table.concat(values,",")..","}
     end
     local function pack(c)
-        return string.pack("<Bs4s4s4s4s4",c.mode,c.header,c.text,c.lyrics,c.notes,c.groove)
+        local data=string.pack("<Bs4s4s4s4s4",c.mode,c.header,c.text,c.lyrics,c.notes,c.groove)
+        if (c.chart_notes or "")~="" then data=data..string.pack("<s4",c.chart_notes) end
+        return data
     end
     local function checksum(s)
         local n=2166136261
@@ -1879,10 +2010,15 @@ do
         return f:close() and ok and read(path)==bytes
     end
     local function unpack_snapshot(bytes)
-        if not bytes or bytes:sub(1,4)~="N2H1" or checksum(bytes:sub(9))~=bytes:sub(5,8) then return end
+        local version=bytes and bytes:sub(1,4)
+        if (version~="N2H1" and version~="N2H2") or checksum(bytes:sub(9))~=bytes:sub(5,8) then return end
         local ok,who,mode,header,text,lyrics,notes,groove,pos=pcall(string.unpack,"<s4Bs4s4s4s4s4",bytes,9)
+        local chart_notes=""
+        if ok and version=="N2H2" then
+            ok,chart_notes,pos=pcall(string.unpack,"<s4",bytes,pos)
+        end
         if ok and pos==#bytes+1 and (mode==1 or mode==7) then
-            return {header=header,text=text,lyrics=lyrics,notes=notes,groove=groove,mode=mode},who
+            return {header=header,text=text,lyrics=lyrics,notes=notes,chart_notes=chart_notes,groove=groove,mode=mode},who
         end
     end
     local function files(dir,pattern)
@@ -1905,7 +2041,7 @@ do
     local function archive(c,who)
         local data=string.pack("<s4",who)..pack(c)
         if previous==data then return true end
-        local record="N2H1"..checksum(data)..data
+        local record=((c.chart_notes or "")=="" and "N2H1" or "N2H2")..checksum(data)..data
         r.RecursiveCreateDirectory(base,0)
         local names=snapshots()
         if names[1] and read(base.."/"..names[1])==record then previous=data;return true end
@@ -1958,15 +2094,58 @@ do
         if not header or not text then return end
         local letters=get("history_letters")
         return {header=header,text=letters or text,mode=letters and 7 or 1,lyrics=get("lyrics_charting_area") or "",
-            notes=get("notes_charting_area") or "",groove=get("groove_data") or string.rep("0,",32)}
+            chart_notes=N2N_Lifecycle.read_chart_notes(raw),notes=get("notes_charting_area") or "",groove=get("groove_data") or string.rep("0,",32)}
     end
     local function document(c)
         local numbers=c.text
         if c.mode==7 then numbers=letters_to_numbers(set_the_key(c.header),c.text) end
         local function tag(k,v) return "<"..k..">\n"..v.."\n</"..k..">\n" end
         return "<Numbers2NotesProject>\n"..tag("header_area",c.header)..tag("chord_charting_area",numbers)..
-            tag("lyrics_charting_area",c.lyrics)..tag("notes_charting_area",c.notes)..tag("groove_data",c.groove)..
+            tag("lyrics_charting_area",c.lyrics)..tag("notes_charting_area",c.notes)..N2N_Lifecycle.chart_notes_tag(c.chart_notes)..tag("groove_data",c.groove)..
             (c.mode==7 and tag("history_letters",c.text) or "").."</Numbers2NotesProject>"
+    end
+    -- Use the same verified document codec as Save As. Separate editable
+    -- recovery from the last successful render, including when closing.
+    function H.backupDocument(c)
+        c=c or current()
+        local bytes=document(c)
+        local parsed=legacy(bytes)
+        assert(parsed and pack(parsed)==pack(c),"Chart document could not be verified")
+        return bytes
+    end
+    function H.writeChart(kind)
+        local c=current()
+        local bytes=H.backupDocument(c)
+        r.RecursiveCreateDirectory(charts,0)
+        local path
+        if kind=="backup" then
+            local title=field(c.header,"Title"):gsub('[\\/:*?"<>|%c]',"-")
+            if title=="" or #title>30 then title="N2Nautobackup" end
+            local stem=charts.."/"..title..os.date(" %Y-%m-%d %H-%M-%S")
+            path=stem..".txt"
+            local index=1
+            while read(path) do
+                index=index+1
+                path=stem.." ("..index..").txt"
+            end
+        elseif kind=="draft" then
+            path=charts.."/Last_Numbers2Notes_Draft.txt"
+        else
+            assert(kind=="render")
+            path=charts.."/Last_Numbers2Notes_Chart.txt"
+        end
+        local tmp=path.."."..r.genGuid()..".tmp"
+        local previous=read(path)
+        if previous==bytes then return path end
+        assert(write(tmp,bytes),"Failed to verify chart backup")
+        if previous then assert(os.rename(path,tmp..".old"),"Cannot preserve previous chart") end
+        if not os.rename(tmp,path) then
+            if previous then os.rename(tmp..".old",path) end
+            error("Could not finalize chart file. Recovery copy at "..tmp)
+        end
+        if previous then os.remove(tmp..".old") end
+        if kind=="backup" then saved={path=path,bytes=bytes,data=pack(c)} end
+        return path
     end
     local function error_message(msg) r.MB(msg,"Numbers2Notes",0) end
     local function save_as(c)
@@ -2014,6 +2193,9 @@ do
         return ok
     end
     function H.reset(mode)
+        N2N_Lifecycle.confirm_web=nil
+        N2N_Lifecycle.include_project_notes=false
+        N2N_Lifecycle.chart_message=nil
         last_charting_tab=mode
         H.goto_tab=mode
         for _,state in pairs(chart_editors) do
@@ -2023,7 +2205,19 @@ do
         end
     end
     H.draftOwner=project
-    function H.attachDraft(mode)
+    function H.lastEditorChart()
+        for _,file in ipairs({"Last_Numbers2Notes_Draft.txt","Last_Numbers2Notes_Chart.txt"}) do
+            local raw=read(charts.."/"..file)
+            local c=legacy(raw)
+            if c and c.text:find("%S") then
+                c.numbers=raw:gsub("\r\n","\n"):match("<chord_charting_area>\n(.-)\n</chord_charting_area>")
+                c.letters=c.mode==7 and c.text or ""
+                return c
+            end
+        end
+    end
+    function H.attachDraft(mode,starter)
+        H.starter=starter and pack(current()) or nil
         owner=project()
         saved,selected=nil,nil
         H.reset(mode)
@@ -2059,7 +2253,8 @@ do
         selected.values=values
         selected.preview=selected.header.."\n\n"..selected.text
         if selected.lyrics~="" then selected.preview=selected.preview.."\n\nLyrics\n"..selected.lyrics end
-        if selected.notes~="" then selected.preview=selected.preview.."\n\nNotes\n"..selected.notes end
+        if selected.chart_notes~="" then selected.preview=selected.preview.."\n\nChart Notes\n"..selected.chart_notes end
+        if selected.notes~="" then selected.preview=selected.preview.."\n\nProject Notes\n"..selected.notes end
     end
     local function rebuild(preferred_path)
         H.refresh=false
@@ -2111,8 +2306,264 @@ do
         end
         return label.."â€¦"
     end
+    local function empty_template(c)
+        if c.lyrics:find("%S") or c.notes:find("%S") or (c.chart_notes or ""):find("%S") then return false end
+        for v in c.groove:gmatch("[^,]+") do if tonumber(v)~=0 then return false end end
+        local header=c.header:gsub("%s","")
+        local text=c.text:gsub("%s","")
+        local base="Title:Writer:BPM:Key:Swing:Form:"
+        if text=="" then return header=="" or header==base end
+        return text=="{#}--{I}{V}{C}{B}{O}" and
+            (header==base.."#IVCVCCO" or header==base.."#IVCVCBCO" or header==base.."IVCVCBCO")
+    end
     local function needs_save()
-        return not saved or saved.data~=pack(current()) or read(saved.path)~=saved.bytes
+        local live=current()
+        if H.starter==pack(live) or empty_template(live) then return false end
+        if saved and saved.data==pack(live) and read(saved.path)==saved.bytes then return false end
+        -- Reopening a project loses the in-memory receipt. Verify the last render on disk.
+        local rendered=legacy(read(charts.."/Last_Numbers2Notes_Chart.txt"))
+        if not rendered then return true end
+        -- REAPER can restore integer groove values as floats.
+        local function normalized(c)
+            c.groove=c.groove:gsub("([^,]+),",function(v)
+                local n=tonumber(v)
+                return (n and math.tointeger(n) or v)..","
+            end)
+            return pack(c)
+        end
+        return normalized(rendered)~=normalized(live)
+    end
+    -- Compare the musical input, independent of chart files and the active editor tab.
+    local renderKey="RenderedChartV1"
+    local cachedHeader,cachedNumbers,cachedSignature
+    local groove={}
+    local function signature(header,numbers)
+        local changed=header~=cachedHeader or numbers~=cachedNumbers
+        for i=1,32 do
+            local value=groove_data[i] or 0
+            if groove[i]~=value then groove[i]=value; changed=true end
+        end
+        if changed then
+            cachedHeader,cachedNumbers=header,numbers
+            local bytes=string.pack("<s4s4"..string.rep("d",32),header:gsub("\r\n","\n"),
+                numbers:gsub("[ \t]+"," "):gsub("\r\n","\n"),table.unpack(groove))
+            local first=string.unpack("<I4",checksum(bytes))
+            local second=string.unpack("<I4",checksum(bytes:reverse()))
+            cachedSignature=("%d-%08x-%08x"):format(#bytes,first,second)
+        end
+        return cachedSignature
+    end
+    function H.rememberRender(project,input)
+        H.starter=nil
+        local id=signature(input.header or "",input.raw or "")
+        assert(r.SetProjExtState(project,"N2N",renderKey,id)>0,"Could not record the rendered chart")
+    end
+    local prevHeader,prevLetters,converted
+    function H.updateNeeded()
+        local _,prior=r.GetProjExtState(0,"N2N",renderKey)
+        if not prior or prior=="" then return false end
+        local header,numbers=header_area or "",chord_charting_area or ""
+        if last_charting_tab==7 and chord_charting_area_letters then
+            if prevHeader~=header or prevLetters~=chord_charting_area_letters then
+                prevHeader,prevLetters=header,chord_charting_area_letters
+                converted=letters_to_numbers(set_the_key(header),prevLetters)
+            end
+            numbers=converted
+        end
+        local id=signature(header,numbers)
+        return prior~=id,id
+    end
+    function H.updateButton(width,height)
+        local highlight=not render_co and H.updateNeeded()
+        if highlight then
+            -- A gentle four-second cycle. Keep the label fully opaque.
+            local t=0.5-0.5*math.cos(r.time_precise()*math.pi/2)
+            local color=0x984208FF+(math.floor(22*t+0.5)<<24)+(math.floor(14*t+0.5)<<16)
+            r.ImGui_PushStyleColor(ctx,r.ImGui_Col_Text(),0xFFFFFFFF)
+            r.ImGui_PushStyleColor(ctx,r.ImGui_Col_Button(),color)
+            r.ImGui_PushStyleColor(ctx,r.ImGui_Col_ButtonHovered(),0xB45409FF)
+            r.ImGui_PushStyleColor(ctx,r.ImGui_Col_ButtonActive(),0x803504FF)
+        end
+        local clicked=r.ImGui_Button(ctx,"Update",width,height)
+        if highlight then r.ImGui_PopStyleColor(ctx,4) end
+        if clicked then Action_Update() end
+    end
+    function H.afterLoad()
+        H.loadedProject=r.EnumProjects(-1,"")
+    end
+    function H.offerUpdate()
+        local title="Update arrangement?"
+        local project=r.EnumProjects(-1,"")
+        if H.loadedProject then
+            local target=H.loadedProject
+            H.loadedProject=nil
+            if target==project and not render_co then
+                local changed,id=H.updateNeeded()
+                if changed then
+                    H.offer={project=project,id=id}
+                    r.ImGui_OpenPopup(ctx,title)
+                end
+            end
+        end
+        if H.offer and r.ImGui_BeginPopupModal(ctx,title,nil,r.ImGui_WindowFlags_AlwaysAutoResize()) then
+            local changed,id=H.updateNeeded()
+            local valid=project==H.offer.project and changed and id==H.offer.id and not render_co
+            local update,keep=false,false
+            if valid then
+                r.ImGui_Text(ctx,"The loaded chart differs from the last render.")
+                update=r.ImGui_Button(ctx,"Update Arrangement")
+                r.ImGui_SameLine(ctx)
+                keep=r.ImGui_Button(ctx,"Load Chart Only")
+            end
+            if not valid or update or keep then
+                H.offer=nil
+                r.ImGui_CloseCurrentPopup(ctx)
+            end
+            r.ImGui_EndPopup(ctx)
+            if update then Action_Update() end
+        end
+    end
+    local function patternReport(message,success)
+        if success and H.patternProgress then
+            H.patternProgress.complete=r.time_precise()+2
+        else H.patternProgress=nil end
+        render_feedback=(render_feedback or "").."\n"..message.."\n"
+        config.select_render=true
+        if charting_tab_mode==8 then H.goto_tab=last_charting_tab==7 and 7 or 1 end
+    end
+    local function prepareChart(bytes)
+        local c=assert(legacy(bytes),"Unreadable backup chart.")
+        local values={}
+        for v in c.groove:gmatch("([^,]+),") do
+            local n=tonumber(v)
+            assert(n and n==n and math.abs(n)<math.huge,"Invalid chart groove.")
+            values[#values+1]=n
+        end
+        assert(#values==32 and not c.groove:find(",,",1,true) and c.groove:sub(-1)==",","Incomplete chart groove.")
+        local numbers=assert(bytes:gsub("\r\n","\n"):match("<chord_charting_area>\n(.-)\n</chord_charting_area>"))
+        local before=H.backupDocument()
+        return function()
+            assert(before==H.backupDocument(),"Chart changed during restore. The current chart was kept.")
+            assert(H.capture(),"Could not save current chart to History.")
+            -- The bank service runs before draft.begin. Apply inside the editor
+            -- frame so Core observes the change under the original session.
+            H.restored={stamp=r.GetExtState("N2N_CORE_DRAFT_V1","context"),apply=function()
+                header_area,lyrics_charting_area,notes_charting_area=c.header,c.lyrics,c.notes
+                N2N_Lifecycle.chart_notes=c.chart_notes or ""
+                chord_charting_area_letters=c.mode==7 and c.text or nil
+                chord_charting_area=numbers
+                for i=1,32 do groove_data[i]=values[i] end
+                H.reset(c.mode)
+                H.starter=nil
+                H.refresh=true
+                H.capture()
+            end}
+            N2N_Lifecycle.gui=true
+        end
+    end
+    local function currentSession(stamp)
+        return r.N2N_DraftContextV1() and stamp==r.GetExtState("N2N_CORE_DRAFT_V1","context")
+    end
+    function H.patternFrame()
+        if H.restored then
+            local pending=H.restored
+            H.restored=nil
+            if currentSession(pending.stamp) then pending.apply()
+            else patternReport("Project changed. Chart was not applied.") end
+        end
+        local request=H.patternRequest
+        if not request then return end
+        H.patternRequest=nil
+        local action,stamp=request:match("^patterns:(%a+):(%d+/%d+)$")
+        if not action or not currentSession(stamp) then return patternReport("Project changed. Please try again.") end
+        if gmem_export.BackupRunning or render_co or is_track_builder_open or H.patternReview then
+            return patternReport("Finish the current operation before starting another.")
+        end
+        if r.GetPlayStateEx(0)~=0 then return patternReport("Stop playback before backing up or restoring patterns.") end
+        local chart=action=="backupchart" or action=="restorechart"
+        config.select_render=true
+        if charting_tab_mode==8 then H.goto_tab=last_charting_tab==7 and 7 or 1 end
+        H.patternProgress=nil
+        if action=="backup" or action=="backupchart" then
+            H.patternProgress={progress=true,title=chart and "Back Up All Patterns and Chart" or "Back Up All Patterns"}
+            gmem_export.BackUpPatterns(chart and H.backupDocument or nil,patternReport)
+        elseif action=="restore" or action=="restorechart" then
+            local ready,why=gmem_export.PatternDestinations()
+            if not ready then
+                H.patternReview={stamp=stamp,title="N2N sequencer tracks",message=tostring(why),choices={{"Close",2}},notice=true}
+                return patternReport(tostring(why))
+            end
+            local dir=r.GetResourcePath().."/Data/Numbers2Notes/Pattern Backups/"
+            local files={}
+            r.EnumerateSubdirectories(dir,-1)
+            local i=0
+            while true do
+                local folder=r.EnumerateSubdirectories(dir,i)
+                if not folder then break end
+                i=i+1
+                local root=dir..folder.."/"
+                if not folder:match("%.partial$") and r.file_exists(root.."Manifest.tsv")
+                    and (not chart or r.file_exists(root.."Chart.txt")) then files[#files+1]=folder end
+            end
+            table.sort(files,function(a,b)
+                local function date(s) return s:match("%d%d%d%d%-%d%d%-%d%d %d%d%-%d%d%-%d%d") or "" end
+                if date(a)==date(b) then return a>b end
+                return date(a)>date(b)
+            end)
+            H.patternReview={stamp=stamp,dir=dir,files=files,chart=chart,
+                title=chart and "Restore All Patterns and Chart" or "Restore Pattern Backup",
+                message=#files>0 and "Choose a backup to review." or "No matching backups here. Browse for Manifest.tsv.",
+                choices={{"Review Backup",6},{"Browse...",8},{"Cancel",2}}}
+        end
+    end
+    function H.patternDialog()
+        local q=H.patternReview or H.patternProgress
+        if not q then return end
+        local x,y=r.ImGui_GetWindowPos(ctx)
+        local w,h=r.ImGui_GetWindowSize(ctx)
+        q.parentX,q.parentY=x+w/2,y+h/2
+        if q.progress then
+            if q.complete and r.time_precise()>=q.complete then H.patternProgress=nil;return end
+            gmem_export.DrawPatternDialog(q)
+            return
+        end
+        if not currentSession(q.stamp) then
+            H.patternReview=nil
+            return patternReport("Project changed. Restore cancelled.")
+        end
+        local done,answer=gmem_export.DrawPatternDialog(q)
+        if not done then return end
+        if answer==2 then
+            H.patternReview=nil
+            if q.notice then return end
+            return patternReport("Restore cancelled.")
+        end
+        if q.files then
+            if answer==8 then
+                local called,ok,path=pcall(gmem_export.BrowsePatternBackup,q.dir)
+                if not called then q.message=tostring(ok);return end
+                if not ok or not path or path=="" then return end
+                q.path=path
+            elseif q.selection then q.path=q.dir..q.selection.."/Manifest.tsv"
+            else return end
+            local ok,plan=pcall(gmem_export.ReviewPatternBackup,q.path,q.chart)
+            if not ok then q.message=tostring(plan);patternReport(q.message);return end
+            q.files=nil
+            q.plan=plan
+            q.message=q.path:gsub("\\","/"):match("([^/]+)/Manifest%.tsv$") or q.path
+            q.message=q.message.."\n\nChoose a destination for each saved track. Only selected tracks will change. Saved modes and kits will be loaded."..
+                (q.chart and "\nThe editable chart will also be replaced. Press F8 later to update the arrangement." or "\nYour chart stays as it is.")..
+                "\nN2N will create a recovery copy first."
+            q.choices={{q.chart and "Load Selected Patterns and Chart" or "Load Selected Patterns",6},{"Cancel",2}}
+        elseif answer==6 then
+            H.patternReview=nil
+            q.progress=true
+            q.restore=true
+            q.title="Loading selected patterns"
+            H.patternProgress=q
+            gmem_export.BackUpPatterns(q.chart and H.backupDocument or nil,patternReport,
+                {path=q.path,plan=q.plan,prepareChart=q.chart and prepareChart or nil})
+        end
     end
     local function load_chart(c)
         if not c or render_co then return end
@@ -2131,10 +2582,12 @@ do
             numbers=value
         end
         header_area,lyrics_charting_area,notes_charting_area=c.header,c.lyrics,c.notes
+        N2N_Lifecycle.chart_notes=c.chart_notes or ""
         chord_charting_area_letters=c.mode==7 and c.text or nil
         chord_charting_area=numbers
         for i=1,32 do groove_data[i]=c.values[i] end
         H.reset(c.mode)
+        H.afterLoad()
         H.refresh=true
         H.capture()
     end
@@ -2143,6 +2596,12 @@ do
         local clicked=r.ImGui_Button(ctx,label)
         if not enabled then r.ImGui_EndDisabled(ctx) end
         return enabled and clicked
+    end
+    local function historyTip(text)
+        r.ImGui_PushStyleColor(ctx,r.ImGui_Col_Text(),0x000000FF)
+        r.ImGui_PushStyleColor(ctx,r.ImGui_Col_PopupBg(),0xF2F5F8FF)
+        r.ImGui_SetTooltip(ctx,text)
+        r.ImGui_PopStyleColor(ctx,2)
     end
     function H.draw()
         if H.refresh then rebuild() end
@@ -2192,13 +2651,21 @@ do
             r.ImGui_PushStyleColor(ctx,r.ImGui_Col_HeaderActive(),0x284A69FF)
             if r.ImGui_BeginChild(ctx,"##HistoryResults",0,0,0) then
                 local width=r.ImGui_GetContentRegionAvail(ctx)-12
+                local moved=false
+                if #list>0 and r.ImGui_IsWindowFocused(ctx) then
+                    local delta=r.ImGui_IsKeyPressed(ctx,r.ImGui_Key_DownArrow(),true) and 1
+                        or r.ImGui_IsKeyPressed(ctx,r.ImGui_Key_UpArrow(),true) and -1 or 0
+                    local nextIndex=math.max(1,math.min(#list,index+delta))
+                    if nextIndex~=index then choose(nextIndex); moved=true end
+                end
                 for i,entry in ipairs(list) do
                     r.ImGui_PushID(ctx,entry.path)
                     local label=fit_label(entry.name,width)
                     if entry.stamp then label=label.."\n"..entry.stamp end
                     if r.ImGui_Selectable(ctx,label.."##history_file",i==index) then choose(i) end
+                    if moved and i==index and not r.ImGui_IsItemVisible(ctx) then r.ImGui_SetScrollHereY(ctx,.5) end
                     if r.ImGui_IsItemHovered(ctx) then
-                        r.ImGui_SetTooltip(ctx,entry.name..(entry.stamp and "\n"..entry.stamp or "").."\n"..entry.path)
+                        historyTip(entry.name..(entry.stamp and "\n"..entry.stamp or "").."\n"..entry.path)
                     end
                     r.ImGui_PopID(ctx)
                 end
@@ -2217,7 +2684,7 @@ do
             local entry=list[index]
             local width=r.ImGui_GetContentRegionAvail(ctx)
             r.ImGui_TextColored(ctx,0xECEFF4FF,entry and fit_label(entry.name,width-4) or "Chart Preview")
-            if entry and r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx,entry.path) end
+            if entry and r.ImGui_IsItemHovered(ctx) then historyTip(entry.path) end
             r.ImGui_TextColored(ctx,0xD2DCE6FF,entry and (entry.stamp or "Saved file") or "Select a chart to preview")
             r.ImGui_Separator(ctx)
             local empty=entry and "This file could not be read. Try another chart." or
@@ -2355,7 +2822,7 @@ function N2N_Lifecycle.hide_gui()
     if N2N_Lifecycle.opened then
         History.capture()
         pcall(config.SaveBuilderForProject)
-        local ok,err=pcall(SaveLastNumbers2NotesChart)
+        local ok,err=pcall(History.writeChart,"draft")
         if not ok then r.ShowConsoleMsg("N2N chart save: "..tostring(err).."\n") end
     end
     N2N_Lifecycle.opened=false
@@ -2490,9 +2957,7 @@ local function Draw_Sticky_Mini_Chord_Bar(context)
             local root_val = musictheory.root_table[current_root] or 0
             local total_shift = (root_val + audition_key_shift) % 12
 
-            if audition_track and reaper.ValidatePtr(audition_track, "MediaTrack*") then
-                reaper.SetMediaTrackInfo_Value(audition_track, "B_MUTE", 0)
-            end
+            Begin_N2N_Audition()
 
             for _, v in pairs(tones) do
                 local pitch = (v + total_shift > 10) and (60 + total_shift + v - 12) or (60 + total_shift + v)
@@ -2528,22 +2993,22 @@ function Action_SetupAndRender()
 end
 
 function Action_Update()
+    if render_co then return end
     config.LoadBuilderForProject()
+    -- A recipe may be saved simply by editing or cancelling the builder.
+    -- Only a completed setup or live tagged tracks establish a built project.
+    local _,built=reaper.GetProjExtState(0,"N2N","SetupCompleteV1")
+    if built~="1" then
+        Scan_Existing_Tracks()
+        if not next(FOUND_TRACKS) then
+            return Action_SetupAndRender()
+        end
+    end
     if last_charting_tab == 7 then
         local cur_key = set_the_key(header_area)
         chord_charting_area = letters_to_numbers(cur_key, chord_charting_area_letters)
     end
-    local has_active_tracks = false
-    for _, tr in ipairs(config.track_recipe) do
-        if tr.active then has_active_tracks = true break end
-    end
-
-    if has_active_tracks then
-        if not render_co then Start_Render_Coroutine() end
-    else
-        is_track_builder_open = true
-        track_builder_was_open = false
-    end
+    Start_Render_Coroutine("update")
 end
 
 function Jump_To_Region_Index(target_idx, target_name, measure_offset)
@@ -2575,7 +3040,7 @@ function Jump_To_Region_Index(target_idx, target_name, measure_offset)
     
     -- STRATEGY A: Exact Name Match (e.g., "Chorus 2")
     for i = 0, total - 1 do
-        local retval, isrgn, pos, rgnend, name = reaper.EnumProjectMarkers3(0, i)
+        local retval, isrgn, pos, rgnend, name = config.regions.enum(0, i)
         if isrgn and name:lower() == exact_search_name:lower() then
             target_pos = pos; break
         end
@@ -2585,7 +3050,7 @@ function Jump_To_Region_Index(target_idx, target_name, measure_offset)
     if not target_pos then
         local instance_count = 0
         for i = 0, total - 1 do
-            local retval, isrgn, pos, rgnend, name = reaper.EnumProjectMarkers3(0, i)
+            local retval, isrgn, pos, rgnend, name = config.regions.enum(0, i)
             if isrgn and name:lower():match("^" .. expanded_name:lower()) then
                 instance_count = instance_count + 1
                 if instance_count == target_instance then
@@ -2599,7 +3064,7 @@ function Jump_To_Region_Index(target_idx, target_name, measure_offset)
     if not target_pos then
         local current_region_idx = 0
         for i = 0, total - 1 do
-            local retval, isrgn, pos, rgnend, name = reaper.EnumProjectMarkers3(0, i)
+            local retval, isrgn, pos, rgnend, name = config.regions.enum(0, i)
             if isrgn then
                 current_region_idx = current_region_idx + 1
                 if current_region_idx == target_idx then
@@ -2747,7 +3212,278 @@ do
     end
 end
 
+-- N2N chart preview. Build a disposable parser state, without running the track renderer.
+function N2N_PrintChartData(header,source,letters)
+    local function field(name,default)
+        local s=("\n"..header):match("\n"..name..":[ \t]*([^\r\n]*)")
+        return s and s:match("%S") and s:match("^%s*(.-)%s*$") or default
+    end
+    local key=field("Key","C")
+    local top,den=set_the_time_sig(header.."\n")
+    assert(top>0 and den>0,"Invalid meter")
+    local song={title=field("Title","Untitled"),writer=field("Writer",""),key=key,
+        swing=field("Swing",""),chartNotes=N2N_Lifecycle.chart_notes or "",
+        tempo=field("BPM",""),top=top,den=den,letters=letters,sections={},warnings={}}
+    if not field("Key") then table.insert(song.warnings,"No key entered. Assuming C.") end
+    local expanded,err=form.process_the_form(header.."\n",(source:gsub("%^%^","~")))
+    if err and err:find("missing in the Chart",1,true) then error(err,0) end
+    if err and err:find("no defined sections") then table.insert(song.warnings,"No sections found. Using written order.") end
+    local scope=setmetatable({progression=expanded.." ",measure="",splitbar=false,
+        chord_table={},measuremultiplelist={},G_time_signature_top=top,G_ticks_per_measure=den,
+        pdc_current_chord=""},{__index=_ENV})
+    local _,problem=orgainize_input_into_bars("",scope)
+    assert(problem=="",problem)
+    local section,change
+    local function add(name)
+        section={name=name,bars={}}
+        table.insert(song.sections,section)
+    end
+    local function unfold(record,duration,out,depth)
+        assert(depth<24,"Too many nested groups")
+        local token=record[4]
+        if token:sub(1,1)=="=" and record[1]==0 then
+            local cmd=token:sub(2)
+            if musictheory.key_table[cmd] then key=cmd end
+            change=(change and change.." " or "")..cmd
+        elseif record[1]==1 then
+            assert(select(2,token:gsub("%(",""))==select(2,token:gsub("%)","")),"Unbalanced parentheses")
+            local parts,n,total,msg=process_data_chunks({},0,token.." ",0,"",scope)
+            assert(msg=="" and total>0,"Check split measure ["..token.."]")
+            for _,part in ipairs(parts) do
+                local w=tonumber(part[2])
+                assert(w and w>=0,"Invalid duration in "..token)
+                unfold(part,duration*w/total,out,depth+1)
+            end
+        else
+            local push=token:match("^<%.") or token:match("^2?[tT]<") or token:match("^<<?") or ""
+            local ch=token:sub(#push+1)
+            local bass=ch:match("/([^/]+)$")
+            local root=ch:gsub("/[^/]+$","")
+            local function convert(v)
+                if not musictheory.key_table[key] then return v end
+                if letters then return letters_to_numbers(key,v) end
+                return numbers_to_letters(key,v)
+            end
+            local alt=convert(root)..(bass and "/"..convert(bass) or "")
+            table.insert(out,{num=letters and alt or ch,letter=letters and ch or alt,
+                length=duration,push=push,change=change})
+            change=nil
+        end
+    end
+    local count=0
+    for i=1,scope.chord_splitsection_count do
+        local rec=assert(scope.chord_table[i],"Invalid measure repeat")
+        if rec[4]:sub(1,1)=="{" then
+            add(rec[4]:gsub('[{}$"]',''))
+        else
+            local notes={}
+            unfold(rec,tonumber(rec[2]),notes,0)
+            if #notes>0 then
+                if not section then add("") end
+                local span=tonumber(rec[2])
+                assert(span>=1 and span%1==0 and span<=512,"Check measure count")
+                local pos=0
+                for b=1,span do
+                    local bar={}
+                    pos=0
+                    for _,e in ipairs(notes) do
+                        local stop=pos+e.length
+                        local length=math.min(stop,b)-math.max(pos,b-1)
+                        if length>1e-8 then
+                            local f={}
+                            for k,v in pairs(e) do f[k]=v end
+                            f.length=length
+                            if pos<b-1-1e-8 then f.tie=true; f.change=nil; f.push="" end
+                            table.insert(bar,f)
+                        end
+                        pos=stop
+                    end
+                    assert(#bar>0,"Invalid empty measure")
+                    table.insert(section.bars,bar)
+                    count=count+1
+                end
+            end
+        end
+    end
+    assert(count>0,"Enter chords before opening a chart.")
+    return song
+end
+
+function N2N_ChartPanel()
+    local L=N2N_Lifecycle
+    local width=math.max(120,math.min(564,r.ImGui_GetContentRegionAvail(ctx)-8))
+    local white=0xFFFFFFFF
+    r.ImGui_PushStyleColor(ctx,r.ImGui_Col_Text(),white)
+    r.ImGui_PushStyleColor(ctx,r.ImGui_Col_FrameBg(),0x263544FF)
+    r.ImGui_PushStyleColor(ctx,r.ImGui_Col_FrameBgHovered(),0x32495FFF)
+    r.ImGui_PushStyleColor(ctx,r.ImGui_Col_FrameBgActive(),0x223445FF)
+    r.ImGui_PushStyleColor(ctx,r.ImGui_Col_Button(),0x285474FF)
+    r.ImGui_PushStyleColor(ctx,r.ImGui_Col_ButtonHovered(),0x376887FF)
+    r.ImGui_PushStyleColor(ctx,r.ImGui_Col_ButtonActive(),0x1D405CFF)
+    r.ImGui_PushStyleColor(ctx,r.ImGui_Col_Header(),0x284A69FF)
+    r.ImGui_PushStyleColor(ctx,r.ImGui_Col_HeaderHovered(),0x376887FF)
+    r.ImGui_PushStyleColor(ctx,r.ImGui_Col_HeaderActive(),0x1D405CFF)
+    r.ImGui_PushStyleColor(ctx,r.ImGui_Col_CheckMark(),white)
+    r.ImGui_Text(ctx,"Chart Notes")
+    r.ImGui_PushFont(ctx,font)
+    local h=4*r.ImGui_GetTextLineHeight(ctx)+12
+    r.ImGui_PopFont(ctx)
+    local changed,value=L.mono_input(ctx,"##n2n_chart_notes",L.chart_notes,width,h,r.ImGui_InputTextFlags_AllowTabInput())
+    if changed then L.chart_notes=value end
+    local toggled,include=r.ImGui_Checkbox(ctx,"Include Project Notes",L.include_project_notes==true)
+    if toggled then L.include_project_notes=include end
+    r.ImGui_TextWrapped(ctx,L.include_project_notes and
+        "The full Notes tab will be appended to Chart Notes in the exported file, even if you hide notes in the viewer." or
+        "Only Chart Notes will be included. The Notes tab stays private.")
+    r.ImGui_Dummy(ctx,0,6)
+    local preview=r.ImGui_Button(ctx,"Print Chart...",133,31)
+    if width>=300 then r.ImGui_SameLine(ctx) end
+    local save=r.ImGui_Button(ctx,"Save HTML Chart...",150,31)
+    r.ImGui_Dummy(ctx,0,8)
+    r.ImGui_Separator(ctx)
+    r.ImGui_TextColored(ctx,white,"Chart Webcast")
+    if L.allow_web_control==nil then
+        L.allow_web_control=r.GetExtState("Numbers2Notes","AllowWebControl")=="1"
+    end
+    local renderer=require("numbers2notes_chart")
+    local linked=renderer.linked(r)
+    local changed_control,control=r.ImGui_Checkbox(ctx,"Allow remote control in this export",L.allow_web_control==true)
+    if changed_control then
+        L.confirm_web=nil
+        L.allow_web_control=control
+        r.SetExtState("Numbers2Notes","AllowWebControl",control and "1" or "0",true)
+    end
+    local demo=r.ImGui_Button(ctx,"Preview Webcast...",160,31)
+    if width>=348 then r.ImGui_SameLine(ctx) end
+    local broadcast=r.ImGui_Button(ctx,"Save Webcast...",150,31)
+    if width>=495 then r.ImGui_SameLine(ctx) end
+    local backup=r.ImGui_Button(ctx,"Save Backup...",138,31)
+    local filename=renderer.webName(L.allow_web_control)
+    r.ImGui_Text(ctx,"Access URL")
+    r.ImGui_SameLine(ctx)
+    local detect=r.ImGui_SmallButton(ctx,"Detect")
+    if detect or not L.web_candidates then
+        L.web_candidates=renderer.detectWeb(r)
+        local manual=renderer.webBase(r.GetExtState("Numbers2Notes","WebAccessURL"))
+        if detect and L.web_candidates[1] then
+            manual=nil
+            r.DeleteExtState("Numbers2Notes","WebAccessURL",true)
+        end
+        L.web_access=manual or L.web_candidates[1] or L.web_access or ""
+    end
+    if #L.web_candidates>1 then
+        r.ImGui_SameLine(ctx)
+        if r.ImGui_BeginCombo(ctx,"##web_choices","Other addresses") then
+            for _,url in ipairs(L.web_candidates) do
+                if r.ImGui_Selectable(ctx,url,url==L.web_access) then
+                    L.web_access=url
+                    r.SetExtState("Numbers2Notes","WebAccessURL",url,true)
+                end
+            end
+            r.ImGui_EndCombo(ctx)
+        end
+    end
+    r.ImGui_SetNextItemWidth(ctx,width)
+    local edited,address=r.ImGui_InputText(ctx,"##web_access",L.web_access)
+    if edited then
+        L.web_access=address
+        r.SetExtState("Numbers2Notes","WebAccessURL",renderer.webBase(address) or "",true)
+    end
+    if #L.web_candidates==0 and L.web_access~="" then
+        r.ImGui_TextWrapped(ctx,"No address detected. Check this address against REAPER’s Access URL.")
+    end
+    local base=renderer.webBase(L.web_access)
+    if base then
+        local url=base..filename
+        if r.ImGui_SmallButton(ctx,"Copy link") then r.ImGui_SetClipboardText(ctx,url) end
+        r.ImGui_SameLine(ctx)
+        if r.ImGui_SmallButton(ctx,url) then
+            if r.CF_ShellExecute then r.CF_ShellExecute(url) else r.ImGui_SetClipboardText(ctx,url) end
+        end
+    else
+        r.ImGui_TextWrapped(ctx,"Paste the Access URL including http:// and the port. See Chart Webcast setup below.")
+    end
+    local toggle,follow=r.ImGui_Checkbox(ctx,"Link pages to F7 and F8 for this project",linked)
+    if toggle then renderer.setLinked(r,follow);linked=follow end
+    if linked then
+        r.ImGui_TextWrapped(ctx,"Renders update linked pages and Chart Notes. Included Project Notes stay as exported.")
+    else
+        r.ImGui_TextWrapped(ctx,"Updates are paused. Pages saved while unchecked stay separate.")
+    end
+    if r.ImGui_CollapsingHeader(ctx,"Chart Webcast setup") then
+        r.ImGui_TextWrapped(ctx,"1. Save Webcast to create "..filename..".\n2. Open REAPER Preferences and select Control/OSC/web.\n3. Choose Web browser interface. If missing, click Add and select Web browser interface.\n4. Enable the server, choose a port and select "..filename.." as the default interface. Configure access protection and apply settings.\n5. Click Detect. Check the address against REAPER’s Access URL. Select another address or paste the correct one if needed. Copy the link to your other device on the same trusted network.")
+        if not L.web_image or not r.ImGui_ValidatePtr(L.web_image,"ImGui_Image*") then
+            local ok,image=pcall(r.ImGui_CreateImage,script_path.."numbers2notes_webcast.png")
+            L.web_image=ok and image or nil
+        end
+        if L.web_image then
+            local w=math.min(width,559)
+            r.ImGui_Image(ctx,L.web_image,w,w*432/559)
+        end
+    end
+    if broadcast or backup then L.confirm_web=backup and "backup" or "default";broadcast=false end
+    backup=false
+    if L.confirm_web then
+        r.ImGui_TextWrapped(ctx,"Everyone with server access may see the chart and selected notes. REAPER Web can control playback. Save this webcast?")
+        local copy=L.confirm_web=="backup"
+        local exists=not copy and r.file_exists(renderer.webPath(r,L.allow_web_control))
+        local label=copy and "Choose backup file..." or (exists and "Replace " or "Save ")..filename
+        if r.ImGui_Button(ctx,label) then broadcast=true;backup=copy;L.confirm_web=nil end
+        r.ImGui_SameLine(ctx)
+        if r.ImGui_Button(ctx,"Cancel") then L.confirm_web=nil end
+    end
+    if preview or save or demo or broadcast then
+        local ok,msg=pcall(function()
+            local renderer=require("numbers2notes_chart")
+            local letters=last_charting_tab==7 and chord_charting_area_letters~=nil
+            local song=N2N_PrintChartData(header_area,letters and chord_charting_area_letters or chord_charting_area,letters)
+            if L.include_project_notes and (notes_charting_area or ""):match("%S") then
+                song.chartNotes=(song.chartNotes:match("%S") and song.chartNotes.."\n\n" or "")..notes_charting_area
+            end
+            if demo or broadcast then
+                song.studio=true
+                song.remote=broadcast
+                if broadcast then
+                    -- Capture the project tempo map at beat and chord boundaries.
+                    song.operator=L.allow_web_control==true
+                    renderer.timeline(song,r)
+                end
+            end
+            if L.include_project_notes then song.sharedNotes=notes_charting_area end
+            local result=renderer.export(song,r,save or broadcast,linked,backup)
+            return result
+        end)
+        L.chart_message=(ok and "" or "Chart error  ")..tostring(msg)
+    end
+    if L.chart_message then r.ImGui_TextWrapped(ctx,L.chart_message) end
+    r.ImGui_PopStyleColor(ctx,11)
+end
+
+-- Compare the cost of our frame with time spent waiting for REAPER to
+-- call us again. Only query the focused FX after a substantial interruption.
+function N2N_Lifecycle.nextFrame()
+    local now=reaper.time_precise()
+    N2N_Lifecycle.frameEnd=now
+    N2N_Lifecycle.frameCost=now-N2N_Lifecycle.frameStart
+    N2N_Lifecycle.wasBusy=render_co~=nil or modal_on or is_track_builder_open
+    reaper.defer(IM_GUI_Loop)
+end
 function IM_GUI_Loop()
+    local life=N2N_Lifecycle
+    life.frameStart=reaper.time_precise()
+    if life.frameEnd and not life.wasBusy and not render_co and not modal_on and
+        life.frameStart-life.frameEnd+life.frameCost>=.75 and reaper.GetTouchedOrFocusedFX then
+        local gap=life.frameStart-life.frameEnd
+        local ok,ti,item,_,fx=reaper.GetTouchedOrFocusedFX(1)
+        local tr=ok and ti>=0 and item<0 and reaper.GetTrack(0,ti)
+        if tr and fx>=0 and fx<reaper.TrackFX_GetCount(tr) then
+            local _,name=reaper.TrackFX_GetFXName(tr,fx,"")
+            if name and name:lower():find("n2n",1,true) and life.frameStart>=(life.nextDelayReport or 0) then
+                life.nextDelayReport=life.frameStart+5
+                render_feedback=(render_feedback or "")..("Pause with %s focused. N2N frame %.3f s, between frames %.3f s.\n"):format(name,life.frameCost,gap)
+            end
+        end
+    end
     N2N_Service_MIDI_Panic()
     local window_sec = "N2N_EDITOR_WINDOWS"
     local now=reaper.time_precise()
@@ -2764,7 +3500,11 @@ function IM_GUI_Loop()
         local command = r.GetExtState(N2N_Lifecycle.section,"command")
         if command~="" then
             r.DeleteExtState(N2N_Lifecycle.section,"command",false)
-            if command=="tracks" then
+            if command:match("^patterns:") then
+                N2N_Lifecycle.gui=true
+                N2N_Lifecycle.reveal=true
+                History.patternRequest=command
+            elseif command=="tracks" then
                 N2N_Lifecycle.gui=true
                 N2N_Lifecycle.select_tracks=true
                 r.SetExtState(window_sec,"numbers2notes:focus","1",false)
@@ -2814,8 +3554,11 @@ function IM_GUI_Loop()
         gmem_export.ServicePatternLibrary()
         if gmem_export.ServiceDrumPatternSets then gmem_export.ServiceDrumPatternSets() end
         if gmem_export.ServiceDrumCatalog then gmem_export.ServiceDrumCatalog() end
-        if gmem_export.ServiceDrumKitSync then gmem_export.ServiceDrumKitSync() end
-        if gmem_export.ServiceAutomaticDrumInstrument then gmem_export.ServiceAutomaticDrumInstrument() end
+        gmem_export.ServiceDrumNotices(render_co~=nil)
+        if now>=(config.nextTrackReview or 0) then
+            config.nextTrackReview=now+.25
+            if config.trackReview.check() then N2N_Lifecycle.gui=true end
+        end
     end
     -- A delayed audition mute is a service, not a drawing operation.
     if audition_mute_time and reaper.time_precise() > audition_mute_time then
@@ -2835,29 +3578,41 @@ function IM_GUI_Loop()
     end
     if not N2N_Lifecycle.gui then
         N2N_Lifecycle.publish_gui_state()
-        r.defer(IM_GUI_Loop)
+        N2N_Lifecycle.nextFrame()
         return
     end
     N2N_Lifecycle.create_gui()
     if N2N_Lifecycle.draft then
+        if render_co and config.guard.checkReview
+            and not config.guard.checkReview() then
+            render_co,modal_on=nil,false
+            if (config.buildProgress or 0)>0 then
+                render_feedback=(render_feedback or "").."Setup stopped. Completed track batches remain in Undo History.\n"
+                config.buildProgress=nil
+            end
+            if N2N_Lifecycle.draft.cancelReview then N2N_Lifecycle.draft.cancelReview() end
+            Report_Chart_Error("The project or chart changed during review. Please render again.")
+        end
         local prior_epoch = N2N_Lifecycle.draft.epoch
         N2N_Lifecycle.draft.begin()
         if N2N_Lifecycle.draft.blocked then
             N2N_Lifecycle.opened=false
             N2N_Lifecycle.gui=false
             N2N_Lifecycle.publish_gui_state()
-            if N2N_Lifecycle.managed then r.defer(IM_GUI_Loop) end
+            if N2N_Lifecycle.managed then N2N_Lifecycle.nextFrame() end
             return
         end
         if prior_epoch~=N2N_Lifecycle.draft.epoch and not is_track_builder_open then
             if config.LoadBuilderForProject() then drum_catalog_revision=-1 end
         end
     end
+    History.patternFrame()
     History.tick(now)
     N2N_Lifecycle.opened=true
     N2N_Lifecycle.publish_gui_state()
     if focus_request~="" or arranger_focus or N2N_Lifecycle.reveal then
         N2N_Lifecycle.reveal=false
+        r.ImGui_SetNextWindowCollapsed(ctx,false,r.ImGui_Cond_Always())
         r.ImGui_SetNextWindowFocus(ctx)
         Raise_N2N_Window("Numbers2Notes - Nashville Number Charts for Reaper")
     end
@@ -2884,7 +3639,9 @@ function IM_GUI_Loop()
         if r.ImGui_SetNextWindowDockID then r.ImGui_SetNextWindowDockID(ctx, 0) end
         r.ImGui_SetNextWindowSize(ctx, win_w, win_h, r.ImGui_Cond_Always())
     end
-    if feedback_tab_mode == 11 or feedback_tab_mode == 6 then
+    if feedback_tab_mode==14 and charting_tab_mode~=8 then
+        active_window_flags=active_window_flags | r.ImGui_WindowFlags_NoScrollbar() | r.ImGui_WindowFlags_NoScrollWithMouse()
+    elseif feedback_tab_mode == 11 or feedback_tab_mode == 6 then
         active_window_flags = active_window_flags | r.ImGui_WindowFlags_NoScrollWithMouse()
     end
     local visible, open =
@@ -2893,19 +3650,16 @@ function IM_GUI_Loop()
 
 
 
-    -- Safely ensure the audition track is built and mapped to the Global Variable
-    Ensure_Audition_Track_Valid()
-
     if visible then
     
     
         -- Handle global Hotkeys
         local is_shift_down = reaper.ImGui_IsKeyDown(ctx, reaper.ImGui_Mod_Shift())
 
-        if reaper.ImGui_IsKeyPressed(ctx, reaper.ImGui_Key_F7(), false) then
+        if not History.offer and reaper.ImGui_IsKeyPressed(ctx, reaper.ImGui_Key_F7(), false) then
             Action_SetupAndRender()
         end
-        if reaper.ImGui_IsKeyPressed(ctx, reaper.ImGui_Key_F8(), false) then
+        if not History.offer and reaper.ImGui_IsKeyPressed(ctx, reaper.ImGui_Key_F8(), false) then
             Action_Update()
         end
 
@@ -2951,12 +3705,13 @@ function IM_GUI_Loop()
                 ctx,
                 win_x + (win_w * 0.5),
                 win_y + (win_h * 0.5),
-                r.ImGui_Cond_Appearing(),
+                render_co and r.ImGui_Cond_Always() or r.ImGui_Cond_Appearing(),
                 0.5,
                 0.5
             )
 
-            r.ImGui_SetNextWindowSize(ctx, 720, 460, r.ImGui_Cond_Appearing())
+            local compact=render_co and G_startup_missing_report=="" and type(render_status_msg)~="table"
+            r.ImGui_SetNextWindowSize(ctx,compact and 405 or 720,compact and 0 or 460,r.ImGui_Cond_Always())
 
             if r.ImGui_BeginPopupModal(ctx, "Status:") then
                 -- ERROR STATE: Show Missing Plugins
@@ -3001,29 +3756,59 @@ function IM_GUI_Loop()
                         open = false
                     end
                 else
-                    -- NORMAL STATE: Coroutine Processing
-                    r.ImGui_Text(ctx, render_status_msg .. "       \n\n")
-
-                    -- Push the background coroutine forward 1 step per frame
-                    if render_co then
-                        if coroutine.status(render_co) ~= "dead" then
-                            local success, msg = coroutine.resume(render_co)
-                            if success then
-                                if msg then
-                                    render_status_msg = msg
+                    -- A review request suspends only preflight. No edit,
+                    -- undo block or refresh suppression spans this dialog.
+                    local answer
+                    local waiting=type(render_status_msg)=="table"
+                    if waiting then
+                        local request=render_status_msg
+                        r.ImGui_TextWrapped(ctx,request.title)
+                        r.ImGui_Separator(ctx)
+                        if request.more then
+                            -- Keep Cancel accessible even at large UI font sizes.
+                            if r.ImGui_BeginChild(ctx,"review_midi",0,-44) then
+                                r.ImGui_TextWrapped(ctx,request.detail)
+                                for _,option in ipairs(request.options) do
+                                    r.ImGui_Dummy(ctx,0,3)
+                                    if r.ImGui_Button(ctx,option[2],-1,28) then answer=option[1] end
+                                    r.ImGui_TextWrapped(ctx,option[3])
                                 end
-                            else
-                                reaper.ShowConsoleMsg("Render Error: " .. tostring(msg) .. "\n")
-                                render_co = nil
-                                modal_on = false
-                                r.ImGui_CloseCurrentPopup(ctx)
+                                if r.ImGui_SmallButton(ctx,request.expanded and "Hide details" or "Show details") then
+                                    request.expanded=not request.expanded
+                                end
+                                if request.expanded then r.ImGui_TextWrapped(ctx,request.more) end
+                                r.ImGui_EndChild(ctx)
                             end
                         else
-                            -- Coroutine finished successfully!
-                            render_co = nil
-                            modal_on = false
-                            reaper.Undo_EndBlock("Numbers2Notes: Render Chart", -1) 
+                            if r.ImGui_BeginChild(ctx,"review",0,185) then
+                                r.ImGui_TextWrapped(ctx,request.detail)
+                                r.ImGui_EndChild(ctx)
+                            end
+                            for _,option in ipairs(request.options) do
+                                if r.ImGui_Button(ctx,option[2],-1,28) then answer=option[1] end
+                            end
+                        end
+                        if r.ImGui_Button(ctx,request.cancel or "Cancel the entire render",-1,28) then answer=false end
+                    else
+                        r.ImGui_TextWrapped(ctx,render_status_msg)
+                        if config.buildProgress then
+                            r.ImGui_ProgressBar(ctx,config.buildProgress,-1,10,"")
+                        end
+                    end
+                    -- Give the first status frame time to paint. Never delay F8 or a review reply.
+                    if render_co and (waiting and answer~=nil or not waiting and now>=(config.buildReadyAt or 0)) then
+                        local success,msg=coroutine.resume(render_co,answer)
+                        if not success then
+                            reaper.ShowConsoleMsg("Render Error: "..tostring(msg).."\n")
+                            reaper.ShowMessageBox("Render stopped. "..tostring(msg):match("[^\n]+")..
+                                "\nIf an interrupted render appears in Undo History, undo it to restore the project.","Numbers2Notes",0)
+                        end
+                        if coroutine.status(render_co)=="dead" then
+                            render_co,modal_on=nil,false
+                            config.buildProgress=nil
                             r.ImGui_CloseCurrentPopup(ctx)
+                        else
+                            render_status_msg=msg or "Rendering..."
                         end
                     end
                 end
@@ -3033,7 +3818,12 @@ function IM_GUI_Loop()
             reaper.ImGui_PopStyleColor(ctx, 9) -- Dialog palette
         end
 
-        -- Always center this window when appearing
+        local draft=N2N_Lifecycle.draft
+        if draft and draft.problem then
+            r.ImGui_TextColored(ctx,0xFFD19BFF,"Chart not saved in this project ("..draft.problem.."). Use File > Save as... to keep a copy.")
+            r.ImGui_SameLine(ctx)
+            if r.ImGui_SmallButton(ctx,"Retry save") then draft.retry=true end
+        end
 
         reaper.ImGui_BeginGroup(ctx)
         reaper.ImGui_Dummy(ctx, 0, 2) -- Change '8' to make the gap bigger or smaller
@@ -3086,6 +3876,9 @@ function IM_GUI_Loop()
             r.ImGui_EndTabItem(ctx)
         end
         if charting_tab_mode~=8 then Draw_Sticky_Mini_Chord_Bar(ctx) end
+        if History.starter and charting_tab_mode~=8 then
+            r.ImGui_TextColored(ctx,0xFFCE83FF,"No chart saved in this project. Showing the last chart used. Check it before updating.")
+        end
 
         r.ImGui_EndTabBar(ctx)
 
@@ -3196,18 +3989,9 @@ function IM_GUI_Loop()
                 lyrics_charting_area = new_ly
             end
         elseif charting_tab_mode == 6 then
-            local changed_n, new_n =
-                N2N_Lifecycle.mono_input(
-                ctx,
-                "##notes_charting_area",
-                notes_charting_area,
-                685,
-                618,
-                reaper.ImGui_InputTextFlags_AllowTabInput()
-            )
-            if changed_n then
-                notes_charting_area = new_n
-            end
+            local changed,value=N2N_Lifecycle.mono_input(ctx,"##notes_charting_area",
+                notes_charting_area,685,618,r.ImGui_InputTextFlags_AllowTabInput())
+            if changed then notes_charting_area=value end
         end
 
         reaper.ImGui_EndGroup(ctx) -- THIS CLOSES THE LEFT PANEL!
@@ -3219,18 +4003,15 @@ function IM_GUI_Loop()
         end
 
         if r.ImGui_BeginMenuBar(ctx) then
-            if r.ImGui_BeginMenu(ctx, "Window") then
-                if r.ImGui_MenuItem(ctx, "Allow docking (advanced)", nil, allow_docking) then
-                    r.SetExtState("Numbers2Notes", "AllowDocking", allow_docking and "0" or "1", true)
-                end
-                r.ImGui_EndMenu(ctx)
-            end
-            if N2N_Lifecycle.playback then N2N_Lifecycle.playback.menu(ctx) end
             if r.ImGui_BeginMenu(ctx, "File") then
+                if gmem_export.LastPatternBackup and r.CF_ShellExecute and r.ImGui_MenuItem(ctx,"Open Last Pattern Backup") then
+                    r.CF_ShellExecute(gmem_export.LastPatternBackup)
+                end
                 if r.ImGui_MenuItem(ctx,"Get My Chart Back!") then History.goto_tab=8 end
                 if r.ImGui_MenuItem(ctx, "New Chart") then
                     History.capture()
                     History.reset(1)
+                    N2N_Lifecycle.chart_notes=""
                     header_area = [[Title: 
 Writer: 
 BPM: 
@@ -3285,7 +4066,7 @@ Form: I V C V C B C O]]
                     if retval then
                         local settings = io.open(selected_path, "r")
                         if settings ~= nil then
-                            local readfilecontents = settings:read("*all")
+                            local readfilecontents = settings:read("*all"):gsub("\r\n","\n")
                             settings:close()
 
                             History.capture()
@@ -3326,6 +4107,9 @@ Form: I V C V C B C O]]
                                     string.sub(readfilecontents, lyrics_startie + 1, lyrics_endie - 1)
                             end
 
+                            N2N_Lifecycle.chart_notes = N2N_Lifecycle.read_chart_notes(readfilecontents)
+        N2N_Lifecycle.include_project_notes=false
+                            notes_charting_area = ""
                             if notes_startie and notes_endie and notes_endie > notes_startie then
                                 notes_charting_area = string.sub(readfilecontents, notes_startie + 1, notes_endie - 1)
                             end
@@ -3343,8 +4127,8 @@ Form: I V C V C B C O]]
                             end
 
                             History.mark_saved(selected_path)
-                            -- 4. SYNC TO SYSTEM (Update Arp/Drums immediately)
-                            Export_Groove_To_GMEM()
+                            History.afterLoad()
+                            if not History.updateNeeded() then Export_Groove_To_GMEM() end
                         end
                     end
                 end
@@ -3356,7 +4140,7 @@ Form: I V C V C B C O]]
                     end
                     local path=Autosave()
                     History.mark_saved(path)
-                    SaveLastNumbers2NotesChart()
+                    History.writeChart("draft")
                 end
                 if r.ImGui_MenuItem(ctx, "Save as...") then History.save() end
 
@@ -3365,7 +4149,18 @@ Form: I V C V C B C O]]
                 --end
                 r.ImGui_EndMenu(ctx)
             end
-            N2N_Lifecycle.draw_font_menu(ctx)
+            if r.ImGui_BeginMenu(ctx, "Preferences") then
+                if r.ImGui_BeginMenu(ctx, "Window") then
+                    if r.ImGui_MenuItem(ctx, "Allow docking (advanced)", nil, allow_docking) then
+                        r.SetExtState("Numbers2Notes", "AllowDocking", allow_docking and "0" or "1", true)
+                    end
+                    r.ImGui_EndMenu(ctx)
+                end
+                if N2N_Lifecycle.playback then N2N_Lifecycle.playback.menu(ctx) end
+                N2N_Lifecycle.draw_font_menu(ctx)
+                config.trackReview.menu(ctx)
+                r.ImGui_EndMenu(ctx)
+            end
             --[[if r.ImGui_BeginMenu(ctx, "Edit") then
                 if r.ImGui_MenuItem(ctx, "Select All") then             -- MENU ITEMS
                     r.ShowConsoleMsg("Selecting...\n")
@@ -3426,14 +4221,20 @@ Form: I V C V C B C O]]
                 r.ImGui_EndMenu(ctx)
             end
       ]]
+            if History.updateNeeded() then
+                r.ImGui_TextColored(ctx,0x800018FF,"Update Needed")
+            end
             r.ImGui_EndMenuBar(ctx)
         end
+        History.offerUpdate()
 
         if charting_tab_mode~=8 then
         reaper.ImGui_Dummy(ctx, 0, 2) -- Adjust this number to push the Right tabs down!
 
         if r.ImGui_BeginTabBar(ctx, "Feedback", r.ImGui_TabBarFlags_None()) then
-            if r.ImGui_BeginTabItem(ctx, "Render") then
+            local render_flags=config.select_render and r.ImGui_TabItemFlags_SetSelected() or 0
+            if r.ImGui_BeginTabItem(ctx, "Render",nil,render_flags) then
+                config.select_render=nil
                 feedback_tab_mode = 0
                 r.ImGui_EndTabItem(ctx)
             end
@@ -3461,6 +4262,10 @@ Form: I V C V C B C O]]
             end
             if r.ImGui_BeginTabItem(ctx, "Theory") then
                 feedback_tab_mode = 6
+                r.ImGui_EndTabItem(ctx)
+            end
+            if r.ImGui_BeginTabItem(ctx, "Print/Web") then
+                feedback_tab_mode = 14
                 r.ImGui_EndTabItem(ctx)
             end
             if r.ImGui_BeginTabItem(ctx, "Import") then
@@ -3611,18 +4416,7 @@ Form: I V C V C B C O]]
         end
 
         if feedback_tab_mode == 0 then
-            reaper.ImGui_Dummy(ctx, 0, 0)
-            reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_Text(), verylightgray)
-            reaper.ImGui_Text(ctx, "Render Feedback:")
-            reaper.ImGui_PopStyleColor(ctx, 1)
-            N2N_Lifecycle.mono_input(
-                ctx,
-                "##feedback_zone",
-                render_feedback,
-                592,
-                598,
-                reaper.ImGui_InputTextFlags_AllowTabInput()
-            )
+            N2N_Lifecycle.drawRenderFeedback()
         end
 
         wx = 77
@@ -4217,6 +5011,14 @@ Form: I V C V C B C O]]
             )
         end
 
+        if feedback_tab_mode==14 then
+            local _,remaining=r.ImGui_GetContentRegionAvail(ctx)
+            -- Leave room for both transport rows below the two editor panels.
+            if r.ImGui_BeginChild(ctx,"##PrintWeb",0,math.max(1,remaining-110)) then
+                N2N_ChartPanel()
+                r.ImGui_EndChild(ctx)
+            end
+        end
         if feedback_tab_mode == 5 and export_tab_mode == 1 then
             local white_color = reaper.ImGui_ColorConvertDouble4ToU32(1, 1, 1, 1)
             reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_Text(), white_color)
@@ -4720,12 +5522,7 @@ Form: I V C V C B C O]]
 
         local cx, cy = reaper.ImGui_GetCursorScreenPos(ctx)
         local btn1_w = 120
-        local hint = config.render_hint_until and r.time_precise() < config.render_hint_until
-        if hint then
-            DrawFloatingLabel("Add chords or load a chart first", cx, cy, btn1_w+68, 0xFFD78AFF)
-        else
-            DrawFloatingLabel("F7", cx, cy, btn1_w)
-        end
+        DrawFloatingLabel("F7", cx, cy, btn1_w)
         if r.ImGui_Button(ctx, "Setup & Render", btn1_w, btn_height) then
             Action_SetupAndRender()
         end
@@ -4733,10 +5530,8 @@ Form: I V C V C B C O]]
 
         cx, cy = reaper.ImGui_GetCursorScreenPos(ctx)
         local btn2_w = 60
-        if not hint then DrawFloatingLabel("F8", cx, cy, btn2_w) end
-        if r.ImGui_Button(ctx, "Update", btn2_w, btn_height) then
-            Action_Update()
-        end
+        DrawFloatingLabel("F8", cx, cy, btn2_w)
+        History.updateButton(btn2_w,btn_height)
         r.ImGui_SameLine(ctx)
         reaper.ImGui_Dummy(ctx, 90, 1)
         r.ImGui_SameLine(ctx)
@@ -4845,7 +5640,7 @@ Form: I V C V C B C O]]
                     local play_pos = reaper.GetPlayPosition()
                     local region_index, mi = 0, 0
                     while true do
-                        local ok, is_region, a, b = reaper.EnumProjectMarkers3(0, mi)
+                        local ok, is_region, a, b = config.regions.enum(0, mi)
                         if ok == 0 then break end
                         if is_region then
                             region_index = region_index + 1
@@ -4925,6 +5720,9 @@ Form: I V C V C B C O]]
             gmem_export.DrawDrumInstrumentFallback(ctx)
         end
 
+        History.patternDialog()
+        config.trackReview.draw(ctx,config,N2N_Lifecycle,render_co~=nil or modal_on or is_track_builder_open
+            or History.offer or History.patternReview or gmem_export.BackupRunning or N2N_Lifecycle.last_fallback)
         r.ImGui_End(ctx) -- Close the Main Window
     end -- THIS ENDS 'if visible then'
     if N2N_Lifecycle.draft then N2N_Lifecycle.draft.finish() end
@@ -4932,16 +5730,16 @@ Form: I V C V C B C O]]
     Pop_N2N_Styles(ctx)
     r.ImGui_PopFont(ctx)
     if open then
-        r.defer(IM_GUI_Loop)
+        N2N_Lifecycle.nextFrame()
     elseif N2N_Lifecycle.managed then
         N2N_Lifecycle.hide_gui()
-        r.defer(IM_GUI_Loop)
+        N2N_Lifecycle.nextFrame()
     else
         reaper.DeleteExtState("N2N_EDITOR_WINDOWS","numbers2notes:heartbeat",false)
         reaper.DeleteExtState("N2N_EDITOR_WINDOWS","numbers2notes:focus",false)
         ctx = nil
         Autosave()
-        SaveLastNumbers2NotesChart()
+        History.writeChart("draft")
     end
 end
 --  ________________________________________________________      ADDITIONAL VARIABLES
@@ -5066,6 +5864,7 @@ function Compile_Dynamic_Track_Table(recipe)
     local dynamic_table = {}
     G_SOURCE_INDICES = {}
     local name_counts = {}
+    local song=set_the_key(header_area or "")
     local current_idx = 1
 
     local function AddTrack(template, tr_data, type_id, mode_id)
@@ -5074,6 +5873,7 @@ function Compile_Dynamic_Track_Table(recipe)
         -- Lock the IDs into the track data so the Builder knows what it is!
         t.type_id = type_id
         t.mode_id = mode_id
+        if mode_id>0 then t.recipe_row=tr_data end
         t.manual_cue = mode_id > 0 and tr_data and tr_data.manual_cue == true
 
         -- SPACER LOGIC (Source vs Receiver)
@@ -5099,10 +5899,11 @@ function Compile_Dynamic_Track_Table(recipe)
             end
         end
 
-        local base_name = t[1]
         local choice = tr_data and (tr_data.vsti_choice or tr_data.vst_choice)
-        if base_name:find("REPLACEFX") and choice then
-            base_name = base_name:gsub("REPLACEFX", choice.selection_label or "")
+        local base_name = config.trackLabel(t,type_id,mode_id,choice,song)
+        if type_id==30 then
+            local role=config.returnRole(choice and choice.selection_label)
+            t.initial_send_level=role=="Delay" and 0 or 10 ^ (-12.0 / 20)
         end
 
         name_counts[base_name] = (name_counts[base_name] or 0) + 1
@@ -5263,12 +6064,12 @@ function Brighten_RGB_10(rgb)
     }
 end
 
-function Find_Cue_Child_By_Unique_ID(unique_id)
+function Find_Cue_Child_By_Unique_ID(unique_id,parent)
     local track_count = reaper.CountTracks(0)
     for i = 0, track_count - 1 do
         local tr = reaper.GetTrack(0, i)
         local retval, ext_val = reaper.GetSetMediaTrackInfo_String(tr, "P_EXT:N2N:CUECHILD_FOR", "", false)
-        if retval and ext_val == unique_id then
+        if retval and ext_val == unique_id and reaper.GetParentTrack(tr)==parent then
             return tr
         end
     end
@@ -5276,7 +6077,7 @@ function Find_Cue_Child_By_Unique_ID(unique_id)
 end
 
 function Ensure_Cue_Child_Track(parent_track, tr, unique_id)
-    local cue_track = Find_Cue_Child_By_Unique_ID(unique_id)
+    local cue_track = Find_Cue_Child_By_Unique_ID(unique_id,parent_track)
 
     if not cue_track then
         local parent_idx = reaper.CSurf_TrackToID(parent_track, false) - 1
@@ -5288,8 +6089,9 @@ function Ensure_Cue_Child_Track(parent_track, tr, unique_id)
         reaper.GetSetMediaTrackInfo_String(cue_track, "P_EXT:N2N:IS_CUECHILD", "1", true)
     end
 
-    local bright = Brighten_RGB_10(tr[8])
-    local cue_color = reaper.ColorToNative(bright[1], bright[2], bright[3]) | 0x10000000
+    local color = reaper.GetTrackColor(parent_track)
+    local bright = Brighten_RGB_10(color ~= 0 and {reaper.ColorFromNative(color)} or tr[8])
+    local cue_color = reaper.ColorToNative(bright[1], bright[2], bright[3]) | 0x1000000
     reaper.SetTrackColor(cue_track, cue_color)
 
     -- minimal TCP height
@@ -5320,19 +6122,17 @@ function Scan_Existing_Tracks()
 end
 
 function Make_Monster_Drums_32_Chan()
-    local track_count = reaper.CountTracks(0)
-    for i = 0, track_count - 1 do
-        local track = reaper.GetTrack(0, i)
-        local fx_count = reaper.TrackFX_GetCount(track)
-
-        for fx = 0, fx_count - 1 do
-            local retval, fx_name = reaper.TrackFX_GetFXName(track, fx, "")
-            if retval and fx_name:lower():find("monster drums") then
-                local current_nchan = reaper.GetMediaTrackInfo_Value(track, "I_NCHAN")
-                if current_nchan < 32 then
-                    reaper.SetMediaTrackInfo_Value(track, "I_NCHAN", 32)
+    for _, row in ipairs(G_DYNAMIC_TABLE) do
+        if row.is_new and row.type_id == 31 then
+            local track = row.track_ptr
+            for fx=0,reaper.TrackFX_GetCount(track)-1 do
+                local ok,name=reaper.TrackFX_GetFXName(track,fx,"")
+                if ok and name:lower():find("monster drums",1,true) then
+                    if reaper.GetMediaTrackInfo_Value(track,"I_NCHAN") < 32 then
+                        reaper.SetMediaTrackInfo_Value(track,"I_NCHAN",32)
+                    end
+                    break
                 end
-                break
             end
         end
     end
@@ -5346,13 +6146,33 @@ local function Safe_Add_FX(track, fx_search_name, preset_name, source_id)
     if fx_idx >= 0 then
         local loaded = true
         if preset_name and preset_name ~= "" then
-            loaded = reaper.TrackFX_SetPreset(track, fx_idx, preset_name)
+            local why
+            loaded,why = config.snapshots.apply(track,fx_idx,fx_search_name,preset_name)
+            if not loaded and (fx_search_name=="CLAP: Surge XT" or fx_search_name=="VST3i: Vital") then
+                render_feedback=(render_feedback or "")..preset_name.." skipped. "..why.."\n"
+            end
         end
         return fx_idx,loaded
     else
         table.insert(G_MISSING_PLUGINS, {name = fx_search_name, source = source_id or 0})
         return -1,false
     end
+end
+
+-- Only use a complete Arranger preset on a newly inserted FX. Loading it
+-- on an existing track could overwrite the user's pattern bank.
+local function Initialize_Drum_Arranger(track,fx,preset,map)
+    local r=reaper
+    local function stem(v)
+        return (v or ""):gsub("\\","/"):match("[^/]*$"):lower():gsub("%.txt$","")
+    end
+    if (not preset or preset=="") and map then preset=map:gsub("%.[Tt][Xx][Tt]$","") end
+    if preset and preset~="" and r.TrackFX_SetPreset(track,fx,preset) then
+        if not map then return true end
+        local ok,label=r.TrackFX_GetFormattedParamValue(track,fx,9,"")
+        if ok and stem(label)==stem(map) then return true end
+    end
+    return map and gmem_export.SelectDrumMap and gmem_export.SelectDrumMap(track,fx,map) or false
 end
 
 -- FIXED SIGNATURE: It only receives "tr", and pulls the types out safely!
@@ -5377,32 +6197,24 @@ function Build_Single_Track(tr)
     -- The Unique ID the scanner looks for
     local unique_id = tostring(tr_type) .. "_" .. tostring(tr_mode)
 
-    local existing_tracks = FOUND_TRACKS[unique_id]
-    local track_to_use = nil
+    -- Use the exact row already checked during preflight.
+    local track_to_use = tr.track_ptr
     local is_new = false
-
-    if existing_tracks and #existing_tracks > 0 then
-        track_to_use = table.remove(existing_tracks, 1)
-
-        -- CLEAN MIDI ONLY IF CONFIG ALLOWS IT (tr[4] == 1)
-        if tr[4] == 1 then
-            local item_count = reaper.CountTrackMediaItems(track_to_use)
-            for j = item_count - 1, 0, -1 do
-                local item = reaper.GetTrackMediaItem(track_to_use, j)
-                reaper.DeleteTrackMediaItem(track_to_use, item)
-            end
-        end
-    else
+    if not track_to_use then
         is_new = true
         reaper.InsertTrackAtIndex(reaper.CountTracks(0), true)
         track_to_use = reaper.GetTrack(0, reaper.CountTracks(0) - 1)
         reaper.GetSetMediaTrackInfo_String(track_to_use, "P_NAME", tr[1], true)
+        reaper.GetSetMediaTrackInfo_String(track_to_use,"P_EXT:N2N:DEFAULT_NAME",tr[1],true)
+        reaper.GetSetMediaTrackInfo_String(track_to_use,"P_EXT:N2N:OWNER",reaper.GetTrackGUID(track_to_use),true)
 
         -- INVISIBLE TAG: Locks the track permanently!
         reaper.GetSetMediaTrackInfo_String(track_to_use, "P_EXT:N2N:ID", unique_id, true)
 
         local plug_order = 1000
         local arranger_idx,arranger_ready
+        local returnFX=tr_type==30 and tr.recipe_row and tr.recipe_row.vst_choice
+        if returnFX then tr.return_ready=false end
         for _, fx_info in ipairs(tr[5]) do
             local fx_name = fx_info[1]
             local fx_enabled = fx_info[2]
@@ -5410,19 +6222,27 @@ function Build_Single_Track(tr)
             local fx_source = fx_info[4] or 0
 
             if fx_name and fx_name ~= "" then
-                local added_idx,loaded = Safe_Add_FX(track_to_use, fx_name, fx_preset, fx_source)
+                local arranger=tr_type==31 and fx_name:find("N2N Drum Arranger",1,true)
+                local added_idx = Safe_Add_FX(track_to_use, fx_name, not arranger and fx_preset, fx_source)
                 if added_idx and added_idx >= 0 then
                     reaper.TrackFX_SetEnabled(track_to_use, added_idx, fx_enabled)
-                    if tr_type==31 and fx_name:find("N2N Drum Arranger",1,true) then
+                    if returnFX and fx_name==returnFX.search then
+                        tr.return_ready=config.initializeReturn(reaper,track_to_use,added_idx,fx_name)
+                    end
+                    if arranger then
                         arranger_idx=added_idx
-                        arranger_ready=loaded and fx_preset and fx_preset~=""
-                        if not arranger_ready and tr.drum_map and gmem_export.SelectDrumMap then
-                            arranger_ready=gmem_export.SelectDrumMap(track_to_use,added_idx,tr.drum_map)
-                        end
+                        arranger_ready=Initialize_Drum_Arranger(track_to_use,added_idx,fx_preset,tr.drum_map)
                     end
                 end
             end
             plug_order = plug_order - 1
+        end
+        if tr.return_ready==false then
+            reaper.SetMediaTrackInfo_Value(track_to_use,"B_MUTE",1)
+            render_feedback=(render_feedback or "")..tr[1].." muted. Check the effect and dry level before enabling this return.\n"
+        end
+        if arranger_idx and not arranger_ready and tr.drum_map then
+            render_feedback=(render_feedback or "").."Could not select drum map "..tr.drum_map.."\n"
         end
         if arranger_idx and arranger_ready and gmem_export.SyncDrumInstrument then
             local ok,why=gmem_export.SyncDrumInstrument(0,track_to_use,arranger_idx)
@@ -5453,8 +6273,7 @@ function Build_Single_Track(tr)
             if tr.factory_family and tr.factory_patch~=nil then
                 return gmem_export.ApplySynthPatch(track_to_use,fx,tr.factory_family,tr.factory_patch,1)
             elseif choice.preset and choice.preset~="" then
-                if r.TrackFX_SetPreset(track_to_use,fx,choice.preset) then return true end
-                return false,"Preset not found or rejected"
+                return config.snapshots.apply(track_to_use,fx,choice.search,choice.preset)
             end
             return true
         end
@@ -5471,7 +6290,7 @@ function Build_Single_Track(tr)
                 end
             end
         end
-        local done=false
+        local done,kept=false,false
         local why
         if matching>=0 and (is_new or matching==old or old<0) then
             if is_new and tr.factory_patch==nil then done=true
@@ -5488,7 +6307,7 @@ function Build_Single_Track(tr)
             local _,track_name=r.GetTrackName(track_to_use)
             local result=r.MB("Track: "..track_name.."\n\nExisting: "..old_name.."\nRequested: "..(choice.selection_label or choice.search).."\n\nYes: Replace instrument and apply selected preset.\nNo: Keep existing instrument.\n\nAutomation belonging to the replaced instrument itself cannot be transferred automatically.","N2N Instrument Replacement",4)
             if result~=6 then
-                done=true
+                done,kept=true,true
             else
                 local old_guid=r.TrackFX_GetFXGUID(track_to_use,old)
                 local enabled=r.TrackFX_GetEnabled(track_to_use,old)
@@ -5525,8 +6344,11 @@ function Build_Single_Track(tr)
                 end
             end
         end
-        if done then tr.patch_recipe.patch_pending=false; config.SaveBuilderForProject()
-        elseif why then r.ShowConsoleMsg("N2N instrument selection for "..tr[1]..": "..why.."\n") end
+        if done and tr.patch_recipe.patch_pending then
+            if not kept and not is_new then gmem_export.UpdateGeneratedName(track_to_use,tr[1]) end
+            tr.patch_recipe.patch_pending=false
+            config.SaveBuilderForProject()
+        elseif not done and why then render_feedback=(render_feedback or "")..tr[1].." instrument unchanged. "..why.."\n" end
     end
 
     -- New Step tracks use the actual chart key (Apply_Project_Settings runs later).
@@ -5553,45 +6375,40 @@ function Build_Single_Track(tr)
     end
 
     -- Configure the Arp's existing Input Mode parameter after FX presets are loaded.
-    -- Use the recipe type (not the visible track name), and apply to reused tracks too.
+    -- Leave the input mode of reused tracks alone.
     local arp_input_mode = ({[16] = 0, [17] = 1, [20] = 2})[tr_type]
-    if arp_input_mode ~= nil and tr_mode == 1 then
-        for fx = 0, reaper.TrackFX_GetCount(track_to_use) - 1 do
-            local ok, fx_name = reaper.TrackFX_GetFXName(track_to_use, fx, "")
-            if ok and fx_name:lower():find("n2n arp", 1, true) then
-                -- Resolve by parameter name to avoid changing a different slider.
-                for p = 0, reaper.TrackFX_GetNumParams(track_to_use, fx) - 1 do
-                    local found, param_name = reaper.TrackFX_GetParamName(track_to_use, fx, p, "")
-                    if found and param_name:lower() == "input mode" then
-                        local current = reaper.TrackFX_GetParam(track_to_use, fx, p)
-                        if current ~= arp_input_mode then
-                            reaper.TrackFX_SetParam(track_to_use, fx, p, arp_input_mode)
+    if is_new and arp_input_mode ~= nil and tr_mode == 1 then
+        local verified=false
+        for fx=0,reaper.TrackFX_GetCount(track_to_use)-1 do
+            local ok,name=reaper.TrackFX_GetFXName(track_to_use,fx,"")
+            if ok and name:lower():find("n2n arp",1,true) then
+                for p=0,reaper.TrackFX_GetNumParams(track_to_use,fx)-1 do
+                    local found,label=reaper.TrackFX_GetParamName(track_to_use,fx,p,"")
+                    if found and label:lower():match("^%s*%-?%s*input mode%s*$") then
+                        if reaper.TrackFX_GetParam(track_to_use,fx,p)~=arp_input_mode then
+                            reaper.TrackFX_SetParam(track_to_use,fx,p,arp_input_mode)
                         end
+                        verified=reaper.TrackFX_GetParam(track_to_use,fx,p)==arp_input_mode
                         break
                     end
                 end
+                break
             end
+        end
+        if not verified then
+            local mode=({"Chords","Split","Bass"})[arp_input_mode+1]
+            render_feedback=(render_feedback or "")..tr[1].." could not confirm "..mode.." mode.\n"
         end
     end
 
-    -- === DYNAMIC TRACK RENAMING ===
-    local display_name = tr[1]
-    if display_name:find("<TYPE SELECT>") then
-        display_name = display_name:gsub("<TYPE SELECT>", G_render_mode == 0 and "Relative" or "Absolute")
-        reaper.GetSetMediaTrackInfo_String(track_to_use, "P_NAME", display_name, true)
+    tr.is_new = is_new
+    if is_new then
+        reaper.SetTrackColor(track_to_use, reaper.ColorToNative(table.unpack(tr[8])) | 0x1000000)
     end
-    -- =======================================
-
-    -- APPLIED TO BOTH NEW AND EXISTING TRACKS:
-    local track_color = reaper.ColorToNative(tr[8][1], tr[8][2], tr[8][3]) | 0x10000000
-
-    -- APPLIED TO BOTH NEW AND EXISTING TRACKS:
-    local track_color = reaper.ColorToNative(tr[8][1], tr[8][2], tr[8][3]) | 0x10000000
-    reaper.SetTrackColor(track_to_use, track_color)
 
     -- Default musical role/instrument tags are independent of track names.
     -- Existing user-selected N2N Mix roles remain project overrides.
-    if tr[3] ~= false then
+    if is_new and tr[3] ~= false then
         local mix_role = ({[41]=2,[21]=2,[22]=2,[16]=tr_mode==2 and 9 or 5,[17]=5,[20]=4,[31]=3,[30]=10})[tr_type]
         local mix_model = config.performance_dynamics_types and config.performance_dynamics_types[tr_type]
         if tr_type==99 then
@@ -5609,7 +6426,7 @@ function Build_Single_Track(tr)
     -- Select the highest available dynamics tier for new installations.
     -- Preserve existing processors and their automation on rebuilt tracks.
     local model = config.performance_dynamics_types and config.performance_dynamics_types[tr_type]
-    if tr[3] ~= false and model ~= nil then
+    if is_new and tr[3] ~= false and model ~= nil then
         local count = reaper.TrackFX_GetCount(track_to_use)
         local at, existing = count, nil
         for i = 0, count - 1 do
@@ -5706,12 +6523,10 @@ function Build_Single_Track(tr)
         end
     end
 
-    -- TCP / MCP Visibility Control
-    local show_tcp = (tr[2] ~= false) and 1 or 0
-    local show_mcp = (tr[3] ~= false) and 1 or 0
-
-    reaper.SetMediaTrackInfo_Value(track_to_use, "B_SHOWINTCP", show_tcp)
-    reaper.SetMediaTrackInfo_Value(track_to_use, "B_SHOWINMIXER", show_mcp)
+    if is_new then
+        reaper.SetMediaTrackInfo_Value(track_to_use, "B_SHOWINTCP", tr[2] ~= false and 1 or 0)
+        reaper.SetMediaTrackInfo_Value(track_to_use, "B_SHOWINMIXER", tr[3] ~= false and 1 or 0)
+    end
 
     if not G_RENDER_TARGETS[tr_type] then
         G_RENDER_TARGETS[tr_type] = {}
@@ -5723,47 +6538,24 @@ function Build_Single_Track(tr)
     -- Preserve existing manual cue children during rebuilds.
     -- New children are created only when requested for this instrument.
     if Track_Needs_Cue_Child(tr) then
-        tr.cue_track_ptr = Find_Cue_Child_By_Unique_ID(unique_id)
+        tr.cue_track_ptr = Find_Cue_Child_By_Unique_ID(unique_id,track_to_use)
         if tr.manual_cue and not tr.cue_track_ptr then
             tr.cue_track_ptr = Ensure_Cue_Child_Track(track_to_use, tr, unique_id)
+            tr.new_cue = true
         end
     end
 
     return is_new
 end
 
-function Organize_Tracks_And_Routing(dynamic_table)
+function Organize_Tracks_And_Routing(dynamic_table,repairOnly)
     local fx_indices = {}
 
     for i, tr in ipairs(dynamic_table) do
         if tr.type_id == 30 then
             table.insert(fx_indices, i)
         end
-        if tr.track_ptr then
-            reaper.SetMediaTrackInfo_Value(tr.track_ptr, "I_FOLDERDEPTH", 0)
-        end
-        if tr.cue_track_ptr and reaper.ValidatePtr(tr.cue_track_ptr, "MediaTrack*") then
-            reaper.SetMediaTrackInfo_Value(tr.cue_track_ptr, "I_FOLDERDEPTH", 0)
-        end
     end
-
-    -- Find the highest-positioned N2N parent track to use as our top anchor
-    local start_idx = reaper.CountTracks(0)
-    local has_any_tracks = false
-    for _, tr in ipairs(dynamic_table) do
-        if tr.track_ptr then
-            local idx = reaper.CSurf_TrackToID(tr.track_ptr, false) - 1
-            if idx < start_idx then
-                start_idx = idx
-                has_any_tracks = true
-            end
-        end
-    end
-    if not has_any_tracks then
-        start_idx = 0
-    end
-
-    local insert_pos = start_idx
 
     local function SendExists(src_track, dest_track)
         local num_sends = reaper.GetTrackNumSends(src_track, 0)
@@ -5784,28 +6576,16 @@ function Organize_Tracks_And_Routing(dynamic_table)
 
         local cue_track = tr.cue_track_ptr
 
-        -- Move parent track first
-        reaper.SetOnlyTrackSelected(track)
-        reaper.ReorderSelectedTracks(insert_pos, 0)
-
-        if cue_track and reaper.ValidatePtr(cue_track, "MediaTrack*") then
-            -- Parent becomes folder start
-            reaper.SetMediaTrackInfo_Value(track, "I_FOLDERDEPTH", 1)
-            reaper.SetMediaTrackInfo_Value(track, "I_FOLDERCOMPACT", 0)
-
-            -- Move cue track directly under parent
-            reaper.SetOnlyTrackSelected(cue_track)
-            reaper.ReorderSelectedTracks(insert_pos + 1, 0)
-
-            -- Cue track closes folder, so it is the last item in the folder
-            reaper.SetMediaTrackInfo_Value(cue_track, "I_FOLDERDEPTH", -1)
-            reaper.SetMediaTrackInfo_Value(cue_track, "I_FOLDERCOMPACT", 0)
-
-            insert_pos = insert_pos + 2
-        else
-            reaper.SetMediaTrackInfo_Value(track, "I_FOLDERDEPTH", 0)
-            reaper.SetMediaTrackInfo_Value(track, "I_FOLDERCOMPACT", 0)
-            insert_pos = insert_pos + 1
+        -- New cues are inserted immediately below their parent. Transfer the
+        -- old folder closing depth so siblings and enclosing folders survive.
+        if tr.new_cue then
+            local depth = reaper.GetMediaTrackInfo_Value(track, "I_FOLDERDEPTH")
+            if depth <= 0 then
+                reaper.SetMediaTrackInfo_Value(track, "I_FOLDERDEPTH", 1)
+                reaper.SetMediaTrackInfo_Value(cue_track, "I_FOLDERDEPTH", depth - 1)
+            else
+                reaper.SetMediaTrackInfo_Value(cue_track, "I_FOLDERDEPTH", 0)
+            end
         end
 
         local is_instrument =
@@ -5816,16 +6596,22 @@ function Organize_Tracks_And_Routing(dynamic_table)
         if is_instrument then
             for _, fx_idx in ipairs(fx_indices) do
                 local fx_track = dynamic_table[fx_idx].track_ptr
-                if fx_track and not SendExists(track, fx_track) then
+                if fx_track and dynamic_table[fx_idx].return_ready~=false and
+                   (not repairOnly or tr.is_new or dynamic_table[fx_idx].is_new) and not SendExists(track, fx_track) then
                     local new_send = reaper.CreateTrackSend(track, fx_track)
-                    reaper.SetTrackSendInfo_Value(track, 0, new_send, "D_VOL", 10 ^ (-12.0 / 20))
+                    if new_send>=0 then
+                        reaper.SetTrackSendInfo_Value(track,0,new_send,"I_MIDIFLAGS",31)
+                        reaper.SetTrackSendInfo_Value(track,0,new_send,"D_VOL",dynamic_table[fx_idx].initial_send_level or 10^(-12/20))
+                    else
+                        render_feedback=(render_feedback or "").."Could not create send to "..dynamic_table[fx_idx][1].."\n"
+                    end
                 end
             end
         end
 
         for _, target_idx in ipairs(tr[6] or {}) do
             local target_track = dynamic_table[target_idx] and dynamic_table[target_idx].track_ptr
-            if target_track and not SendExists(track, target_track) then
+            if target_track and (not repairOnly or tr.is_new or dynamic_table[target_idx].is_new) and not SendExists(track, target_track) then
                 reaper.CreateTrackSend(track, target_track)
             end
         end
@@ -5839,7 +6625,7 @@ function Organize_Tracks_And_Routing(dynamic_table)
     -- Apply spacers only to parent tracks after ordering
     for i, tr in ipairs(dynamic_table) do
         local track = tr.track_ptr
-        if track then
+        if track and tr.is_new then
             if tr.Tr_divider_before then
                 reaper.SetMediaTrackInfo_Value(track, "I_SPACER", 1)
             else
@@ -5953,76 +6739,11 @@ end
 -- ____________________________________________  SET THE KEY  ____________________
 
 function Autosave()
-    _, quit_title_startso = string.find(header_area, "Title: ") -- GET THE PROJECT SETTINGS AND PLACE IN THE SHELL
-    quit_title_endso, _ = string.find(header_area, "Writer:")
-
-    quittitlefound = string.sub(header_area, quit_title_startso + 1, quit_title_endso - 2)
-    thetime = os.date("%Y-%m-%d %H-%M-%S")
-    if string.len(quittitlefound) < 30 and quittitlefound ~= nil then
-        filenamewillbe = quittitlefound .. " " .. thetime .. ".txt"
-    else
-        filenamewillbe = "N2Nautobackup " .. thetime .. ".txt"
-    end
-
-    local info = debug.getinfo(1, "S")
-    local path = info.source:match [[^@?(.*[\/])[^\/]-$]]
-    local chordchart_path = path .. "ChordCharts/"
-    --retval, fileName =
-    --  reaper.JS_Dialog_BrowseForSaveFile(
-    --  "Save Chord Chart as...",
-    --  chordchart_path,
-    --  filenamewillbe,
-    --  ".txt"
-    --)
-
-    write_path = io.open(chordchart_path .. filenamewillbe, "w")
-    write_path:write(
-        "<Numbers2NotesProject>\n<header_area>\n" ..
-            header_area ..
-                "\n</header_area>\n<chord_charting_area>\n" ..
-                    chord_charting_area ..
-                        "\n</chord_charting_area>\n<lyrics_charting_area>\n" ..
-                            lyrics_charting_area ..
-                                "\n</lyrics_charting_area>\n<notes_charting_area>\n" ..
-                                    notes_charting_area .. "\n</notes_charting_area>\n</Numbers2NotesProject>"
-    )
-    write_path:close()
-    return chordchart_path .. filenamewillbe
+    return History.writeChart("backup")
 end
 
 function SaveLastNumbers2NotesChart()
-    local info = debug.getinfo(1, "S")
-    local path = info.source:match [[^@?(.*[\/])[^\/]-$]]
-    local chordchart_path = path .. "ChordCharts/"
-
-    -- Define the fixed filename for the last Numbers2Notes chart
-    local filenamewillbe = "Last_Numbers2Notes_Chart.txt"
-
-    -- SERIALIZE GROOVE DATA
-    local groove_str = ""
-    for i = 1, 32 do
-        groove_str = groove_str .. tostring(groove_data[i]) .. ","
-    end
-
-    -- Open the file in write mode, which will overwrite if the file already exists
-    write_path = io.open(chordchart_path .. filenamewillbe, "w")
-
-    -- Write the current project state to the file
-    write_path:write(
-        "<Numbers2NotesProject>\n<header_area>\n" ..
-            header_area ..
-                "\n</header_area>\n<chord_charting_area>\n" ..
-                    chord_charting_area ..
-                        "\n</chord_charting_area>\n<lyrics_charting_area>\n" ..
-                            lyrics_charting_area ..
-                                "\n</lyrics_charting_area>\n<notes_charting_area>\n" ..
-                                    notes_charting_area ..
-                                        "\n</notes_charting_area>\n<groove_data>\n" ..
-                                            groove_str .. "\n</groove_data>\n</Numbers2NotesProject>"
-    )
-
-    -- Close the file
-    write_path:close()
+    return History.writeChart("render")
 end
 
 function set_the_key(stk_progression)
@@ -6104,9 +6825,7 @@ function set_the_bpm(stk_progression)
                     starting_bpm = project_bpm
                 else
                     starting_bpm = number_from_string
-                    reaper.SetCurrentBPM(0, number_from_string, true)
                     --Show_To_Dev("Tempo set to " .. starting_bpm .. string.char(10))
-                    render_feedback = render_feedback .. "BPM set to " .. number_from_string .. string.char(10)
                 end
             end
         end
@@ -6172,7 +6891,8 @@ end
 
 -- ______________________________________________ORGANIZE INPUTS INTO BARS
 
-function orgainize_input_into_bars(oiib_error_log) -- PLACE ALL THE USER INPUT INTO AN ORGANIZED TABLE
+function orgainize_input_into_bars(oiib_error_log,chart_scope)
+    local _ENV=chart_scope or _ENV -- PLACE ALL THE USER INPUT INTO AN ORGANIZED TABLE
     local oiib_split = 0
     local oiib_measurecount = 0
     local oiib_inmeasure = false
@@ -6305,7 +7025,8 @@ function process_data_chunks(
     pdc_chord_splitsection_count,
     pdc_current_chunk_data,
     pdc_split,
-    pdc_error_log)
+    pdc_error_log,chart_scope)
+    local _ENV=chart_scope or _ENV
     local pdc_section_in_progress = false
     local pdc_chord_in_progress = false
     local pdc_parenthetical_depth = 0
@@ -6471,6 +7192,13 @@ end
 -- _______________________________________________________________________ PLACE TEXT ITEMS  /
 
 function place_TEXT_data(dynamic_table)
+    local generated={}
+    local function add(track,item)
+        if item then
+            generated[track]=generated[track] or {}
+            table.insert(generated[track],item)
+        end
+    end
     local ptd_updating_start_ppqpos = 0
     local ptd_note_end_ppqpos = 0
     local ptd_measure_start_point = 0
@@ -6550,6 +7278,7 @@ function place_TEXT_data(dynamic_table)
             local t_pos = reaper.GetMediaItemInfo_Value(m_item, "D_POSITION")
             local t_len = reaper.GetMediaItemInfo_Value(m_item, "D_LENGTH")
             local text_item = reaper.AddMediaItemToTrack(tr_nns)
+            add(tr_nns,text_item)
             reaper.SetMediaItemInfo_Value(text_item, "D_POSITION", t_pos)
             reaper.SetMediaItemInfo_Value(text_item, "D_LENGTH", t_len)
             reaper.DeleteTrackMediaItem(tr_nns, m_item)
@@ -6562,6 +7291,7 @@ function place_TEXT_data(dynamic_table)
             local t_pos = reaper.GetMediaItemInfo_Value(m_item, "D_POSITION")
             local t_len = reaper.GetMediaItemInfo_Value(m_item, "D_LENGTH")
             local text_item = reaper.AddMediaItemToTrack(tgt.tr)
+            add(tgt.tr,text_item)
             reaper.SetMediaItemInfo_Value(text_item, "D_POSITION", t_pos)
             reaper.SetMediaItemInfo_Value(text_item, "D_LENGTH", t_len)
             reaper.DeleteTrackMediaItem(tgt.tr, m_item)
@@ -6671,7 +7401,10 @@ end
     local chbass_midi =
         tr_chbass and reaper.CreateNewMIDIItemInProj(tr_chbass, ptd_first_run_start_point, ptd_last_end_point, true)
 
-    return ptd_text_item_count, lead_midi, chords_midi, bass_midi, chbass_midi, grid_midi
+    add(tr_abs_grid,grid_midi)
+    add(tr_rel_grid,lead_midi)
+    add(tr_chbass,chbass_midi)
+    return ptd_text_item_count, lead_midi, chords_midi, bass_midi, chbass_midi, grid_midi, generated
 end
 
 -- _______________________________________________________________________ PLACE MIDI
@@ -6687,7 +7420,7 @@ function place_MIDI_data(
     pmd_bass_id,
     pmd_chbass_id,
     pmd_grid_id,
-    dynamic_table)
+    dynamic_table,generated)
     local pmd_running_ppqpos_total = 0
     local pmd_note_end_ppqpos = 0
     local pmd_error_log = ""
@@ -6708,7 +7441,11 @@ function place_MIDI_data(
         -- Safely get the item to color ONLY if the track exists
         local pmd_item_to_color = nil
         if tr_nns and string.sub(value[4], 1, 1) ~= "=" then
-            pmd_item_to_color = reaper.GetTrackMediaItem(tr_nns, current_text_item_idx)
+            if generated then
+                pmd_item_to_color = (generated[tr_nns] or {})[current_text_item_idx+1]
+            else
+                pmd_item_to_color = reaper.GetTrackMediaItem(tr_nns, current_text_item_idx)
+            end
             current_text_item_idx = current_text_item_idx + 1
         end
 
@@ -6721,24 +7458,6 @@ function place_MIDI_data(
             if new_key_str and musictheory.key_table[new_key_str] then
                 current_key = new_key_str
                 keyshift = musictheory.key_table[current_key]
-                if grid_item_first_take then
-                    reaper.AddProjectMarker(
-                        0,
-                        false,
-                        reaper.MIDI_GetProjTimeFromPPQPos(grid_item_first_take, pmd_running_ppqpos_total),
-                        0,
-                        "Key: " .. current_key,
-                        -1
-                    )
-                end
-            end
-            local _, _, new_bpm_str = string.find(tag_content, "BPM:%s*(%d+)")
-            if new_bpm_str then
-                local new_bpm = tonumber(new_bpm_str)
-                if new_bpm and new_bpm > 0 and grid_item_first_take then
-                    local t_pos = reaper.MIDI_GetProjTimeFromPPQPos(grid_item_first_take, pmd_running_ppqpos_total)
-                    reaper.SetTempoTimeSigMarker(0, -1, t_pos, -1, -1, new_bpm, 0, 0, false)
-                end
             end
             local _, _, new_sw_str = string.find(tag_content, "Swing:%s*(%d+)")
             if new_sw_str and grid_item_first_take then
@@ -6760,21 +7479,11 @@ function place_MIDI_data(
         elseif string.sub(value[4], 1, 1) == "=" then
             -- NEW INLINE META COMMANDS (=90 or =Bb)
             local cmd = string.sub(value[4], 2)
-            local new_bpm = tonumber(cmd)
-
-            if new_bpm and new_bpm > 0 and grid_item_first_take then
-                -- Drop a mid-song tempo marker!
-                local t_pos = reaper.MIDI_GetProjTimeFromPPQPos(grid_item_first_take, pmd_running_ppqpos_total)
-                reaper.SetTempoTimeSigMarker(0, -1, t_pos, -1, -1, new_bpm, 0, 0, false)
-                reaper.UpdateTimeline()
-            elseif musictheory.key_table[cmd] then
+            -- All tempo events are applied once, before item generation.
+            if musictheory.key_table[cmd] then
                 -- Process a mid-song Key Change!
                 current_key = cmd
                 keyshift = musictheory.key_table[current_key]
-                if grid_item_first_take then
-                    local t_pos = reaper.MIDI_GetProjTimeFromPPQPos(grid_item_first_take, pmd_running_ppqpos_total)
-                    reaper.AddProjectMarker(0, false, t_pos, 0, "Key: " .. current_key, -1)
-                end
             end
             pmd_note_end_ppqpos = pmd_running_ppqpos_total
             pmd_running_ppqpos_total = pmd_note_end_ppqpos
@@ -7137,15 +7846,15 @@ function place_MIDI_data(
     local dest_types = {4, 5, 6} -- Target the 3 Letter Chart types
 
     if tr_source then
-        local item_count = reaper.CountTrackMediaItems(tr_source)
+        local item_count = generated and #(generated[tr_source] or {}) or reaper.CountTrackMediaItems(tr_source)
         for _, d_type in ipairs(dest_types) do
             local tr_dest = G_RENDER_TARGETS[d_type] and G_RENDER_TARGETS[d_type][1]
             if tr_dest then
                 for i = 0, item_count - 1 do
-                    local item_src = reaper.GetTrackMediaItem(tr_source, i)
+                    local item_src = generated and (generated[tr_source] or {})[i+1] or (not generated and reaper.GetTrackMediaItem(tr_source, i))
                     if item_src then
                         local color = reaper.GetMediaItemInfo_Value(item_src, "I_CUSTOMCOLOR")
-                        local item_dst = reaper.GetTrackMediaItem(tr_dest, i)
+                        local item_dst = generated and (generated[tr_dest] or {})[i+1] or (not generated and reaper.GetTrackMediaItem(tr_dest, i))
                         if item_dst then
                             reaper.SetMediaItemInfo_Value(item_dst, "I_CUSTOMCOLOR", color)
                         end
@@ -7449,7 +8158,7 @@ function Generate_Drum_Conductor_For_Track(drum_track)
     local has_region_at_zero = false
 
     for i = 0, total - 1 do
-        local _, isrgn, pos, rgnend = r.EnumProjectMarkers(i)
+        local _, isrgn, pos, rgnend = config.regions.enum(0,i)
         if isrgn then
             if first_region_pos == nil or pos < first_region_pos then
                 first_region_pos = pos
@@ -7485,7 +8194,7 @@ function Generate_Drum_Conductor_For_Track(drum_track)
     end
 
     for i = 0, total - 1 do
-        local _, isrgn, pos, rgnend, name = r.EnumProjectMarkers(i)
+        local _, isrgn, pos, rgnend, name = config.regions.enum(0,i)
         if isrgn then
             local base_pc = Parse_Region_To_Base_PC(name)
 
@@ -7672,7 +8381,7 @@ function Generate_Arp_Conductor(arp_track)
     local has_region_at_zero = false
 
     for i = 0, total - 1 do
-        local _, isrgn, pos, rgnend = r.EnumProjectMarkers(i)
+        local _, isrgn, pos, rgnend = config.regions.enum(0,i)
         if isrgn then
             if first_region_pos == nil or pos < first_region_pos then
                 first_region_pos = pos
@@ -7708,7 +8417,7 @@ function Generate_Arp_Conductor(arp_track)
     end
 
     for i = 0, total - 1 do
-        local _, isrgn, pos, rgnend, name = r.EnumProjectMarkers(i)
+        local _, isrgn, pos, rgnend, name = config.regions.enum(0,i)
         if isrgn then
             if G_ARP_CUE_PLACEMENT == "Every Section" then
                 local pc = Parse_Region_To_Arp_PC(name)
@@ -7774,14 +8483,8 @@ function Find_All_Tracks_With_Arp_FX()
     return arp_tracks -- Return table of all matching tracks
 end
 
-function place_special()
-    -- 1. Bulletproof Region Clearing
-    local retval, num_markers, num_regions = reaper.CountProjectMarkers(0)
-    local total_markers = num_markers + num_regions
-    for i = total_markers - 1, 0, -1 do
-        reaper.DeleteProjectMarkerByIndex(0, i)
-    end
-
+function place_special(plan)
+    config.regions.begin(0,plan)
     -- Track instance counts for each region type
     local region_counts = {}
 
@@ -7882,11 +8585,11 @@ function place_special()
             region_end = starts_position + 0.001
         end
 
-        -- Pass 0 as the ID so Reaper auto-assigns the safest ID number
-        reaper.AddProjectMarker2(0, true, starts_position, region_end, display_name, 0, region_item_color)
+        assert(reaper.AddProjectMarker2(0,true,starts_position,region_end,display_name,-1,region_item_color)>=0,
+            "Could not create song region")
     end
 
-    -- 3. Cleanup
+    config.regions.finish(0,plan,#G_region_table)
     G_region_table = {}
 end
 
@@ -7894,9 +8597,7 @@ goopy = 0
 
 function process_pushes()
     pushy_chord_table = chord_table
-    for i, v in pairs(chord_table) do
-        last_element = i
-    end
+    local last_element = #chord_table
     push_grab = 0
 
     for i = last_element, 1, -1 do
@@ -8055,9 +8756,7 @@ end
 
 function PreRender_Setup(input)
     History.capture()
-    reaper.ClearConsole()
     Autosave()
-    SaveLastNumbers2NotesChart()
 
     local thetime = os.date("%Y-%m-%d %H-%M-%S")
     render_feedback = render_feedback .. "Rendered at " .. thetime .. "\n"
@@ -8075,30 +8774,13 @@ function PreRender_Setup(input)
         render_feedback = render_feedback .. "NOTE: Rendering with Custom Groove active.\n"
     end
 
-    -- FORCE CLEAN STATE TO PREVENT ACCUMULATION BUGS FROM PREVIOUS RENDERS
-    G_split = 0
-    G_error_log = "START ERROR LOG - " .. string.char(10)
-    G_time_signature_top = 4
-    G_ticks_per_measure = 960
-    inparenthetical = false
-    chord_table = {}
-    temp_chord_table = {}
-    updated_chord_table = {}
-    chord_splitsection_count = 0
-    temp_chord_splitsection_count = 0
-    updated_chord_splitsection_count = 0
-    G_region_table = {}
-    final_ppqpos_total = 0
-
-    chord_charting_area = input.chart
-    unfolded_user_data, error_zone = input.expanded, input.warnings
-    progression = Set_The_Current_Simulated_Userinput_Data(unfolded_user_data)
+    unfolded_user_data,error_zone=input.expanded,input.warnings
     if error_zone and error_zone ~= "" then
         render_feedback = render_feedback .. "\n[FORM WARNINGS]:\n" .. error_zone .. "\n"
     end
 end
 
-function Apply_Project_Settings()
+function Apply_Project_Settings(plan)
     real_song_key = set_the_key(header_area)
 
     if G_render_mode == 0 then
@@ -8109,21 +8791,9 @@ function Apply_Project_Settings()
 
     current_key = processing_key
 
-    current_bpm = set_the_bpm(header_area)
-
-    -- Time Sig is handled inside the parser now, but we init here
-    local ts_num, ts_denom = set_the_time_sig(header_area)
-    G_time_signature_top = ts_num
-
-    -- CORRECTED: Use SetTempoTimeSigMarker at time 0.0 to set project default
-    local num_tempo = reaper.CountTempoTimeSigMarkers(0)
-    for i = num_tempo - 1, 1, -1 do
-        reaper.DeleteTempoTimeSigMarker(0, i)
-    end
-
-    -- 2. Modify the base project tempo (index 0) instead of inserting a new marker (-1)
-    reaper.SetTempoTimeSigMarker(0, 0, 0.0, -1, -1, current_bpm, ts_num, ts_denom, false)
-    reaper.UpdateTimeline()
+    current_bpm=plan.bpm
+    G_time_signature_top=plan.num
+    config.guard.applyTempo(0,plan)
     set_the_swing(header_area)
 end
 
@@ -8172,13 +8842,14 @@ function Resolve_Cue_Placement_Modes()
     end
 end
 
-function Generate_Arranger_Conductors()
+function Generate_Arranger_Conductors(plan)
     Resolve_Cue_Placement_Modes()
 
-    place_special()
+    place_special(plan)
     if gmem_export then
-        local ok, _, spans = gmem_export.PublishSongForm(Get_Stretched_ABCD_Index, true)
+        local ok, reason, spans = gmem_export.PublishSongForm(Get_Stretched_ABCD_Index, true)
         if ok then return spans end
+        error(reason or "Could not publish the song form")
     end
 
     -- Drum Arranger follows GMEM by default. Do not create or delete MIDI cues here;
@@ -8203,9 +8874,6 @@ function PostRender_Cleanup()
     History.capture()
     Sync_Chart_Colors()
 
-    local close_all_fx_windows = reaper.NamedCommandLookup("_S&M_WNCLS3")
-    reaper.Main_OnCommand(close_all_fx_windows, 0)
-
     -- RESET VARIABLES
     G_split = 0
     G_error_log = "START ERROR LOG - " .. string.char(10)
@@ -8227,76 +8895,366 @@ render_co = nil
 render_status_msg = ""
 G_DYNAMIC_TABLE = {}
 
-function Start_Render_Coroutine()
+function Start_Render_Coroutine(mode)
+    if gmem_export.BackupRunning or (History and History.patternReview) then return false end
     -- A legacy song can have generated tracks but no embedded chart. Check
     -- the actual expanded form before undo, autosave or clearing any items.
     if render_co then return end
+    config.guard.checkReview=nil
+    config.buildProgress=nil
     local input={chart=inital_swaps(chord_charting_area or "")}
-    input.expanded,input.warnings=form.process_the_form(header_area or "",input.chart)
-    local body=(input.expanded or ""):gsub("%b{}","")
-    if not body:find("[^%s%-%[%]|]") then
-        config.render_hint_until=reaper.time_precise()+5
-        return false
+    input.buildOnly=mode=="setup" and config.ChartIsBlank(input.chart)
+    if not input.buildOnly then
+        input.expanded,input.warnings=form.process_the_form(header_area or "",input.chart)
+        local body=(input.expanded or ""):gsub("%b{}","")
+        if not body:find("[^%s%-%[%]|]") then
+            if input.warnings and input.warnings:find("missing in the Chart",1,true)
+                and not config.ChartIsBlank(input.chart) then
+                Report_Chart_Error(input.warnings)
+            else
+                render_feedback=(render_feedback or "").."Add chords or load a chart first.\n"
+            end
+            return false
+        end
     end
-    config.render_hint_until=nil
     config.LoadBuilderForProject()
+    input.update = mode == "update"
+    input.project = reaper.EnumProjects(-1, "")
     modal_on = true
-    render_status_msg = "Preparing Project..."
-    reaper.Undo_BeginBlock()  
+    render_status_msg = input.update and "Updating chart..." or "Preparing tracks..."
+    config.buildReadyAt=input.update and 0 or (reaper.time_precise or os.clock)()+.18
+    if not input.update then config.buildProgress=0 end
+    input.header=header_area
+    input.raw=chord_charting_area
+    input.letters=chord_charting_area_letters
+    input.mode=G_render_mode
     -- Bind before the first yield. A tab change must never save this song
     -- under the activation that happens to be selected when rendering ends.
     local stamp
     if reaper.N2N_CommitRenderV1 and reaper.N2N_DraftContextV1 and reaper.N2N_DraftContextV1() then
         stamp = reaper.GetExtState("N2N_CORE_DRAFT_V1", "context")
     end
+    config.guard.checkReview=function()
+        return input.project==reaper.EnumProjects(-1,"") and (not stamp or
+            (reaper.N2N_DraftContextV1() and stamp==reaper.GetExtState("N2N_CORE_DRAFT_V1","context")))
+    end
     render_co = coroutine.create(function() Render_Process_Routine(stamp,input) end)
 end
 
-function Render_Process_Routine(render_stamp,input)
-    reaper.PreventUIRefresh(1)
-    PreRender_Setup(input)
-
-    -- Reset Render Targets so old track pointers don't linger!
-    G_RENDER_TARGETS = {}
-
-    G_DYNAMIC_TABLE = Compile_Dynamic_Track_Table(config.track_recipe)
-
-    Scan_Existing_Tracks()
-
-    reaper.PreventUIRefresh(-1)
-
-    coroutine.yield("Scanning existing tracks...")
-
-    for i, tr in ipairs(G_DYNAMIC_TABLE) do
-        reaper.PreventUIRefresh(1)
-        local is_new = Build_Single_Track(tr)
-        reaper.PreventUIRefresh(-1)
-
-        if is_new then
-            coroutine.yield("Building Track: " .. tostring(tr[1]))
+-- Resolve the whole recipe before any undo point, backup or destructive work.
+-- Recipe IDs repeat for multiple instruments. Consume each occurrence once.
+function Plan_Render_Tracks(rows,update)
+    local used,missing = {},{}
+    -- Reserve saved identities before allocating unbound legacy rows. A
+    -- missing saved GUID must never fall back to a different instrument.
+    for _,tr in ipairs(rows) do
+        local id=tr.type_id.."_"..tr.mode_id
+        local matches=FOUND_TRACKS[id] or {}
+        tr.track_ptr=nil
+        tr.expected_guid=tr.recipe_row and tr.recipe_row.bound_guid
+        if tr[4]==1 and #matches>1 then
+            return false,"Multiple tracks match "..tr[1]..". Resolve the duplicate before rendering."
+        end
+        if tr.expected_guid then
+            for _,track in ipairs(matches) do
+                if reaper.GetTrackGUID(track)==tr.expected_guid then
+                    if used[track] or tr.track_ptr then return false,"Duplicate track identity for "..tr[1] end
+                    tr.track_ptr=track
+                    used[track]=true
+                end
+            end
+            if not tr.track_ptr and tr[4]==1 and #matches>0 then
+                return false,"The original "..tr[1].." was replaced. Check its identity before rendering."
+            end
         end
     end
+    for _,tr in ipairs(rows) do
+        local matches=FOUND_TRACKS[tr.type_id.."_"..tr.mode_id] or {}
+        if not tr.expected_guid and not (tr.recipe_row and tr.recipe_row.request_new) then
+            for _,track in ipairs(matches) do
+                if not used[track] then
+                    tr.track_ptr=track
+                    used[track]=true
+                    break
+                end
+            end
+        end
+        if update and not tr.track_ptr then missing[#missing+1]=tr[1] end
+    end
+    if #rows==0 then return false,"No tracks configured. Use F7 Setup & Render to add tracks." end
+    if #missing>0 then return false,table.concat(missing,"\n"),missing end
+    return true
+end
 
-    reaper.PreventUIRefresh(1)
-    Organize_Tracks_And_Routing(G_DYNAMIC_TABLE)
-    Make_Monster_Drums_32_Chan()
-    reaper.PreventUIRefresh(-1)
+function Report_Chart_Error(message)
+    local log=render_feedback or ""
+    if log~="" and log:sub(-1)~="\n" then log=log.."\n" end
+    render_feedback=log.."["..os.date("%H:%M:%S").."] Render stopped. "..message:match("^%s*(.-)%s*$").."\n"
+    config.select_render=true
+    if charting_tab_mode==8 then History.goto_tab=last_charting_tab==7 and 7 or 1 end
+end
 
-    coroutine.yield("Generating MIDI Data...")
-
-    reaper.PreventUIRefresh(1)
-    Apply_Project_Settings()
+function Prepare_Chart_Events(input)
+    -- Do not normalize the editable chart in place. Only the expanded
+    -- copy belongs to the renderer.
+    G_split,G_error_log,G_ticks_per_measure=0,"",960
+    G_time_signature_top=set_the_time_sig(input.header)
+    inparenthetical,splitbar,measure,measuremultiplelist=false,false,"",{}
+    chord_table,temp_chord_table,updated_chord_table={},{},{}
+    chord_splitsection_count,temp_chord_splitsection_count,updated_chord_splitsection_count=0,0,0
+    G_region_table,final_ppqpos_total={},0
+    progression=Set_The_Current_Simulated_Userinput_Data(input.expanded)
     Parse_Chord_Data()
+    local plan,why=config.guard.validate(chord_table,musictheory,G_error_log)
+    if not plan then
+        local token=why:match("^Unrecognized command (.+)$")
+        if token then
+            -- The tokenizer splits "= 120" into two events. Recover the
+            -- expression from the chart without consuming the next line.
+            local gap,value
+            if token=="=" then
+                gap,value=input.expanded:match("%f[=]=([ \t]+)([^%s%[%]{}]+)")
+            end
+            if value and ((tonumber(value) and tonumber(value)>=2 and tonumber(value)<=960) or musictheory.key_table[value]) then
+                why=('Unrecognized command "=%s%s". Use "=%s" without a space.'):format(gap,value,value)
+            else
+                local expression=value and ("="..gap..value) or token
+                why=('Unrecognized command "%s". Check the spelling and spacing.'):format(expression)
+            end
+        end
+        return nil,why
+    end
+    plan.num,plan.den=set_the_time_sig(input.header)
+    if plan.num<=0 or plan.den<=0 then return nil,"Invalid time signature" end
+    plan.bpm=set_the_bpm(input.header)
+    plan.events=chord_table
+    return plan
+end
 
-    local pmd_tc, lead_id, chord_id, bass_id, chbass_id, grid_id = place_TEXT_data(G_DYNAMIC_TABLE)
+function Render_Process_Routine(render_stamp,input)
+    local r,project=reaper,input.project
+    local function current()
+        if project~=r.EnumProjects(-1,"") then return false end
+        if not render_stamp then return true end
+        return r.N2N_DraftContextV1() and render_stamp==r.GetExtState("N2N_CORE_DRAFT_V1","context")
+    end
+    -- Leave no undo or UI suppression open across a deferred frame.
+    coroutine.yield("Checking render targets...")
+    if not current() then return end
+    local rows=Compile_Dynamic_Track_Table(config.track_recipe)
+    Scan_Existing_Tracks()
+    local ok,reason,missing=Plan_Render_Tracks(rows,input.update)
+    local revision=r.GetProjectStateChangeCount(project)
+    local function sameChart()
+        return current()
+            and input.header==header_area and input.raw==chord_charting_area
+            and input.letters==chord_charting_area_letters and input.mode==G_render_mode
+    end
+    local function stillValid()
+        return sameChart() and revision==r.GetProjectStateChangeCount(project)
+    end
+    -- A response can arrive many frames later. Discard stale project handles
+    -- before looking up even the next item on the same track.
+    config.guard.checkReview=stillValid
+    local repair=false
+    if missing then
+        local plural=#missing>1
+        local answer=config.guard.ask(plural and "These tracks are missing. What would you like to do?"
+            or "This track is missing. What would you like to do?",
+            reason.."\n\nRegeneration uses your Setup choices. It cannot recover deleted recordings, patterns or custom settings.",
+            {{"repair",plural and "Regenerate the missing tracks" or "Regenerate the missing track"},
+             {"skip","Ignore and update other items"}},nil,"Cancel the update")
+        if not answer or not stillValid() then return end
+        repair=answer=="repair"
+    elseif not ok then
+        config.guard.ask("Render stopped",reason,{},nil,"Close")
+        return
+    end
+    if not input.update then
+        for _,tr in ipairs(rows) do
+            local candidates=FOUND_TRACKS[tr.type_id.."_"..tr.mode_id] or {}
+            if tr.track_ptr and not tr.expected_guid and #candidates>1 and tr.patch_recipe and tr.patch_recipe.patch_pending then
+                local _,name=r.GetTrackName(tr.track_ptr)
+                if not config.guard.ask("Confirm legacy instrument",
+                    "This project has multiple matching tracks and no stored link yet. Apply the selection for "..tr[1].." to "..name.."?",
+                    {{"apply","Apply to this track"}}) then return end
+            end
+        end
+    end
+    local plan
+    if not input.buildOnly then
+        local why
+        plan,why=Prepare_Chart_Events(input)
+        if not plan then Report_Chart_Error(why); return end
+        if input.warnings and input.warnings:find("missing in the Chart",1,true) then
+            Report_Chart_Error(input.warnings)
+            return
+        end
+        if not config.guard.planTempo(project,plan) or not current() then return end
+        local duration=r.TimeMap2_QNToTime(project,plan.qn)
+        if not config.guard.planItems(rows,project,duration) or not current() then return end
+        local regionError
+        plan.regions,regionError=config.regions.plan(project)
+        if not current() then return end
+        if not plan.regions then
+            if regionError then config.guard.ask("Render stopped",regionError,{},nil,"Close") end
+            return
+        end
+    end
+    if not stillValid() then
+        Report_Chart_Error("The project or chart changed during review. Please render again.")
+        return
+    end
+    if plan and not gmem_export.CheckInventory(project) then
+        Report_Chart_Error(gmem_export.InventoryError or "Core inventory unavailable. Please restart REAPER.")
+        return
+    end
+    if plan then chord_table=plan.events end
+    G_RENDER_TARGETS,G_DYNAMIC_TABLE={},rows
+    local selection={}
+    for i=0,r.CountTracks(project)-1 do
+        local track=r.GetTrack(project,i)
+        selection[track]=r.IsTrackSelected(track)
+    end
+    -- Only slow builds need additional frames. Never leave a project transaction
+    -- open while REAPER is processing another script or a project switch.
+    local clock=r.time_precise or os.clock
+    local started=clock()
+    local batchStart,open,slowest,slowName=started,false,0,""
+    local function beginBatch()
+        batchStart=clock()
+        r.Undo_BeginBlock2(project)
+        r.PreventUIRefresh(1)
+        open=true
+    end
+    local function finishBatch(label)
+        local ok,why=pcall(function()
+            for i=0,r.CountTracks(project)-1 do
+                local track=r.GetTrack(project,i)
+                local selected=selection[track] or false
+                if r.IsTrackSelected(track)~=selected then r.SetTrackSelected(track,selected) end
+            end
+        end)
+        r.PreventUIRefresh(-1)
+        r.Undo_EndBlock2(project,"Numbers2Notes: "..label,-1)
+        open=false
+        if not ok then error(why,0) end
+    end
+    beginBatch()
+    local success,err=xpcall(function()
+        if plan then PreRender_Setup(input) end
+        for index,tr in ipairs(rows) do
+            if not input.update or (repair and not tr.track_ptr) then
+                local before=clock()
+                Build_Single_Track(tr)
+                if repair then assert(tr.track_ptr,"Could not recreate "..tr[1]) end
+                local now=clock()
+                if now-before>slowest then slowest,slowName=now-before,tr[1] or "Track" end
+                if now-batchStart>=0.65 and current() then
+                    finishBatch("Build Tracks through "..index.." of "..#rows)
+                    local unchanged=config.guard.setupCheckpoint(project,rows)
+                    revision=r.GetProjectStateChangeCount(project)
+                    -- Consent dialogs still require the exact project revision.
+                    -- Batch boundaries tolerate internal FX changes only.
+                    config.guard.checkReview=sameChart
+                    config.buildProgress=index/#rows
+                    coroutine.yield(("Built %d of %d tracks. %s"):format(index,#rows,
+                        index<#rows and ("Next: "..(rows[index+1][1] or "track")) or "Finishing setup..."))
+                    config.buildProgress=nil
+                    if not sameChart() or (revision~=r.GetProjectStateChangeCount(project) and not unchanged()) then
+                        Report_Chart_Error("The project changed during setup. Completed track batches remain in Undo History.")
+                        return
+                    end
+                    beginBatch()
+                end
+            elseif tr.track_ptr then
+                local group=G_RENDER_TARGETS[tr.type_id] or {}
+                group[#group+1]=tr.track_ptr
+                G_RENDER_TARGETS[tr.type_id]=group
+            end
+        end
+        if not input.update or repair then
+            Organize_Tracks_And_Routing(rows,repair)
+            Make_Monster_Drums_32_Chan()
+        end
+        if not current() then error("Active project changed during setup") end
+        local publish=plan and Render_Chart_Contents(render_stamp,plan)
+        local changed=false
+        for _,tr in ipairs(rows) do
+            if tr.recipe_row and tr.track_ptr then
+                local guid=r.GetTrackGUID(tr.track_ptr)
+                if tr.type_id==4 or tr.type_id==5 or tr.type_id==6 or tr.type_id==7 or tr.type_id==15 then
+                    gmem_export.UpdateGeneratedName(tr.track_ptr,tr[1])
+                end
+                if guid~=tr.recipe_row.bound_guid then
+                    tr.recipe_row.bound_guid=guid
+                    tr.recipe_row.request_new=nil
+                    changed=true
+                end
+            end
+        end
+        if changed then config.SaveBuilderForProject(true) end
+        if #rows>0 then r.SetProjExtState(project,"N2N","SetupCompleteV1","1") end
+        if publish then
+            publish()
+            Export_Groove_To_GMEM()
+            History.rememberRender(project,input)
+            if missing then
+                render_feedback=render_feedback..(repair and "Regenerated" or "Skipped").." missing tracks\n"..reason.."\n"
+            end
+        end
+    end,debug.traceback)
+    if not open then
+        if not success then error(err,0) end
+        return
+    end
+    local action=input.buildOnly and "Build Tracks" or "Render Chart"
+    finishBatch(success and action or "Interrupted Render")
+    if slowest>0 and clock()-started>=0.65 then
+        render_feedback=(render_feedback or "")..("Setup and render %.2f s. Slowest track %s (%.2f s).\n"):format(clock()-started,slowName,slowest)
+    end
+    if input.buildOnly and success then
+        r.TrackList_AdjustWindows(false)
+        r.UpdateArrange()
+        render_feedback=(render_feedback or "").."Tracks ready. Add chords and press F8.\n"
+    end
+    if not success then error(err,0) end
+    if plan and package.loaded.numbers2notes_chart then
+        local renderer=package.loaded.numbers2notes_chart
+        local ok,why=renderer.refresh(r,function()
+            return N2N_PrintChartData(input.header,input.raw,false)
+        end)
+        if not ok then render_feedback=render_feedback.."Chart page refresh stopped. "..why.."\n" end
+    end
+end
+
+function Render_Chart_Contents(render_stamp,plan)
+    Apply_Project_Settings(plan)
+    local pmd_tc, lead_id, chord_id, bass_id, chbass_id, grid_id, generated = place_TEXT_data(G_DYNAMIC_TABLE)
 
     -- Ensuring final_ppqpos_total maps globally to place_special
 
     local dummy_err, fppt, grid_take, lead_take =
-        place_MIDI_data(pmd_tc, lead_id, chord_id, bass_id, chbass_id, grid_id, G_DYNAMIC_TABLE)
+        place_MIDI_data(pmd_tc, lead_id, chord_id, bass_id, chbass_id, grid_id, G_DYNAMIC_TABLE, generated)
 
+    if dummy_err~="" then error(dummy_err) end
+    for _,tr in ipairs(G_DYNAMIC_TABLE) do
+        if tr.track_ptr and tr[4]==1 then
+            assert(generated[tr.track_ptr] and #generated[tr.track_ptr]>0,"No output for "..tr[1])
+        end
+    end
     final_ppqpos_total = fppt
+    Generate_Spectrums(grid_take,lead_take)
+    chbass_id=config.guard.finishItems(G_DYNAMIC_TABLE,generated,chbass_id)
 
+    for track,items in pairs(generated) do
+        for _,item in ipairs(items) do
+            if reaper.CountTakes(item)==0 then config.guard.stretchLabel(item) end
+            local record=assert(config.guard.record(item),"Could not read generated chart item")
+            assert(reaper.GetSetMediaItemInfo_String(item,"P_EXT:N2N:RenderV1",record,true))
+        end
+        reaper.GetSetMediaTrackInfo_String(track,"P_EXT:N2N:GeneratedV1","1",true)
+    end
     Set_Back2Key_Transpositions()
 
     local r_tonic, m_center, frame = Export_To_GMEM(chbass_id)
@@ -8307,18 +9265,22 @@ function Render_Process_Routine(render_stamp,input)
 
     Set_Mood2Mode_Parameters(abs_tonic, abs_m_center)
 
-    local spans = Generate_Arranger_Conductors()
-
-    -- Pass them explicitly into the spectrum generator!
-    Generate_Spectrums(grid_take, lead_take)
-
+    local spans=Generate_Arranger_Conductors(plan.regions)
     PostRender_Cleanup()
-    reaper.PreventUIRefresh(-1)
-
-    -- No yield between final validation and commit. Errors before this
-    -- point discard the coroutine-local frame without changing saved state.
-    if frame and spans and gmem_export.CapturePlayback and dummy_err == "" then
-        pcall(gmem_export.CapturePlayback, frame, spans, starting_swing, groove_data, render_stamp)
+    return function()
+        SaveLastNumbers2NotesChart()
+        config.guard.rememberTempo(0,plan)
+        for _,row in ipairs(G_DYNAMIC_TABLE) do
+            if row.overlap then
+                render_feedback=render_feedback.."Separate MIDI may overlap on "..row[1]..".\n"
+            end
+        end
+        if frame and spans and gmem_export.CapturePlayback then
+            local ok,accepted=pcall(gmem_export.CapturePlayback,frame,spans,starting_swing,groove_data,render_stamp)
+            if not ok or not accepted then
+                reaper.ShowConsoleMsg("N2N playback snapshot unavailable. Verify playback before saving.\n")
+            end
+        end
     end
 end
 
@@ -8661,11 +9623,10 @@ function Start_Audition_Mute_Timer()
     audition_mute_time = reaper.time_precise() + (audition_mute_delay_ms / 1000.0)
 end
 
-function Cancel_Audition_Mute_Timer()
+function Begin_N2N_Audition()
+    local track = Ensure_Audition_Track_Exists()
     audition_mute_time = nil
-    if audition_track and reaper.ValidatePtr(audition_track, "MediaTrack*") then
-        reaper.SetMediaTrackInfo_Value(audition_track, "B_MUTE", 0) -- Unmute the track instantly
-    end
+    reaper.SetMediaTrackInfo_Value(track, "B_MUTE", 0)
 end
 
 -- SMOOTH GLOW FUNCTION (Cycles Dark Gray to White)
@@ -8718,10 +9679,7 @@ function play_button_midi(v_in, play_root_in, do_glow)
         local root_val = musictheory.root_table[play_root_in] or 0
         local total_shift = (root_val + audition_key_shift) % 12
 
-        if audition_track and reaper.ValidatePtr(audition_track, "MediaTrack*") then
-            reaper.SetMediaTrackInfo_Value(audition_track, "B_MUTE", 0)
-            audition_mute_time = nil -- Cancel any pending mute timer
-        end
+        Begin_N2N_Audition()
 
         for _, v in pairs(tones) do
             local pitch = (v + total_shift > 10) and (60 + total_shift + v - 12) or (60 + total_shift + v)
@@ -10682,7 +11640,7 @@ reaper.atexit(function()
     if N2N_Lifecycle.playback then pcall(N2N_Lifecycle.playback.close) end
     if N2N_Lifecycle.opened then History.capture() end
     pcall(config.SaveBuilderForProject)
-    if N2N_Lifecycle.managed and N2N_Lifecycle.opened then pcall(SaveLastNumbers2NotesChart) end
+    if N2N_Lifecycle.managed and N2N_Lifecycle.opened then pcall(History.writeChart,"draft") end
     reaper.DeleteExtState("N2N_EDITOR_WINDOWS","numbers2notes:heartbeat",false)
     reaper.DeleteExtState("N2N_EDITOR_WINDOWS","numbers2notes:focus",false)
     reaper.DeleteExtState(N2N_Lifecycle.section,"gui",false)
@@ -10697,9 +11655,9 @@ if r.N2N_DraftContextV1 and r.N2N_ReadDraftV1 and r.N2N_WriteDraftV1 and
     r.GetExtState("N2N_CORE_REGISTRY_V2","capabilities"):find("draft-v1",1,true) then
     local ok,adapter=pcall(require,"numbers2notes_project_editor")
     local found,codec=pcall(require,"numbers2notes_project_state")
-    if ok and found then N2N_Lifecycle.draft=adapter.new(r,History,codec)
+    if ok and found then N2N_Lifecycle.draft=adapter.new(r,History,codec,N2N_Lifecycle)
     else r.ShowConsoleMsg("N2N draft modules unavailable. Project chart storage is off.\n") end
 end
 if gmem_export.StartDrumCatalog then gmem_export.StartDrumCatalog() end
--- Startup audit inserts a temporary track; run only when the GUI is requested.
+-- Defer the read-only plug-in inventory until the GUI is requested.
 IM_GUI_Loop()

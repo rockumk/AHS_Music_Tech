@@ -19,6 +19,14 @@
 --------------------------------------------------------------------------------
 -- 1. UTILITIES & SERIALIZATION
 --------------------------------------------------------------------------------
+-- Standalone installations without the Hub still use the host timeline.
+local songRegionAt
+do
+    local dir=debug.getinfo(1,"S").source:match("^@(.+[\\/])")
+    local loadRegions=dir and loadfile(dir.."Notes2Numbers/numbers2notes_regions.lua")
+    songRegionAt=loadRegions and loadRegions().enum or reaper.EnumProjectMarkers3
+end
+
 local OS_STR = reaper.GetOS()
 local IS_MAC = (OS_STR:match("OSX") ~= nil) or (OS_STR:match("macOS") ~= nil)
 
@@ -1278,7 +1286,7 @@ end
 local function refresh_regions_and_sections()
   local reaper_regs, idx = {}, 0
   while true do
-    local retval, isrgn, pos_sec, rgnend_sec, name, markrgn_num, color = reaper.EnumProjectMarkers3(0, idx)
+    local retval, isrgn, pos_sec, rgnend_sec, name, markrgn_num, color = songRegionAt(0, idx)
     if retval == 0 then break end
     if isrgn and rgnend_sec > pos_sec then
       local _, _, cml = reaper.TimeMap2_timeToBeats(0, pos_sec); local rgb = { 0.20, 0.28, 0.40 }
@@ -1344,8 +1352,9 @@ local function refresh_chord_charts()
   state.has_nns_chart, state.has_letter_chart, state.nns_chart_items, state.letter_chart_items = false, false, {}, {}
   for i = 0, reaper.CountTracks(0) - 1 do
     local tr = reaper.GetTrack(0, i); local _, name = reaper.GetTrackName(tr); local c = trim(name)
-    if c == "N2N Nashville # Chart" then state.has_nns_chart = true; state.nns_chart_items = read_text_items_from_track(tr)
-    elseif c == "N2N Letter Chart" then state.has_letter_chart = true; state.letter_chart_items = read_text_items_from_track(tr) end
+    local _,id=reaper.GetSetMediaTrackInfo_String(tr,"P_EXT:N2N:ID","",false)
+    if id=="1_1" or (id=="" and c=="N2N Nashville # Chart") then state.has_nns_chart = true; state.nns_chart_items = read_text_items_from_track(tr)
+    elseif id=="6_1" or (id=="" and c=="N2N Letter Chart") then state.has_letter_chart = true; state.letter_chart_items = read_text_items_from_track(tr) end
   end
 end
 
@@ -4993,6 +5002,11 @@ local function restore_output_track_by_guid_or_default()
         local _, tn = reaper.GetTrackName(tr); if tn ~= HIDDEN_TRACK_NAME then select_output_track(tr); return end
       end
     end
+  end
+  for i=0,reaper.CountTracks(0)-1 do
+    local tr=reaper.GetTrack(0,i)
+    local _,id=reaper.GetSetMediaTrackInfo_String(tr,"P_EXT:N2N:ID","",false)
+    if id=="41_1" then select_output_track(tr);return end
   end
   local def_tr = find_track_by_name(DEFAULT_OUT_TRACK)
   if def_tr then select_output_track(def_tr); return end
