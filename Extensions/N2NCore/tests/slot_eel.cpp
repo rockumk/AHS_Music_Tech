@@ -167,6 +167,19 @@ static void test_sparse_tabs(const std::string& src){
 
 // Run the production guide functions with synthetic host placement, time and
 // drawing counters. EEL2 has no JSFX string table, so substitute string handles.
+static void test_arp_population(const std::string& src){
+    vm=NSEEL_VM_alloc();
+    auto helpers=compile("function time_precise()(clock);function flush_inventory_to_gmem()(0);"+
+        extract(src,"function check_tab_population(","// ==="),NSEEL_CODE_COMPILE_FLAG_COMMONFUNCS);
+    NSEEL_code_execute(helpers);
+    run("TOTAL_TABS=128;vel_stride_tab=16384;grid_base=1024;tab_mute_base=128;LOC_TAB_POPULATED=512;"
+        "clock=10;mem[129]=2;mem[130]=1;mem[grid_base+128*16384-1]=1;scan_all_tabs();");
+    check("!mem[512] && mem[513] && !mem[514] && mem[639] && last_maint_time==10");
+    run("mem[grid_base+128*16384-1]=0;check_tab_population(127);");
+    check("!mem[639]");
+    NSEEL_code_free(helpers);
+    NSEEL_VM_free(vm);
+}
 static void test_guides(const std::string& src){
     void *gram=nullptr;
     vm=NSEEL_VM_alloc();
@@ -177,7 +190,7 @@ static void test_guides(const std::string& src){
         function time_precise()(clock);
         function eff_bars(t)(1);
         function eff_half(t)(0);
-        function rect(x,y,w,h,r,g,b,a)(0);
+        function rect(x,y,w,h,r,g,b,a)(h==17||h==5 ? lanes+=1;);
         function gfx_rect(x,y,w,h)(h==17?(blocks+=1;blockwidth=w;):h==5?bassblocks+=1;);
         function gfx_set(a,b,c,d)(0);
         function gfx_setfont(a,b,c,d)(0);
@@ -225,7 +238,21 @@ static void test_guides(const std::string& src){
     check("guide_show && guide_start==8 && guide_stop==12");
     run("blocks=bassblocks=0;guide_events=3;gmem[6025006]=4;gmem[6025007]=8;gmem[6025012]=8;gmem[6025013]=12;guide_draw(100,400,10,80);");
     check("blocks==1 && bassblocks==1 && blockwidth==399");
-    run("nb_owner=456;guide_prepare();");
+    run("clock=40;guide_prepare();guide_show=guide_window(7);");
+    check("guide_ok && guide_hold && guide_show && !guide_dim(17)");
+    run("gmem[6020010]=1;guide_prepare();guide_show=guide_window(7);lanes=blocks=bassblocks=0;guide_draw(100,400,10,80);");
+    check("!guide_ok && !guide_show && lanes==2 && !blocks && !bassblocks");
+    run("gmem[6020010]=0;guide_prepare();");
+    check("!guide_ok");
+    run("clock=10;guide_prepare();");
+    check("guide_ok && !guide_hold && guide_lost_reason==1");
+    run("clock=20;gmem[6020001]=-1;guide_prepare();");
+    check("!guide_ok");
+    run("clock=10;gmem[6020001]=10;guide_prepare();");
+    check("guide_ok");
+    run("clock=20;gmem[6020000]=4;guide_prepare();");
+    check("!guide_ok");
+    run("clock=10;guide_prepare();nb_owner=456;guide_prepare();");
     check("!guide_ok && !guide_dim(17)");
     run("nb_owner=123;clock=12;guide_prepare();");
     check("!guide_ok");
@@ -309,6 +336,7 @@ int main(int argc,char** argv) {
         NSEEL_code_free(init);
         NSEEL_VM_free(vm);
         NSEEL_VM_FreeGRAM(&gram);
+        if(source.str().find("function arp_plane_mask(")!=std::string::npos) test_arp_population(source.str());
         test_guides(source.str());
         test_step_seams(source.str());
         printf("PASS %s\n",argv[i]);

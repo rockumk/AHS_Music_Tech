@@ -2752,12 +2752,20 @@ function guide_mark(t) local(bit) (
 function guide_prepare() local(base,a,age,k,track,fx,flags,code,mask) (
     base=6020000; a=base+my_slot*8;
     guide_rev=gmem[base]; age=time_precise()-gmem[base+1];
+    // A delayed hub poll may retain the same verified display only.
+    // Recheck project, placement, slot and form every frame, including during a hold.
+    guide_fresh=age>=0 && age<1.5;
+    guide_hold=!guide_fresh && age>=1.5 && gmem[base+1]>0 &&
+        guide_verified && guide_cached==guide_rev && guide_form==form_rev &&
+        guide_addr==a && guide_key==my_key && guide_session==gmem[base+2] &&
+        guide_managed==nb_managed && guide_stamp==gmem[base+1];
     guide_ok=reg_ready && my_slot>=1 && my_slot<=512 && my_key>0 &&
         gmem[reg_base+my_slot]==my_key && gmem[a]==my_key && gmem[a+1]==nb_kind &&
-        guide_rev>0 && !(guide_rev%2) && age>=0 && age<1.5 && gmem[base+4]==1 &&
+        guide_rev>0 && !(guide_rev%2) && (guide_fresh || guide_hold) && gmem[base+4]==1 &&
         !nb_blocked && form_count>0 && form_count<=FORM_MAX &&
         (nb_managed ? (nb_ok && nb_owner==gmem[base+2]) :
             (form_rev==gmem[FORM_BASE+1] && gmem[FORM_BASE+10+my_slot]==my_key));
+    guide_identity_ok=guide_ok;
     guide_ok ? (
         track=get_host_placement(fx,flags);
         guide_ok=track==gmem[a+2] && fx==gmem[a+3] && !(flags&7);
@@ -2776,10 +2784,20 @@ function guide_prepare() local(base,a,age,k,track,fx,flags,code,mask) (
     );
     guide_events=gmem[base+3];
     guide_ok=guide_ok && gmem[base]==guide_rev && guide_events>=0 && guide_events<=8192;
+    // Keep the last interruption visible briefly if opening Help restores focus.
+    guide_verified && (!guide_ok || guide_hold) ? (
+        guide_lost_at=time_precise();
+        guide_lost_reason=!guide_fresh ? 1 : guide_identity_ok ? 2 : 3;
+    );
+    guide_verified=guide_ok;
+    guide_ok && guide_fresh ? (
+        guide_key=my_key; guide_session=gmem[base+2];
+        guide_managed=nb_managed; guide_stamp=gmem[base+1];
+    );
 );
 function guide_dim(t) local(mask) (
     mask=t<30 ? (guide_used0|guide_live0) : t<60 ? (guide_used1|guide_live1) : (guide_used2|guide_live2);
-    guide_ok && t!=26 && t>0 && !(mask&(1<<(t%30)));
+    guide_ok && guide_fresh && t!=26 && t>0 && !(mask&(1<<(t%30)));
 );
 // Same twelve degree colors as Topline. All three editors share this dictionary.
 function guide_rgb(p) local(rgb) (
@@ -2817,9 +2835,11 @@ function guide_window(t) local(at,len,q,k) (
     guide_stop>guide_start && gmem[6020000]==guide_rev;
 );
 function guide_draw(x,w,y,bottom) local(lo,hi,i,a,b,pc,bass,name,ext,lft,rt,width,tw,th,ink) (
-    guide_show && w>0 && gmem[6020000]==guide_rev ? (
+    w>0 ? (
         rect(x,y,w,17,.045,.045,.055,1);
         rect(x,bottom,w,5,.045,.045,.055,1);
+    );
+    guide_show && w>0 && gmem[6020000]==guide_rev ? (
         gfx_setfont(1,os_font,12,'b');
         lo=0; hi=guide_events;
         while(lo<hi)(
@@ -4184,8 +4204,8 @@ gx_s=220;
 
     ruler_h = 15; 
     guide_show=guide_window(t_e);
-    guide_space=guide_ok && guide_events>0;
-    gap_h=guide_space?20:2; guide_pad=guide_space?7:0;
+    // Fixed guides keep the grid and scrollbar anchored even with no chart.
+    gap_h=20; guide_pad=7;
     ruler_y = ty + 72;
     nav_top_h=22*nav_show_above; nav_bottom_h=22*nav_show_below+guide_pad;
     grid_y = floor(ruler_y + ruler_h + gap_h + nav_top_h+0.5);
@@ -4945,6 +4965,15 @@ help_active ? (
     
     rect(help_x, help_y, help_w, help_h, 0.2, 0.2, 0.2, 1);
     gfx_set(0.88, 0.65, 1.0,1);
+    draw_text(help_x+178,help_y+20,
+        !guide_ok ? (!guide_fresh ? "Harmony feed paused" :
+            guide_identity_ok ? "Harmony placement changed" : "Harmony waiting for song") :
+        guide_hold ? "Harmony held" : !guide_events ? "Harmony chart empty" :
+        !guide_show ? "Harmony outside section" :
+        guide_lost_reason && time_precise()-guide_lost_at<30 ?
+            (guide_lost_reason==1 ? "Harmony resumed after pause" :
+             guide_lost_reason==2 ? "Harmony placement restored" : "Harmony song restored") :
+        "Harmony live",.8,.8,.8);
     gfx_x = help_x+430; gfx_y = help_y+20; gfx_drawstr(version_display);
     gfx_set(1,1,1,1);
     gfx_x = help_x+20; gfx_y = help_y+20; gfx_drawstr("SCOPE OF SETTINGS:");
