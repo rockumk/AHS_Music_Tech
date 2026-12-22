@@ -497,7 +497,7 @@ end
 local palette={
     [1]={"Numbers",0x969696},[6]={"Letters",0x969696},[5]={"C Letters",0x969696},
     [4]={"Letters",0x969696},[7]={"BG Grid",0x969696},[15]={"C BG Grid",0x969696},
-    [16]={"Chord",0xCF9696},[17]={"Split",0xC6A0CF},[20]={"Bass",0xA0B3CF},
+    [16]={"Chord",0xCF9696},[17]={"Split",0xC48BD2},[20]={"Bass",0xA0B3CF},
     [42]={"Step",0xA0C6CF},[31]={"Drums",0x909090},[41]={"Topline",0xA2C5A5},
     [21]={"Black Key Jam",0x494B50},[22]={"White Key Jam",0xE6E6E6},
     [30]={"Reverb",0xADAED4}

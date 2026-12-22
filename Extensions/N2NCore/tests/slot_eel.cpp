@@ -211,6 +211,20 @@ static void test_guides(const std::string& src){
     check("guide_start==0 && guide_stop==4 && blocks==4 && bassblocks==4 && blockwidth==99");
     run("blocks=bassblocks=0;guide_events=1;gmem[6025001]=4;guide_draw(100,400,10,80);");
     check("blocks==1 && bassblocks==1 && blockwidth==399");
+    run("mem[517]=6;play_state=1;beat_position=13;guide_show=guide_window(6);");
+    check("guide_show && guide_start==12 && guide_stop==16");
+    run("play_state=0;guide_show=guide_window(6);");
+    check("guide_show && guide_start==8 && guide_stop==12");
+    run("guide_show=guide_window(26);");
+    check("guide_show && guide_start==12");
+    run("mem[514]=77;beat_position=0;guide_show=guide_window(26);");
+    check("guide_show && guide_start==8");
+    run("guide_show=guide_window(7);");
+    check("!guide_show");
+    run("play_state=1;beat_position=10;midi_form_override=1;ui_play_prog_tab=30;mem[30]=7;guide_show=guide_window(7);");
+    check("guide_show && guide_start==8 && guide_stop==12");
+    run("blocks=bassblocks=0;guide_events=3;gmem[6025006]=4;gmem[6025007]=8;gmem[6025012]=8;gmem[6025013]=12;guide_draw(100,400,10,80);");
+    check("blocks==1 && bassblocks==1 && blockwidth==399");
     run("nb_owner=456;guide_prepare();");
     check("!guide_ok && !guide_dim(17)");
     run("nb_owner=123;clock=12;guide_prepare();");
@@ -218,6 +232,34 @@ static void test_guides(const std::string& src){
     NSEEL_code_free(helpers);
     NSEEL_VM_free(vm);
     NSEEL_VM_FreeGRAM(&gram);
+}
+static void test_step_seams(const std::string& src){
+    if(src.find("step_seam=mem_pos")==std::string::npos) return;
+    vm=NSEEL_VM_alloc();
+    const std::string stubs=R"(
+        function eff_bars(t)(1);
+        function eff_sub(t)(8);
+        function get_palette_values(i)(0);
+        function gfx_set(a,b,c,d)(0);
+        function gfx_line(a,b,c,d)(0);
+        function gfx_rect(x,y,w,h)(h>1 ? (hits+=1;left=x;width=w;height=h;););
+    )";
+    auto helpers=compile(stubs+extract(src,"function n2n_grid_edge","function n2n_grid_pick"),NSEEL_CODE_COMPILE_FLAG_COMMONFUNCS);
+    NSEEL_code_execute(helpers);
+    run(R"(
+        slider14=1;step_extent=3;step_seam=100;mem[100]=mem[102]=-1;mem[101]=1;
+        visible_rows=2;row_h=15;st_v=16;gx_w=240;vel_stride_row=16;
+        is_ghosting=1;fb_tab=5;fb_pat_g_ptr=200;fb_pat_l_ptr=300;curr_pat_g_ptr=400;curr_pat_l_ptr=500;
+        mem[218]=1;mem[318]=2;
+    )");
+    auto draw=extract(src,"// Paint accidental notes","// Octave landmarks");
+    run(draw);
+    check("hits==1 && left==70 && width==40 && height==5");
+    run("hits=0;is_ghosting=0;mem[418]=1;");
+    run(draw);
+    check("hits==1 && left==30 && width==14 && height==12");
+    NSEEL_code_free(helpers);
+    NSEEL_VM_free(vm);
 }
 int main(int argc,char** argv) {
     if(argc<2)return 2;
@@ -268,6 +310,7 @@ int main(int argc,char** argv) {
         NSEEL_VM_free(vm);
         NSEEL_VM_FreeGRAM(&gram);
         test_guides(source.str());
+        test_step_seams(source.str());
         printf("PASS %s\n",argv[i]);
     }
     NSEEL_quit();

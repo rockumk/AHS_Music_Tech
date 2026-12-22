@@ -2682,13 +2682,20 @@ function n2n_grid_pick(rel,pitch) local(i,p) (
     ) : -1;
 );
 
+function control_face(x,y,r,g,b) (
+    gfx_set(r,g,b,1);
+    gfx_rect(x+5,y,41,26); gfx_rect(x,y+5,51,16);
+    gfx_circle(x+5,y+5,5,1,1); gfx_circle(x+45,y+5,5,1,1);
+    gfx_circle(x+5,y+20,5,1,1); gfx_circle(x+45,y+20,5,1,1);
+);
 function draw_power_button(x,y) (
     gfx_setfont(1,os_font,fontsize,'b');
-    rect(x,y,51,26,mem[ui_power_off]?0.75:0.22,0.2,0.2,1);
+    control_face(x,y,mem[ui_power_off]?0.75:0.22,0.2,0.2);
     draw_text(x+5,y+6,"OFF",1,1,1);
-    gfx_set(0.9,0.9,0.9,1);
-    gfx_arc(x+39,y+13,7,0.6,5.68,1);
-    gfx_line(x+39,y+3,x+39,y+12,1);
+    gfx_set(1,1,1,1);
+    gfx_arc(x+39,y+13,7,0.65,5.63,1);
+    gfx_arc(x+39,y+13,6,0.65,5.63,1);
+    gfx_rect(x+38,y+3,3,10);
 );
 function centered_btn(x,y,w,h,txt) local(tw,th) (
     gfx_setfont(1,os_font,fontsize,'b'); rect(x,y,w,h,0.3,0.3,0.3,1);
@@ -2800,11 +2807,11 @@ function draw_boost_button(x,y) local(now,flags,ready,hit,session,active,addr,se
         boost_last=now;
         gmem[boost_addr+6]=now;
     );
-    active ? rect(x,y,51,26,1,0.40,0.04,1) : rect(x,y,51,26,0,0,0,1);
+    active ? control_face(x,y,1,.40,.04) : control_face(x,y,.22,.2,.2);
     gfx_set(1,1,1,1);
     cx=x+25;
-    gfx_triangle(cx-1,y+3,cx+6,y+3,cx-1,y+14,cx-8,y+14);
-    gfx_triangle(cx-1,y+11,cx+8,y+11,cx-5,y+24);
+    gfx_triangle(cx-1,y+5,cx+5,y+5,cx,y+14,cx-6,y+14);
+    gfx_triangle(cx-1,y+12,cx+6,y+12,cx-4,y+21);
     tip_offer(x,y,51,26,"Boost request only. Audio response pending Core support.");
 );
 // Read the current instance's guide only. Stale evidence leaves all tabs available.
@@ -2851,17 +2858,22 @@ function guide_rgb(p) local(rgb) (
     rgb=p==0?0xFF0000:p==1?0x842500:p==2?0xFFA400:p==3?0x945900:
         p==4?0xFFE400:p==5?0x00FF00:p==6?0x00626D:p==7?0x6491FF:
         p==8?0x5514B5:p==9?0xB80AFF:p==10?0x80006D:0xFF00D0;
-    gfx_set(((rgb>>16)&255)/255,((rgb>>8)&255)/255,(rgb&255)/255,1);
+    gfx_set(((rgb>>16)&255)/375,((rgb>>8)&255)/375,(rgb&255)/375,1);
+);
+function guide_matches(t,slot) (
+    t==26 ? (slot>0 && slot!=26 && slot!=77) : slot==t;
 );
 function guide_window(t) local(at,len,q,k) (
     guide_start=0; guide_stop=0;
-    guide_ok && guide_events>0 && t>0 && t!=26 ? (
+    guide_ok && guide_events>0 && t>0 ? (
         at=-1; q=beat_position;
-        (play_state&1) && !midi_form_override ? at=form_find(q);
-        at<0 || mem[form_cache+3*at+2]!=t ? (
+        (t==26 || (play_state&1)) ? at=form_find(q);
+        // A live MIDI cue can request a different pattern over the current harmony.
+        at<0 || (!guide_matches(t,mem[form_cache+3*at+2]) &&
+            !(t!=26 && midi_form_override && mem[ui_play_prog_tab]==t)) ? (
             at=-1; k=0;
             while(k<form_count && at<0)(
-                mem[form_cache+3*k+2]==t ? at=k;
+                guide_matches(t,mem[form_cache+3*k+2]) ? at=k;
                 k+=1;
             );
             at>=0 ? q=mem[form_cache+3*at];
@@ -2906,7 +2918,7 @@ function guide_draw(x,w,y,bottom) local(lo,hi,i,a,b,pc,bass,name,ext,lft,rt,widt
                     gfx_measurestr(#guide_text,tw,th);
                     tw>width-3 ? (strcpy(#guide_text,#guide_root); gfx_measurestr(#guide_text,tw,th););
                     tw<=width-2 ? (
-                        ink=(pc==2 || pc==4 || pc==5 || pc==7)?0:1;
+                        ink=(pc==2 || pc==4 || pc==5)?0:1;
                         gfx_set(ink,ink,ink,1);
                         gfx_x=lft+floor((width-tw)/2); gfx_y=y+floor((17-th)/2);
                         gfx_drawstr(#guide_text);
@@ -3434,7 +3446,7 @@ draw_power_button(power_x,power_y);
                     arrow_eff_w = item_w - 5; arrow_eff_h = 26;
                 );
                 is_ed = (gui_t == mem[ui_edit_tab]);
-            guide_dark=guide_dim(gui_t); guide_ink=guide_dark?.64:1; guide_shade=guide_dark?.11:.4;
+            guide_dark=guide_dim(gui_t); guide_ink=guide_dark?.69:1; guide_shade=guide_dark?.14:.4;
                 t_r = mem[tab_col_r + gui_t]; t_g = mem[tab_col_g + gui_t]; t_b = mem[tab_col_b + gui_t];
                 
                 is_ed ? ( rect(draw_x, draw_y, item_w-5, 26, 1, 1, 1, 1); rect(draw_x+1, draw_y+1, item_w-7, 24, t_r, t_g, t_b, 1); ) 
@@ -4118,7 +4130,7 @@ need_view_center ? (
 
 scroll_val = floor(slider8); visible_rows = slider7; max_scroll = MAX_ROWS - visible_rows; max_scroll < 0 ? max_scroll = 0;
 sb_w = 16; sb_x = gfx_w - sb_w; sb_y = grid_y; sb_h = visible_rows * ROW_HEIGHT; (sb_h > gfx_h - grid_y) ? sb_h = gfx_h - grid_y;
-handle_h = (visible_rows / MAX_ROWS) * sb_h; handle_h < 20 ? handle_h = 20; avail_track = sb_h - handle_h;
+handle_h = (visible_rows / MAX_ROWS) * sb_h; handle_h < 20 ? handle_h = 20; avail_track = max(1,sb_h - handle_h);
 scroll_pct = max_scroll > 0 ? scroll_val / max_scroll : 0; handle_y = sb_y + scroll_pct * avail_track;
 
 
@@ -4421,7 +4433,7 @@ gx_r = 0; loop(calc_rows,
             is_hilite_set ? ( r+=0.08; g+=0.08; b+=0.08; );
             bass_field && role_idx!=7 ? (
                 bg=.29+.09*is_hilite_set+.10*is_sel;
-                r=bg*160/179; g=bg; b=bg*207/179;
+                r=.75*r+.25*bg*160/179; g=.75*g+.25*bg; b=.75*b+.25*bg*207/179;
             );
             root_lane_glow ? (r=0.52; g=0.065; b=0.055; is_sel ? (r+=0.10;g+=0.06;b+=0.06;););
             is_extreme ? ( r*=0.3; g*=0.3; b*=0.3; ); // DIM EXTREME LANES BG ONLY
@@ -4486,7 +4498,8 @@ gx_r = 0; loop(calc_rows,
                         cr += 0.3; cg += 0.3; cb += 0.3; cr>1?cr=1; cg>1?cg=1; cb>1?cb=1;
                     ) : ( cr=0.8; cg=0.8; cb=0.8; );
                 );
-                min_b = (c_idx == 0) ? 0.60 : 0.50; v_scale = min_b + ((1-min_b) * (v_disp / 127)); 
+                min_b = (c_idx == 0) ? 0.60 : 0.50;
+                bass_field && role_idx==7 && c_idx==0 ? (cr=1; cg=.19; cb=.14; min_b=.72;); v_scale = min_b + ((1-min_b) * (v_disp / 127)); 
                 (gfx_highlight_actual && !mem[row_mute_base+r_idx] && gx_s==gfx_draw_step) ? ( gfx_set(1,1,1,0.95); ) : ( gfx_set(cr * v_scale, cg * v_scale, cb * v_scale, 1); );
                 gfx_rect(cx, ry+1, max(0,w_px-1), ROW_HEIGHT-2);
             ) : (!is_tail) ? ( 
@@ -4522,6 +4535,7 @@ gx_s+=1;
                 );
                 
                 min_b = (c_idx == 0) ? 0.60 : 0.50;
+                bass_field && role_idx==7 && c_idx==0 ? (cr=1; cg=.19; cb=.14; min_b=.72;);
                 v_scale = min_b + ((1-min_b) * (v_disp / 127)); 
                 
                 (gfx_highlight_ghost && !mem[row_mute_base+r_idx] && s_g==gfx_draw_step) ? (
@@ -4651,7 +4665,7 @@ is_tab_muted_ui = mem[tab_mute_base + t_e]&1;
 );
 
 chan_popup_active ? draw_chan_popup(chan_popup_x - 20, chan_popup_y + 20, chan_popup_row, chan_popup_is_input);
-(mouse_wheel != 0) ? ( slider8 = clamp(slider8 - (mouse_wheel/120), 0, max_scroll); mouse_wheel = 0; );
+(mouse_wheel != 0) ? ( nav_hold_until=time_precise()+.18; slider8 = clamp(slider8 - (mouse_wheel/120), 0, max_scroll); mouse_wheel = 0; );
 mouse_hwheel = 0; 
 
 
@@ -4685,7 +4699,11 @@ mouse_hwheel = 0;
             off_r+=1;
         );
         guide_draw(grid_x,grid_w,ruler_y+ruler_h+1,grid_y+off_count*ROW_HEIGHT+1);
-        nav_show_above=off_above; nav_show_below=off_below;
+        // Keep the thumb's travel and row count stable throughout a scroll gesture.
+        mouse_wheel!=0 ? nav_hold_until=time_precise()+.18;
+        !mb && time_precise()>=nav_hold_until ? (
+            nav_show_above=off_above; nav_show_below=off_below;
+        );
         off_count>0 ? (
             off_grid_h=off_count*ROW_HEIGHT;
             off_left=grid_x; off_width=grid_w;

@@ -557,7 +557,10 @@ do
         if track then
             for i=0,r.CountTrackMediaItems(track)-1 do
                 local item=r.GetTrackMediaItem(track,i)
-                local _,label=r.GetSetMediaItemInfo_String(item,"P_NOTES","",false)
+                local ok,label=r.GetSetMediaItemInfo_String(item,"P_NOTES","",false)
+                if not ok or not label then
+                    label=r.ULT_GetMediaItemNote and r.ULT_GetMediaItemNote(item) or ""
+                end
                 local root,ext,bass=label:match("^%s*([#b]?[1-7])([^/%s]*)/?([#b]?[1-7]?)%s*$")
                 if root and r.GetMediaItemInfo_Value(item,"B_MUTE")==0 then
                     local start=r.GetMediaItemInfo_Value(item,"D_POSITION")
@@ -571,9 +574,9 @@ do
                 end
             end
         end
-        -- Without a number track use the unadvanced MIDI source only when its
+        -- Without usable number items use the unadvanced MIDI source only when its
         -- processing key is verifiable. Collapse octave copies, never repeated attacks.
-        if not track then
+        if not track or r.CountTrackMediaItems(track)==0 then
             local take=harmony_take(project,"17_0","N2N MIDI Source")
             if not take then return events end
             local ok,n=r.MIDI_CountEvts(take)
@@ -600,11 +603,22 @@ do
         end
         if #events>8192 then return {} end
         table.sort(events,function(a,b) return a[1]<b[1] end)
-        for i=2,#events do
-            if events[i-1][1]==events[i][1] then return {} end
-            events[i-1][2]=math.min(events[i-1][2],events[i][1])
+        -- A stacked item must not erase the rest of the song. Leave conflicts blank.
+        local unique,i={},1
+        while i<=#events do
+            local event=events[i]
+            local conflict=false
+            i=i+1
+            while i<=#events and events[i][1]==event[1] do
+                for k=2,6 do
+                    if events[i][k]~=event[k] then conflict=true end
+                end
+                i=i+1
+            end
+            if events[i] then event[2]=math.min(event[2],events[i][1]) end
+            if not conflict then unique[#unique+1]=event end
         end
-        return events
+        return unique
     end
     -- Cache item reads per track. Propagate only MIDI channels which reach
     -- channel 16 of this receiver through enabled sends or folder routing.
