@@ -526,7 +526,221 @@ local function section_slot(name)
 end
 export.SectionSlot = section_slot
 
-function export.PublishSongForm(stretched_index, force)
+-- Read-only sequencer guides V1. Keep display timing independent of scheduler lookahead.
+do
+    local r = reaper
+    local BASE, EVENTS = 6020000, 6025000
+    local previous = {}
+    local suffix = {}
+    for i,name in ipairs({"","m","7","maj7","m7","dim","dim7","%7","m11","m13","m6","m9","madd2","madd4","maddb2","mb6","mmaj7","+","+7","+maj7","11","13","5","57","59","5b9","5maj7","6","7+","7aug7","7sus","7sus2","7sus24","7sus4","9","add2","add4","aug","aug7","augmaj7","b6","b9","maj7+","maj7aug","maj7sus","maj7sus2","maj7sus24","maj7sus4","sus","sus2","sus24","sus247","sus24maj7","sus27","sus2maj7","sus4","sus47","sus4maj7","sus7","susmaj7","u"}) do
+        suffix[name]=i-1
+    end
+    local alias={["-"]="m",["-11"]="m11",["-13"]="m13",["-6"]="m6",["-7"]="m7",["-9"]="m9",["-add2"]="madd2",["-add4"]="madd4",["-addb2"]="maddb2",["-b6"]="mb6",["-j7"]="mmaj7",["-maj7"]="mmaj7",["%"]="%7",["+j7"]="+maj7",["5j7"]="5maj7",["augj7"]="augmaj7",["hdim7"]="%7",["j7"]="maj7",["j7+"]="maj7+",["j7aug"]="maj7aug",["j7sus"]="maj7sus",["j7sus2"]="maj7sus2",["j7sus24"]="maj7sus24",["j7sus4"]="maj7sus4",["mj7"]="mmaj7",["o"]="dim",["o7"]="dim7",["sus24j7"]="sus24maj7",["sus2j7"]="sus2maj7",["sus4j7"]="sus4maj7",["susj7"]="susmaj7",["z"]=""}
+    local natural={0,2,4,5,7,9,11}
+    local function degree(label)
+        local accidental,n=label:match("^([#b]?)([1-7])$")
+        if not n then return end
+        local delta=accidental=="#" and 1 or accidental=="b" and -1 or 0
+        return (natural[tonumber(n)]+delta)%12,tonumber(n)+7*(delta+1)
+    end
+    local function chart(project)
+        local track
+        for i=0,r.CountTracks(project)-1 do
+            local t=r.GetTrack(project,i)
+            local _,id=r.GetSetMediaTrackInfo_String(t,"P_EXT:N2N:ID","",false)
+            if id=="1_1" or (id=="" and select(2,r.GetTrackName(t))=="N2N Nashville # Chart") then
+                if track then return {} end
+                track=t
+            end
+        end
+        local events={}
+        if track then
+            for i=0,r.CountTrackMediaItems(track)-1 do
+                local item=r.GetTrackMediaItem(track,i)
+                local _,label=r.GetSetMediaItemInfo_String(item,"P_NOTES","",false)
+                local root,ext,bass=label:match("^%s*([#b]?[1-7])([^/%s]*)/?([#b]?[1-7]?)%s*$")
+                if root and r.GetMediaItemInfo_Value(item,"B_MUTE")==0 then
+                    local start=r.GetMediaItemInfo_Value(item,"D_POSITION")
+                    local finish=start+r.GetMediaItemInfo_Value(item,"D_LENGTH")
+                    local pc,spelling=degree(root)
+                    local low=degree(bass=="" and root or bass)
+                    if finish>start and low then
+                        events[#events+1]={r.TimeMap2_timeToQN(project,start),r.TimeMap2_timeToQN(project,finish),
+                            pc,low,spelling,suffix[alias[ext] or ext] or 0}
+                    end
+                end
+            end
+        end
+        -- Without a number track use the unadvanced MIDI source only when its
+        -- processing key is verifiable. Collapse octave copies, never repeated attacks.
+        if not track then
+            local take=harmony_take(project,"17_0","N2N MIDI Source")
+            if not take then return events end
+            local ok,n=r.MIDI_CountEvts(take)
+            if not ok or n<1 or n>24997 then return events end
+            local key=harmony_key(project,take,n)
+            local tonic=key and note_map[key]
+            if not tonic then return events end
+            local groups={}
+            for i=0,n-1 do
+                local valid,_,muted,a,b,_,p,v=r.MIDI_GetNote(take,i)
+                if valid and not muted and (v==89 or v==90) then
+                    local g=groups[a] or {}
+                    groups[a]=g
+                    g[v]=(p-tonic)%12
+                    if v==89 then g.finish=b end
+                end
+            end
+            for a,g in pairs(groups) do
+                if g[89] and g.finish>a then
+                    events[#events+1]={r.MIDI_GetProjQNFromPPQPos(take,a),
+                        r.MIDI_GetProjQNFromPPQPos(take,g.finish),g[89],g[90] or g[89],0,0}
+                end
+            end
+        end
+        if #events>8192 then return {} end
+        table.sort(events,function(a,b) return a[1]<b[1] end)
+        for i=2,#events do
+            if events[i-1][1]==events[i][1] then return {} end
+            events[i-1][2]=math.min(events[i-1][2],events[i][1])
+        end
+        return events
+    end
+    -- Cache item reads per track. Propagate only MIDI channels which reach
+    -- channel 16 of this receiver through enabled sends or folder routing.
+    local function routes(project)
+        local children,cache={},{}
+        for i=0,r.CountTracks(project)-1 do
+            local t=r.GetTrack(project,i)
+            local parent=r.GetParentTrack(t)
+            if parent and r.GetMediaTrackInfo_Value(t,"B_MAINSEND")>0 then
+                children[parent]=children[parent] or {}
+                table.insert(children[parent],t)
+            end
+        end
+        local function messages(t)
+            if cache[t] then return cache[t] end
+            local out={}
+            cache[t]=out
+            for j=0,r.CountTrackMediaItems(t)-1 do
+                local item=r.GetTrackMediaItem(t,j)
+                local take=r.GetActiveTake(item)
+                if take and r.TakeIsMIDI(take) and r.GetMediaItemInfo_Value(item,"B_MUTE")==0 then
+                    local start=r.GetMediaItemInfo_Value(item,"D_POSITION")
+                    local a=r.MIDI_GetPPQPosFromProjTime(take,start)
+                    local b=r.MIDI_GetPPQPosFromProjTime(take,start+r.GetMediaItemInfo_Value(item,"D_LENGTH"))
+                    local period
+                    if r.GetMediaItemInfo_Value(item,"B_LOOPSRC")>0 then
+                        local len,qn=r.GetMediaSourceLength(r.GetMediaItemTake_Source(take))
+                        if qn and len>0 then
+                            local rate=r.GetMediaItemTakeInfo_Value(take,"D_PLAYRATE")
+                            period=(r.MIDI_GetPPQPosFromProjQN(take,1)-r.MIDI_GetPPQPosFromProjQN(take,0))*len/rate
+                        end
+                    end
+                    local function add(ppq,ch,code)
+                        if period and period>0 then ppq=ppq+math.ceil((a-ppq-1e-6)/period)*period end
+                        if ppq>=a-1e-6 and ppq<b-1e-6 and code<=88 then
+                            out[ch+1]=out[ch+1] or {}
+                            out[ch+1][code]=true
+                        end
+                    end
+                    local ok,notes,cc=r.MIDI_CountEvts(take)
+                    assert(ok)
+                    for k=0,notes-1 do
+                        local valid,_,muted,ppq,_,ch,pitch,vel=r.MIDI_GetNote(take,k)
+                        if valid and not muted and vel>0 then add(ppq,ch,pitch) end
+                    end
+                    for k=0,cc-1 do
+                        local valid,_,muted,ppq,msg,ch,pc=r.MIDI_GetCC(take,k)
+                        if valid and not muted and msg==192 then add(ppq,ch,pc) end
+                    end
+                end
+            end
+            return out
+        end
+        return function(track)
+            local seen,used={},{}
+            local function visit(t,ch)
+                if not t or r.GetMediaTrackInfo_Value(t,"B_MUTE")>0 then return end
+                seen[t]=seen[t] or {}
+                if seen[t][ch] then return end
+                seen[t][ch]=true
+                for pc in pairs(messages(t)[ch] or {}) do used[pc]=true end
+                for _,child in ipairs(children[t] or {}) do visit(child,ch) end
+                for i=0,r.GetTrackNumSends(t,-1)-1 do
+                    local function get(field) return r.GetTrackSendInfo_Value(t,-1,i,field) end
+                    local flags=get("I_MIDIFLAGS")
+                    local src,dst=flags%32,math.floor(flags/32)%32
+                    if get("B_MUTE")==0 and src<=16 and (dst==0 or dst==ch) then
+                        local source=get("P_SRCTRACK")
+                        if src~=0 then visit(source,src)
+                        elseif dst==0 then visit(source,ch)
+                        else for c=1,16 do visit(source,c) end end
+                    end
+                end
+            end
+            visit(track,16)
+            local masks={0,0,0}
+            for pc in pairs(used) do
+                local n=math.floor(pc/30)+1
+                masks[n]=masks[n]+2^(pc%30)
+            end
+            return masks
+        end
+    end
+    local kinds={ARP=1,DRUM=2,STEP=3}
+    local function publish(project,inventory,keys,sig,now)
+        local change=r.GetProjectStateChangeCount(project)
+        local session=tonumber(r.GetExtState("N2N_CORE_DRAFT_V1","context"):match("^(%d+)/")) or 0
+        local rev=r.gmem_read(BASE)
+        if previous.project==project and previous.change==change and previous.sig==sig and
+           previous.session==session and previous.rev==rev and rev>0 then
+            r.gmem_write(BASE+1,now)
+            return
+        end
+        local events=chart(project)
+        local cues=routes(project)
+        local records={}
+        for _,client in ipairs(inventory) do
+            local id=client.id
+            local kind=kinds[client.kind]
+            if kind and keys[id] then
+                local m=cues(client.track)
+                records[id]={keys[id],kind,client.number-1,client.fx,m[1],m[2],m[3]}
+            end
+        end
+        assert(r.EnumProjects(-1,"")==project and change==r.GetProjectStateChangeCount(project))
+        rev=math.floor(rev/2)*2+2
+        local write=r.gmem_write
+        write(BASE,rev-1)
+        write(BASE+1,now)
+        write(BASE+2,session)
+        write(BASE+3,#events)
+        write(BASE+4,1)
+        for id=1,512 do
+            local addr=BASE+8*id
+            local record=records[id]
+            if record then
+                for k=1,7 do write(addr+k-1,record[k]) end
+            else write(addr,0) end
+        end
+        for i,event in ipairs(events) do
+            for k=1,6 do write(EVENTS+(i-1)*6+k-1,event[k]) end
+        end
+        write(BASE,rev)
+        previous={project=project,change=change,sig=sig,session=session,rev=rev}
+    end
+    function export.PublishSequencerGuides(project,inventory,keys,sig,now)
+        local ok,err=pcall(publish,project,inventory,keys,sig,now)
+        if not ok then
+            previous={}
+            r.gmem_write(BASE+1,-1)
+            export.GuideError=tostring(err)
+        else export.GuideError=nil end
+    end
+end
+
+function export.PublishSongForm(stretched_index, force, busy)
     local r = reaper
     local now = r.time_precise()
     if not force and now-last_poll < 0.25 then return end
@@ -580,6 +794,7 @@ function export.PublishSongForm(stretched_index, force)
     for _,v in ipairs(spans) do sig[#sig+1]=string.format("%.12f:%.12f:%d",v[1],v[2],v[3]) end
     for i=1,512 do if keys[i] then sig[#sig+1]=i..":"..keys[i] end end
     sig=table.concat(sig,"|")
+    if not force and not busy then export.PublishSequencerGuides(project,inventory,keys,sig,now) end
     if not force and sig==last_sig and project==last_project then return true,nil,spans end
     local rev=math.floor(r.gmem_read(FORM_BASE+1)/2)*2+2
     r.gmem_write(FORM_BASE+1,rev-1)

@@ -1449,6 +1449,14 @@ function n2n_clear_pattern() (
         fb_pat_l_ptr=step_len_base+fb_tab*vel_stride_tab;
 );
 
+// Track received cues separately from stored patterns and automatic form.
+function guide_heard(t) local(bit) (
+    t>0 && t<80 ? (
+        bit=1<<(t%30);
+        t<30 ? guide_live0|=bit : t<60 ? guide_live1|=bit : guide_live2|=bit;
+    );
+);
+
 @serialize
 preserved_id = slider5; 
 
@@ -1660,6 +1668,10 @@ nb_valid ? (
   gmem[nb_box+10]=nb_owner;
 );
 nb_blocked=nb_managed && !nb_ok;
+(play_state==0 && guide_was_running) || guide_identity!=nb_seen || guide_slot!=my_slot || guide_owner!=nb_owner ? (
+    guide_live0=guide_live1=guide_live2=0;
+);
+guide_was_running=play_state!=0; guide_identity=nb_seen; guide_slot=my_slot; guide_owner=nb_owner;
 // Snapshot one global octave offset for this audio block. Store pending
 // note-offs by the actual emitted pitch, so changing transpose does not
 // orphan notes already sounding. Cue MIDI and incoming MIDI are untouched.
@@ -1907,6 +1919,7 @@ while (midirecv(off, m1, m23)) (
             pc = d1;
             trig_t = get_tab_from_pc(pc);
             (trig_t != -2) ? (
+                guide_heard(trig_t);
                 midi_cue_source != 0 ? (midi_cue_tab = trig_t; midi_cue_source = 2;); // PC cannot replace a Note in the same block
             );
         ) 
@@ -1917,6 +1930,7 @@ while (midirecv(off, m1, m23)) (
             trig_t = get_tab_from_pc(nn); 
             
             (trig_t != -2) ? (
+                guide_heard(trig_t);
                 midi_cue_tab = trig_t;
                 midi_cue_source = 0; // 0=Note
             );
@@ -1968,7 +1982,7 @@ form_count>0 ? (
 final_target_tab=-1; final_priority=0; final_legacy=0;
 explicit_live=(c_inst>0 && gmem[reg_base+my_slot]==my_key);
 explicit_live ? (
-    live_tab=get_tab_from_pc(c_inst-1);
+    live_tab=get_tab_from_pc(c_inst-1); guide_heard(live_tab);
     gmem[GMEM_INST_BASE+slider5-1]=0;
     live_tab>=0 ? (final_target_tab=live_tab; final_priority=3;);
 );
@@ -2719,6 +2733,117 @@ function draw_boost_button(x,y) local(now,flags,ready,hit,session,active,addr,se
     gfx_triangle(cx-1,y+11,cx+8,y+11,cx-5,y+24);
     tip_offer(x,y,51,26,"Boost request only. Audio response pending Core support.");
 );
+// Read the current instance's guide only. Stale evidence leaves all tabs available.
+function guide_mark(t) local(bit) (
+    t>0 && t<80 ? (
+        bit=1<<(t%30);
+        t<30 ? guide_used0|=bit : t<60 ? guide_used1|=bit : guide_used2|=bit;
+    );
+);
+function guide_prepare() local(base,a,age,k,track,fx,flags,code,mask) (
+    base=6020000; a=base+my_slot*8;
+    guide_rev=gmem[base]; age=time_precise()-gmem[base+1];
+    guide_ok=reg_ready && my_slot>=1 && my_slot<=512 && my_key>0 &&
+        gmem[reg_base+my_slot]==my_key && gmem[a]==my_key && gmem[a+1]==nb_kind &&
+        guide_rev>0 && !(guide_rev%2) && age>=0 && age<1.5 && gmem[base+4]==1 &&
+        !nb_blocked && form_count>0 && form_count<=FORM_MAX &&
+        (nb_managed ? (nb_ok && nb_owner==gmem[base+2]) :
+            (form_rev==gmem[FORM_BASE+1] && gmem[FORM_BASE+10+my_slot]==my_key));
+    guide_ok ? (
+        track=get_host_placement(fx,flags);
+        guide_ok=track==gmem[a+2] && fx==gmem[a+3] && !(flags&7);
+    );
+    guide_ok && (guide_rev!=guide_cached || guide_form!=form_rev || a!=guide_addr) ? (
+        guide_used0=guide_used1=guide_used2=0;
+        k=0;
+        loop(form_count, guide_mark(mem[form_cache+3*k+2]); k+=1;);
+        code=0;
+        loop(89,
+            mask=gmem[a+4+floor(code/30)];
+            (mask&(1<<(code%30))) ? guide_mark(get_tab_from_pc(code));
+            code+=1;
+        );
+        guide_cached=guide_rev; guide_form=form_rev; guide_addr=a;
+    );
+    guide_events=gmem[base+3];
+    guide_ok=guide_ok && gmem[base]==guide_rev && guide_events>=0 && guide_events<=8192;
+);
+function guide_dim(t) local(mask) (
+    mask=t<30 ? (guide_used0|guide_live0) : t<60 ? (guide_used1|guide_live1) : (guide_used2|guide_live2);
+    guide_ok && t!=26 && t>0 && !(mask&(1<<(t%30)));
+);
+// Same twelve degree colors as Topline. All three editors share this dictionary.
+function guide_rgb(p) local(rgb) (
+    rgb=p==0?0xFF0000:p==1?0x842500:p==2?0xFFA400:p==3?0x945900:
+        p==4?0xFFE400:p==5?0x00FF00:p==6?0x00626D:p==7?0x6491FF:
+        p==8?0x5514B5:p==9?0xB80AFF:p==10?0x80006D:0xFF00D0;
+    gfx_set(((rgb>>16)&255)/255,((rgb>>8)&255)/255,(rgb&255)/255,1);
+);
+function guide_window(t) local(at,len,q,k) (
+    guide_start=0; guide_stop=0;
+    guide_ok && guide_events>0 && t>0 && t!=26 ? (
+        at=-1; q=beat_position;
+        (play_state&1) && !midi_form_override ? at=form_find(q);
+        at<0 || mem[form_cache+3*at+2]!=t ? (
+            at=-1; k=0;
+            while(k<form_count && at<0)(
+                mem[form_cache+3*k+2]==t ? at=k;
+                k+=1;
+            );
+            at>=0 ? q=mem[form_cache+3*at];
+        );
+        at>=0 ? (
+            len=max(1,eff_bars(t)*4*(eff_half(t)?2:1));
+            guide_start=mem[form_cache+3*at];
+            guide_start+=floor((q-guide_start)/len)*len;
+            guide_span=len;
+            guide_stop=min(guide_start+len,mem[form_cache+3*at+1]);
+        );
+    );
+    guide_stop>guide_start && gmem[6020000]==guide_rev;
+);
+function guide_draw(x,w,y,bottom) local(lo,hi,i,a,b,pc,bass,name,ext,lft,rt,width,tw,th,ink) (
+    guide_show && w>0 && gmem[6020000]==guide_rev ? (
+        rect(x,y,w,17,.045,.045,.055,1);
+        rect(x,bottom,w,5,.045,.045,.055,1);
+        gfx_setfont(1,os_font,12,'b');
+        lo=0; hi=guide_events;
+        while(lo<hi)(
+            i=floor((lo+hi)/2);
+            gmem[6025001+i*6]<=guide_start ? lo=i+1 : hi=i;
+        );
+        i=lo;
+        while(i<guide_events && gmem[6025000+i*6]<guide_stop && gmem[6020000]==guide_rev)(
+            a=6025000+i*6;
+            b=min(guide_stop,gmem[a+1]);
+            lft=x+floor(w*(max(guide_start,gmem[a])-guide_start)/guide_span+.5);
+            rt=x+floor(w*(b-guide_start)/guide_span+.5);
+            // One dark pixel per written attack, even between identical chords.
+            width=max(0,rt-lft-1);
+            width>0 ? (
+                pc=gmem[a+2]; bass=gmem[a+3]; name=gmem[a+4]; ext=gmem[a+5];
+                guide_rgb(bass); gfx_rect(lft,bottom,width,5);
+                guide_rgb(pc); gfx_rect(lft,y,width,17);
+                width>=9 ? (
+                    name>0 ? get_menu_item("|b1|b2|b3|b4|b5|b6|b7|1|2|3|4|5|6|7|#1|#2|#3|#4|#5|#6|#7",name,#guide_root)
+                        : get_menu_item("1|b2|2|b3|3|4|#4|5|b6|6|b7|7",pc,#guide_root);
+                    get_menu_item("|m|7|maj7|m7|dim|dim7|%7|m11|m13|m6|m9|madd2|madd4|maddb2|mb6|mmaj7|+|+7|+maj7|11|13|5|57|59|5b9|5maj7|6|7+|7aug7|7sus|7sus2|7sus24|7sus4|9|add2|add4|aug|aug7|augmaj7|b6|b9|maj7+|maj7aug|maj7sus|maj7sus2|maj7sus24|maj7sus4|sus|sus2|sus24|sus247|sus24maj7|sus27|sus2maj7|sus4|sus47|sus4maj7|sus7|susmaj7|u",ext,#guide_ext);
+                    strcpy(#guide_text,#guide_root); strcat(#guide_text,#guide_ext);
+                    gfx_measurestr(#guide_text,tw,th);
+                    tw>width-3 ? (strcpy(#guide_text,#guide_root); gfx_measurestr(#guide_text,tw,th););
+                    tw<=width-2 ? (
+                        ink=(pc==2 || pc==4 || pc==5 || pc==7)?0:1;
+                        gfx_set(ink,ink,ink,1);
+                        gfx_x=lft+floor((width-tw)/2); gfx_y=y+floor((17-th)/2);
+                        gfx_drawstr(#guide_text);
+                    );
+                );
+            );
+            i+=1;
+        );
+        gfx_setfont(1,os_font,fontsize,'b');
+    );
+);
 function tip_draw() local(tw,th,x,y) (
     tip_seen && !mb && !rmb && !help_active && !color_popup_active && capture_id==0 ? (
         strcmp(#tip_current,#tip_last)!=0 || tip_x!=tip_last_x || tip_y!=tip_last_y ? (
@@ -3077,6 +3202,7 @@ arrow_show = (!mem[ui_power_off] &&
               arrow_req != arrow_eff && arrow_eff > 0);
 arrow_req_x = -1; arrow_eff_x = -1;
 
+guide_prepare();
 current_tab_row = 1;
 loop(3,
     // ------------------------------------------
@@ -3147,14 +3273,15 @@ draw_power_button(power_x,power_y);
                 arrow_eff_w = item_w - 5; arrow_eff_h = 26;
             );
             is_ed = (gui_t == mem[ui_edit_tab]);
+            guide_dark=guide_dim(gui_t); guide_ink=guide_dark?.64:1; guide_shade=guide_dark?.11:.4;
             t_r = mem[tab_col_r + gui_t]; t_g = mem[tab_col_g + gui_t]; t_b = mem[tab_col_b + gui_t];
             
             is_ed ? ( rect(draw_x, draw_y, item_w-5, 26, 1, 1, 1, 1); rect(draw_x+1, draw_y+1, item_w-7, 24, t_r, t_g, t_b, 1); ) 
-                  : ( rect(draw_x, draw_y, item_w-5, 26, t_r*0.4, t_g*0.4, t_b*0.4, 1); );
+                  : ( rect(draw_x, draw_y, item_w-5, 26, t_r*guide_shade, t_g*guide_shade, t_b*guide_shade, 1); );
                   
             get_t_name(gui_t, #tn); 
             gfx_setfont(1, os_font, fontsize, 'b'); 
-            is_ed ? draw_text(draw_x+3, draw_y+5, #tn, 0, 0, 0) : draw_text(draw_x+3, draw_y+4, #tn, 1, 1, 1);
+            is_ed ? draw_text(draw_x+3, draw_y+5, #tn, 0, 0, 0) : draw_text(draw_x+3, draw_y+4, #tn, guide_ink, guide_ink, guide_ink);
             gfx_setfont(0);  
             
             // Transport shortcuts take precedence over browsing and the sub-lock.
@@ -4042,9 +4169,11 @@ gx_s=220;
 
 
     ruler_h = 15; 
-    gap_h = 2;
+    guide_show=guide_window(t_e);
+    guide_space=guide_ok && guide_events>0;
+    gap_h=guide_space?20:2; guide_pad=guide_space?7:0;
     ruler_y = ty + 72;
-    nav_top_h=22*nav_show_above; nav_bottom_h=22*nav_show_below;
+    nav_top_h=22*nav_show_above; nav_bottom_h=22*nav_show_below+guide_pad;
     grid_y = floor(ruler_y + ruler_h + gap_h + nav_top_h+0.5);
     // Build a display-only mapping; hidden accidentals occupy zero height.
     step_extent=slider13==0 ? auto_kit_rows() : MAX_ROWS;
@@ -4479,6 +4608,7 @@ gx_s=220;
             );
             off_r+=1;
         );
+        guide_draw(gx_s,gx_w,ruler_y+ruler_h+1,grid_y+off_count*row_h+1);
         nav_show_above=off_above; nav_show_below=off_below;
         off_count>0 ? (
             off_grid_h=off_count*row_h;
@@ -4488,8 +4618,8 @@ gx_s=220;
             gfx_setfont(1,os_font,12,'b');
             off_dir=0;
             loop(2,
-                off_y=off_dir==0 ? grid_y-22 : grid_y+off_grid_h+1;
-                off_active=off_dir==0 ? (off_above && nav_top_h>0) : (off_below && nav_bottom_h>0);
+                off_y=off_dir==0 ? grid_y-22 : grid_y+off_grid_h+guide_pad+1;
+                off_active=off_dir==0 ? (off_above && nav_top_h>0) : (off_below && nav_bottom_h>guide_pad);
                 off_active ? (
                 rect(off_left,off_y,off_width,22,.10,.10,.10,1);
                 off_hover=mx>=off_x && mx<off_x+off_bw && my>=off_y && my<off_y+off_bh;

@@ -165,6 +165,60 @@ static void test_sparse_tabs(const std::string& src){
 
 #include "arp_state.inc"
 
+// Run the production guide functions with synthetic host placement, time and
+// drawing counters. EEL2 has no JSFX string table, so substitute string handles.
+static void test_guides(const std::string& src){
+    void *gram=nullptr;
+    vm=NSEEL_VM_alloc();
+    NSEEL_VM_SetGRAM(vm,&gram);
+    const std::string stubs=R"(
+        FORM_MAX=4096;
+        function get_host_placement(a,b)(0);
+        function time_precise()(clock);
+        function eff_bars(t)(1);
+        function eff_half(t)(0);
+        function rect(x,y,w,h,r,g,b,a)(0);
+        function gfx_rect(x,y,w,h)(h==17?(blocks+=1;blockwidth=w;):h==5?bassblocks+=1;);
+        function gfx_set(a,b,c,d)(0);
+        function gfx_setfont(a,b,c,d)(0);
+        function gfx_measurestr(a,b,c)(0);
+        function gfx_drawstr(s)(0);
+        function get_menu_item(s,i,o)(0);
+        function strcpy(o,s)(0);
+        function strcat(o,s)(0);
+    )";
+    auto body=extract(src,"function get_tab_from_pc(","\n);")+"\n);\n"+
+        extract(src,"function form_find(","\n);")+"\n);\n"+
+        extract(src,"function guide_heard(","\n);")+"\n);\n"+
+        extract(src,"function guide_mark(","function tip_draw()");
+    body=std::regex_replace(body,std::regex("\"[^\"]*\"|#guide_[a-z]+"),"1");
+    auto helpers=compile(stubs+body,NSEEL_CODE_COMPILE_FLAG_COMMONFUNCS);
+    NSEEL_code_execute(helpers);
+    run(R"(
+        reg_ready=1;my_slot=1;my_key=42;reg_base=8000000;gmem[8000001]=42;
+        nb_kind=3;nb_managed=nb_ok=1;nb_owner=123;form_count=2;form_rev=-1;
+        form_cache=512;mem[512]=0;mem[513]=8;mem[514]=5;mem[515]=8;mem[516]=16;mem[517]=5;
+        gmem[6020000]=2;gmem[6020001]=10;gmem[6020002]=123;gmem[6020003]=4;
+        gmem[6020004]=1;gmem[6020008]=42;gmem[6020009]=3;gmem[6020014]=1;
+        clock=10;guide_prepare();
+    )");
+    check("guide_ok && !guide_dim(5) && !guide_dim(13) && guide_dim(1) && !guide_dim(26)");
+    run("guide_heard(1);");
+    check("!guide_dim(1)");
+    run("play_state=1;beat_position=13;guide_show=guide_window(5);");
+    check("guide_show && guide_start==12 && guide_stop==16");
+    run("play_state=0;guide_show=guide_window(5);i=0;loop(4,gmem[6025000+6*i]=i;gmem[6025001+6*i]=i+1;i+=1;);guide_draw(100,400,10,80);");
+    check("guide_start==0 && guide_stop==4 && blocks==4 && bassblocks==4 && blockwidth==99");
+    run("blocks=bassblocks=0;guide_events=1;gmem[6025001]=4;guide_draw(100,400,10,80);");
+    check("blocks==1 && bassblocks==1 && blockwidth==399");
+    run("nb_owner=456;guide_prepare();");
+    check("!guide_ok && !guide_dim(17)");
+    run("nb_owner=123;clock=12;guide_prepare();");
+    check("!guide_ok");
+    NSEEL_code_free(helpers);
+    NSEEL_VM_free(vm);
+    NSEEL_VM_FreeGRAM(&gram);
+}
 int main(int argc,char** argv) {
     if(argc<2)return 2;
     NSEEL_init();
@@ -213,6 +267,7 @@ int main(int argc,char** argv) {
         NSEEL_code_free(init);
         NSEEL_VM_free(vm);
         NSEEL_VM_FreeGRAM(&gram);
+        test_guides(source.str());
         printf("PASS %s\n",argv[i]);
     }
     NSEEL_quit();

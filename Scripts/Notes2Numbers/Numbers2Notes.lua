@@ -3521,7 +3521,7 @@ function IM_GUI_Loop()
     end
     if gmem_export then
         if gmem_export.ServiceHarmonyRequest then gmem_export.ServiceHarmonyRequest(render_co~=nil) end
-        local published, _, spans = gmem_export.PublishSongForm(Get_Stretched_ABCD_Index, false)
+        local published, _, spans = gmem_export.PublishSongForm(Get_Stretched_ABCD_Index, false, render_co~=nil)
         if published and spans and gmem_export.RestorePlaybackCache then
             pcall(gmem_export.RestorePlaybackCache, spans, render_co~=nil)
         end

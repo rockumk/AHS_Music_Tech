@@ -121,3 +121,19 @@ Only a positive ticket equal to the latest counter is eligible. Check both ticke
 The future receiver must independently verify the live project, session, track and FX identity, registration, focus, routing and final meter. Reject unmanaged or uncertain requests. Require a fresh click after receiver startup or any safety interruption. Stay neutral during recording, render, freeze and analysis. Expiry alone cannot protect offline output.
 
 Development checks on the Step branch compared the three sender bodies, confirmed unchanged @block and @serialize sections, and exercised 69 simulated transitions in a JS translation with mocked zero-initialized shared memory. Live JSFX compilation, docked and floating focus, close/reopen, and Windows and Mac host behavior remain unverified.
+
+## Sequencer guides v1
+
+Read-only display in the Arp, Drum Arranger and Step editors. The shared hub publishes the active rendered arrangement, never the unrendered draft. Check project state and the form signature at the existing form poll. Reuse the last scan on unchanged polls. Rebuild on project, revision, session, membership or form changes. Skip publication during render. No new Core API or saved FX fields.
+
+| N2N_Ecosystem_RSKennedy cells | Fields |
+|---|---|
+| 6020000..6020004 | Revision (odd during write), time_precise heartbeat in seconds, session, event count (0..8192), protocol 1 |
+| 6020000 + 8 × slot, slots 1..512 | Registry key, kind (Arp 1, Drum 2, Step 3), zero-based host track and FX positions, three 30-bit masks of MIDI programs/notes 0..88, reserved |
+| 6025000 + 6 × event, zero-based through 6074151 | Absolute start and end QN, relative root and bass pitch classes, spelling index (0 automatic, 1..7 flats, 8..14 natural, 15..21 sharps), quality dictionary index (0 major or omitted) |
+
+One record per attack. Never coalesce equal neighbors. Prefer rendered Nashville items. With no chart track use the verified MIDI source with actual unadvanced timestamps and velocity tags 89 and 90, omitting extensions. Use the local form for occurrences and the edited pattern's length and half speed for repeats. Follow a matching occurrence during playback, otherwise show the first. No association means no strip. The top label shortens from full suffix to root to color. The five-pixel bass strip uses Topline colors. The Arp bass field derives from track RGB 160,179,207.
+
+Readers require an even positive revision, matching key and placement, matching playback session when managed or current form ownership otherwise, and a heartbeat younger than 1.5 seconds. Unknown availability leaves tabs undimmed. Combine form usage with the existing per-effect cue dictionary, routed item evidence and transient live cues. Keep Default, selection borders, locks, playback and population indicators. Stored cue scans cover active takes, normal folder and send routing, mute, MIDI channel selection/remapping, trim and QN loops. They cannot predict arbitrary MIDI transformations by other plug-ins.
+
+Windows tests with Lua 5.4 mocks and extracted WDL EEL2 code passed for repeated attacks vs holds, slash bass, cue routing, availability, timing and stale ownership. Existing slot, ruler, pattern, backup, registry, render key and restoration fixtures passed. Still verify live Windows and macOS display, text fitting, routing and project switching in REAPER. Check a held 1 vs four 1 attacks, a pushed slash chord, a repeated section, a cue child and narrow windows.
