@@ -6152,6 +6152,99 @@ local function Initialize_Drum_Arranger(track,fx,preset,map)
 end
 
 -- FIXED SIGNATURE: It only receives "tr", and pulls the types out safely!
+-- Step keys are display/edit context. The pattern continues to store MIDI pitches.
+-- JSFX slider 10 is manual, 22 selects the source and 23 follows the chart.
+function config.stepFX(track,fn)
+    local r=reaper
+    for fx=0,r.TrackFX_GetCount(track)-1 do
+        local ok,name=false,nil
+        if r.TrackFX_GetNumParams(track,fx)>22 then ok,name=r.TrackFX_GetParamName(track,fx,22,"") end
+        if ok and name:find("N2N Section Key",1,true) then fn(track,fx) end
+    end
+end
+
+function config.stepKeyPoints(initial,changes,sections)
+    local points={{0,initial}}
+    for _,event in ipairs(changes) do
+        local tick,pc=event[1],event[2]
+        if tick==0 or sections[tick] then
+            local last=points[#points]
+            if tick==last[1] then last[2]=pc
+            elseif pc~=last[2] then points[#points+1]={tick,pc} end
+        end
+    end
+    return points
+end
+
+function config.writeStepKeys(track,fx,points)
+    local r=reaper
+    local env=r.GetFXEnvelope(track,fx,22,false)
+    if not env and #points==1 then
+        if r.TrackFX_GetParam(track,fx,22)~=points[1][2] then
+            assert(r.TrackFX_SetParam(track,fx,22,points[1][2]))
+        end
+        return
+    end
+    local tag="P_EXT:N2N:StepKeys:"..r.TrackFX_GetFXGUID(track,fx)
+    local _,owned=r.GetSetMediaTrackInfo_String(track,tag,"",false)
+    local function snapshot()
+        local rows,signature={},{}
+        for i=0,r.CountEnvelopePoints(env)-1 do
+            local ok,t,v,shape,tension,sel=r.GetEnvelopePoint(env,i)
+            assert(ok)
+            rows[#rows+1]={t,v,shape,tension,sel}
+            signature[#signature+1]=("%.12f,%.12f,%d,%.12f"):format(t,v,shape,tension)
+        end
+        return rows,table.concat(signature,"|")
+    end
+    local nextRows={}
+    for i,p in ipairs(points) do
+        nextRows[i]={reaper.TimeMap2_beatsToTime(0,p[1]/960),p[2]/11,1,0,false}
+    end
+    local fresh=not env
+    env=env or assert(r.GetFXEnvelope(track,fx,22,true))
+    local previous,signature=snapshot()
+    if not fresh and (owned=="" or signature~=owned or r.CountAutomationItems(env)>0) then
+        render_feedback=render_feedback.."Step kept your section key automation.\n"
+        return
+    end
+    if not fresh and #previous==#nextRows then
+        local same=true
+        for i,p in ipairs(previous) do
+            if math.abs(p[1]-nextRows[i][1])>1e-9 or math.abs(p[2]-nextRows[i][2])>1e-7 or p[3]~=1 then same=false end
+        end
+        if same then return end
+    end
+    local function replace(rows)
+        assert(r.DeleteEnvelopePointRange(env,-1e12,1e12))
+        for _,p in ipairs(rows) do
+            assert(r.InsertEnvelopePoint(env,p[1],p[2],p[3],p[4],p[5],true))
+        end
+        r.Envelope_SortPoints(env)
+    end
+    local ok=pcall(function()
+        replace(nextRows)
+        local rows,saved=snapshot()
+        assert(#rows==#nextRows)
+        assert(r.GetSetMediaTrackInfo_String(track,tag,saved,true))
+    end)
+    if not ok then
+        replace(previous)
+        error("Could not update Step keys")
+    end
+end
+
+function config.applyStepKeys(changes,sections)
+    local initial=musictheory.key_table[real_song_key] or 0
+    local points=config.stepKeyPoints(initial,changes,sections)
+    for _,track in ipairs(G_RENDER_TARGETS[42] or {}) do
+        config.stepFX(track,function(t,fx)
+            local ok=pcall(config.writeStepKeys,t,fx,points)
+            if not ok then render_feedback=render_feedback.."Check Step section key automation.\n" end
+        end)
+    end
+end
+
 function Build_Single_Track(tr)
     local tr_type = tr.type_id
     local tr_mode = tr.mode_id
@@ -6327,21 +6420,13 @@ function Build_Single_Track(tr)
         elseif not done and why then render_feedback=(render_feedback or "")..tr[1].." instrument unchanged. "..why.."\n" end
     end
 
-    -- New Step tracks use the actual chart key (Apply_Project_Settings runs later).
-    -- Existing Step rows/patterns and user label preferences are left untouched.
     if is_new and tr_type==42 then
-        local key = set_the_key(header_area)
-        local pc = musictheory.key_table[key] or 0
-        local maps = {"01 C","02 Db","03 D","04 Eb","05 E","06 F","07 F#","08 G","09 Ab","10 A","11 Bb","12 B"}
-        for fx=0,reaper.TrackFX_GetCount(track_to_use)-1 do
-            local ok,name=reaper.TrackFX_GetFXName(track_to_use,fx,"")
-            if ok and name:lower():find("n2n step",1,true) then
-                if not gmem_export.SelectDrumMap(track_to_use,fx,maps[pc+1]..".txt") then
-                    reaper.ShowConsoleMsg("N2N Step: could not select "..maps[pc+1].." tonal map. Check ReaPack installation.\n")
-                end
-                break
-            end
-        end
+        local pc=musictheory.key_table[set_the_key(header_area)] or 0
+        config.stepFX(track_to_use,function(track,fx)
+            reaper.TrackFX_SetParam(track,fx,9,pc)
+            reaper.TrackFX_SetParam(track,fx,22,pc)
+            reaper.TrackFX_SetParam(track,fx,21,1)
+        end)
     end
 
     -- Project-persistent Topline identification, independent of track name.
@@ -7398,6 +7483,7 @@ function place_MIDI_data(
     pmd_grid_id,
     dynamic_table,generated)
     local pmd_running_ppqpos_total = 0
+    local stepChanges,stepSections={},{}
     local pmd_note_end_ppqpos = 0
     local pmd_error_log = ""
 
@@ -7430,10 +7516,14 @@ function place_MIDI_data(
         -- ============================================================
         if string.sub(value[4], 1, 1) == "{" then
             local tag_content = value[4]
+            if tag_content:match("^{%$") or not tag_content:match("^%{%s*[%a]+%s*:") then
+                stepSections[pmd_running_ppqpos_total]=true
+            end
             local _, _, new_key_str = string.find(tag_content, "[Kk]ey:%s*([%a#b]+)")
             if new_key_str and musictheory.key_table[new_key_str] then
                 current_key = new_key_str
                 keyshift = musictheory.key_table[current_key]
+                stepChanges[#stepChanges+1]={pmd_running_ppqpos_total,keyshift}
             end
             local _, _, new_sw_str = string.find(tag_content, "Swing:%s*(%d+)")
             if new_sw_str and grid_item_first_take then
@@ -7460,6 +7550,7 @@ function place_MIDI_data(
                 -- Process a mid-song Key Change!
                 current_key = cmd
                 keyshift = musictheory.key_table[current_key]
+                stepChanges[#stepChanges+1]={pmd_running_ppqpos_total,keyshift}
             end
             pmd_note_end_ppqpos = pmd_running_ppqpos_total
             pmd_running_ppqpos_total = pmd_note_end_ppqpos
@@ -7840,7 +7931,7 @@ function place_MIDI_data(
         end
     end
 
-    return pmd_error_log, pmd_running_ppqpos_total, grid_item_first_take, lead_item_first_take
+    return pmd_error_log, pmd_running_ppqpos_total, grid_item_first_take, lead_item_first_take, stepChanges, stepSections
 end
 
 function Get_Stretched_ABCD_Index(phrase_idx, total_phrases)
@@ -9210,7 +9301,7 @@ function Render_Chart_Contents(render_stamp,plan)
 
     -- Ensuring final_ppqpos_total maps globally to place_special
 
-    local dummy_err, fppt, grid_take, lead_take =
+    local dummy_err, fppt, grid_take, lead_take, stepChanges, stepSections =
         place_MIDI_data(pmd_tc, lead_id, chord_id, bass_id, chbass_id, grid_id, G_DYNAMIC_TABLE, generated)
 
     if dummy_err~="" then error(dummy_err) end
@@ -9242,6 +9333,7 @@ function Render_Chart_Contents(render_stamp,plan)
     Set_Mood2Mode_Parameters(abs_tonic, abs_m_center)
 
     local spans=Generate_Arranger_Conductors(plan.regions)
+    config.applyStepKeys(stepChanges,stepSections)
     PostRender_Cleanup()
     return function()
         SaveLastNumbers2NotesChart()

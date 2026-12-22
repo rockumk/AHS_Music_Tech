@@ -2399,6 +2399,12 @@ function DB.find_kit(t,name)
     local r=reaper
     local fx=locate(t)
     if fx==nil or not r.TrackFX_FormatParamValue or name=="" then return nil end
+    local _,param=r.TrackFX_GetParamName(t.track,fx,9,"")
+    if t.kind=="STEP" and param and param:find("Manual Key",1,true) then
+        for i,pc in ipairs({"C","Db","D","Eb","E","F","F#","G","Ab","A","Bb","B"}) do
+            if name==pc or name==("%02d %s.txt"):format(i,pc) or name==("%02d %s"):format(i,pc) then return i-1 end
+        end
+    end
     local _,lo,hi=r.TrackFX_GetParam(t.track,fx,9)
     if not lo or not hi or lo<0 or hi<lo or hi-lo>10000 then return nil end
     local found,canonical,ambiguous
@@ -3566,41 +3572,12 @@ function drum.files(dir,ext)
  end
  return out
 end
--- N2N Step has exactly twelve curated tonal maps. Keep these out of the
+-- Older Step releases installed twelve tonal maps. Keep these out of the
 -- drum import path even when a user has placed them in REAPER's native folder.
 drum.step_map_names={"01 C.txt","02 Db.txt","03 D.txt","04 Eb.txt","05 E.txt","06 F.txt",
  "07 F#.txt","08 G.txt","09 Ab.txt","10 A.txt","11 Bb.txt","12 B.txt"}
 drum.step_map_lookup={}
 for _,name in ipairs(drum.step_map_names) do drum.step_map_lookup[name:lower()]=true end
-function export.ImportStepNoteNames()
- local r=reaper
- local root=r.GetResourcePath()
- local stage=root.."/Data/AHS_Music_Tech/N2NStep"
- local dest=stage.."/MIDINoteNames"
- r.RecursiveCreateDirectory(dest,0)
- local count=0
- for _,name in ipairs(drum.step_map_names) do
-  -- ReaPack installs directly into dest. Only recover missing files from
-  -- a staging folder or the native MIDI note names directory.
-  local existing=io.open(dest.."/"..name,"rb")
-  if existing then existing:close()
-  else
-   for _,src in ipairs({stage,root.."/MIDINoteNames"}) do
-    local f=io.open(src.."/"..name,"rb")
-    if f then
-     local body=f:read("*a");f:close()
-     local out=body and #body>0 and io.open(dest.."/"..name,"wb")
-     if out then
-      local ok=out:write(body);local closed=out:close()
-      if ok and closed then count=count+1;break
-      else os.remove(dest.."/"..name) end
-     end
-    end
-   end
-  end
- end
- return count
-end
 function export.ImportDrumNoteNames(checkpoint)
  local r=reaper;local dest=drum.dir();r.RecursiveCreateDirectory(dest,0)
  local exists={}
@@ -3876,7 +3853,6 @@ function drum.build_catalog()
  drum.publish(best,lists);drum.save_cache(best,lists)
 end
 function export.StartDrumCatalog()
- export.ImportStepNoteNames()
  if not drum.started then drum.started=true;drum.load_cache() end
  if drum.job then drum.refresh_requested=true;return end
  drum.job=coroutine.create(drum.build_catalog)
