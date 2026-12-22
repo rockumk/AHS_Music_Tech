@@ -132,6 +132,105 @@ function export.SendScaleToGMEM(take, rel_tonic, sink)
     local r = sink or reaper
     if not take or not r.ValidatePtr(take, "MediaItem_Take*") then return end
 
+    -- Work in semitones relative to the chart tonic. The renderer tags roots
+    -- with velocity 89 and duplicates the bass separately at velocity 90.
+    local parent = {[0]=true,[2]=true,[4]=true,[5]=true,[7]=true,[9]=true,[11]=true}
+    local function has(chord, interval)
+        return chord.tones[(chord.root + interval) % 12]
+    end
+    local function scale(chord, landing)
+        local root, tones = chord.root, chord.tones
+        local slots = {}
+        for p in pairs(parent) do slots[p] = true end
+
+        -- Keep the old flat interpretation unless a major third or perfect
+        -- fifth on a diatonic root identifies a raised degree (e.g. B7).
+        local major = has(chord,4) and not has(chord,3)
+        for p = 1, 10 do
+            if tones[p] and not parent[p] then
+                local interval = (p-root)%12
+                local raised = parent[root] and major and (interval==4 or interval==7)
+                local replace = raised and p-1 or p+1
+                local other = raised and p+1 or p-1
+                if tones[replace] and parent[other] and not tones[other] then replace=other end
+                if slots[replace] and not tones[replace] then
+                    slots[replace],slots[p] = nil,true
+                end
+            end
+        end
+
+        -- Only a dominant resolving up a fourth can borrow the destination's
+        -- third. A7 -> D or D7 adds F#, A7 -> Dm or no resolution keeps F.
+        -- An applied major triad (e.g. II) can imply the same resolution.
+        local applied = major and parent[root] and not has(chord,11) and
+            (has(chord,10) or (has(chord,7) and not parent[(root+4)%12]))
+        if applied and landing and landing.root==(root+5)%12 then
+            local minorThird, majorThird = has(landing,3), has(landing,4)
+            if minorThird ~= majorThird then
+                local pitch = (landing.root + (majorThird and 4 or 3))%12
+                local replace = majorThird and pitch-1 or pitch+1
+                if not parent[pitch] and not slots[pitch] and slots[replace] and
+                   parent[replace] and not tones[replace] then
+                    slots[replace],slots[pitch] = nil,true
+                end
+            end
+        end
+        local mask = 0
+        for p in pairs(slots) do mask = mask + 2^p end
+        return math.floor(mask)
+    end
+
+    r.gmem_attach('N2N_Ecosystem_RSKennedy')
+    local OFFSET, SCALE_LOOKAHEAD = 3100000, 0.09375
+    local _, count = r.MIDI_CountEvts(take)
+    local entries, last, pending, group = 0, -1
+    local function emit(chord, landing)
+        local mask = scale(chord, landing)
+        if mask ~= last then
+            local qn = r.MIDI_GetProjQNFromPPQPos(take,chord.start)
+            local ptr = OFFSET + 2 + entries*2
+            r.gmem_write(ptr,math.max(0,qn-SCALE_LOOKAHEAD))
+            r.gmem_write(ptr+1,mask)
+            entries,last = entries+1,mask
+        end
+    end
+    local function accept(chord)
+        if not chord or not chord.root then return end
+        -- Collapse repeated harmonies regardless of inversion or voicing.
+        if pending then
+            if pending.root==chord.root and pending.signature==chord.signature then return end
+            emit(pending,chord)
+        end
+        pending=chord
+    end
+    for i=0,count-1 do
+        local ok,_,_,ppq,_,_,pitch,vel = r.MIDI_GetNote(take,i)
+        if ok and vel~=90 then
+            if not group or math.abs(ppq-group.anchor)>10 then
+                accept(group)
+                group={anchor=ppq,tones={},signature=0}
+            end
+            local p=(pitch-rel_tonic)%12
+            if vel==89 then group.root,group.start=p,ppq end
+            if not group.tones[p] then
+                group.tones[p]=true
+                group.signature=group.signature+2^p
+            end
+        end
+    end
+    accept(group)
+    if pending then emit(pending,nil) end
+    r.gmem_write(OFFSET+1,entries)
+    r.gmem_write(OFFSET,1)
+end
+
+--[=[
+Previous scale generator (before one-chord lookahead), preserved verbatim.
+To revert, replace the active SendScaleToGMEM above with this function.
+function export.SendScaleToGMEM(take, rel_tonic, sink)
+    local r = sink or reaper
+    if not take or not r.ValidatePtr(take, "MediaItem_Take*") then return end
+
     r.gmem_attach('N2N_Ecosystem_RSKennedy')
     local OFFSET = 3100000 
     
@@ -214,6 +313,7 @@ function export.SendScaleToGMEM(take, rel_tonic, sink)
     r.gmem_write(header_idx, scale_entries)
     r.gmem_write(OFFSET, 1) 
 end
+]=]
 
 
 -- Stage 2C: restore only the existing rendered harmony. No track/item,
