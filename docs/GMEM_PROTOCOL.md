@@ -103,3 +103,21 @@ The hub requires Core V2 for active project membership. It caches the decoded re
 Unknown component types reserve slots. Only recognized arrangers with unique valid slots receive song form keys. Assignment and retirement also check other open projects, master and input chains, nested FX and take FX. No GMEM offsets or saved formats changed.
 
 In a 19-track REAPER project the nine-round comparison medians were 0.0004 ms for a cached lookup, 0.0069 ms with FX checks and 0.4637 ms for the Lua reference scan. These measure the diagnostic, not end-to-end hub performance.
+
+## Boost request v1 (development, sender only)
+
+Arp, Drum Arranger and Step draw a white bolt after OFF. Black means idle and orange means requested. No receiver, gain change, saved setting, slider or Undo action is included. One request wins across all sequencers in N2N_Ecosystem_RSKennedy. The sender uses an independent area outside the existing Hub commands.
+
+| Cell | Meaning |
+|---|---|
+| 8330000 | Latest ticket counter. Atomic increment on acquisition only. Never reset or treat this alone as active. |
+| A = 8330001 + 8 × (slot − 1), slots 1–512 | Ticket published last. Zero releases. Last reserved cell is 8334096. |
+| A+1, +2 | Registry key and kind (1 Arp, 2 Drum, 3 Step) |
+| A+3, +4 | Playback session (zero if unmanaged) and binding challenge |
+| A+5, +6, +7 | Start and UI heartbeat in time_precise seconds, then protocol version 1 |
+
+Only a positive ticket equal to the latest counter is eligible. Check both tickets again after reading the record. Release uses compare-and-clear. Reject stale, future or missing heartbeats (age must be under 0.5 seconds). Window closure or stalled redraws may leave a stale record. Expiry is required even when no explicit release arrives. A click toggles. OFF, focus or visibility loss, recording, changed slot, binding or session, or a newer ticket cancels on redraw. Only explicit activation can reacquire.
+
+The future receiver must independently verify the live project, session, track and FX identity, registration, focus, routing and final meter. Reject unmanaged or uncertain requests. Require a fresh click after receiver startup or any safety interruption. Stay neutral during recording, render, freeze and analysis. Expiry alone cannot protect offline output.
+
+Development checks on the Step branch compared the three sender bodies, confirmed unchanged @block and @serialize sections, and exercised 69 simulated transitions in a JS translation with mocked zero-initialized shared memory. Live JSFX compilation, docked and floating focus, close/reopen, and Windows and Mac host behavior remain unverified.

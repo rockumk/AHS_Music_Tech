@@ -32,6 +32,7 @@ slider17:0<-100,100,0.01>-N2N Mix Intensity
 slider18:250<-500,500,1>-Visual Sync (ms)
 
 @init
+boost_ticket=0; // Never restore an audition on reinitialization.
 scale_dirty = 0;
 last_input_mode = -1;
 thisversion = "v12.4.22";
@@ -2738,6 +2739,59 @@ function tip_offer(x,y,w,h,txt) (
         strcpy(#tip_current,txt);
     );
 );
+// Boost v1: one transient request, never a mix or playback parameter.
+// Only a future validated receiver may act on this. No audio changes here.
+function draw_boost_button(x,y) local(now,flags,ready,hit,session,active,addr,seq,cx) (
+    now=time_precise();
+    flags=gfx_getchar(65536);
+    seq=8330000;
+    session=nb_managed ? nb_owner : 0;
+    ready=flags>=0 && (flags&7)==7 && !mem[ui_power_off] && !(play_state&4) &&
+        !nb_blocked && reg_ready && my_slot>=1 && my_slot<=512 &&
+        nb_kind>=1 && nb_kind<=3 && my_key>0 && gmem[reg_base+my_slot]==my_key;
+    hit=mb && !p_mb && !rmb && capture_id==0 && !help_active &&
+        !color_popup_active && !chan_popup_active &&
+        mx>=x && mx<x+51 && my>=y && my<y+26;
+    addr=seq+1+(my_slot-1)*8;
+    active=0;
+    boost_ticket>0 ? (
+        active=ready && !hit && addr==boost_addr && my_key==boost_key &&
+            session==boost_session && nb_seen==boost_binding &&
+            now>=boost_last && now-boost_last<0.5 &&
+            atomic_get(gmem[seq])==boost_ticket && atomic_get(gmem[boost_addr])==boost_ticket;
+        !active ? (
+            // Never clear a newer owner's request, even on slot reuse.
+            atomic_setifequal(gmem[boost_addr],boost_ticket,0);
+            boost_ticket=0;
+        );
+    ) : (hit && ready) ? (
+        boost_ticket=atomic_add(gmem[seq],1);
+        boost_addr=addr;
+        boost_key=my_key;
+        boost_session=session;
+        boost_binding=nb_seen;
+        atomic_set(gmem[addr],0);
+        gmem[addr+1]=boost_key;
+        gmem[addr+2]=nb_kind;
+        gmem[addr+3]=boost_session;
+        gmem[addr+4]=boost_binding;
+        gmem[addr+5]=now;
+        gmem[addr+6]=now;
+        gmem[addr+7]=1;
+        atomic_set(gmem[addr],boost_ticket);
+        active=1;
+    );
+    active ? (
+        boost_last=now;
+        gmem[boost_addr+6]=now;
+    );
+    active ? rect(x,y,51,26,1,0.40,0.04,1) : rect(x,y,51,26,0,0,0,1);
+    gfx_set(1,1,1,1);
+    cx=x+25;
+    gfx_triangle(cx-1,y+3,cx+6,y+3,cx-1,y+14,cx-8,y+14);
+    gfx_triangle(cx-1,y+11,cx+8,y+11,cx-5,y+24);
+    tip_offer(x,y,51,26,"Boost request only. Audio response pending Core support.");
+);
 function tip_draw() local(tw,th,x,y) (
     tip_seen && !mb && !rmb && !help_active && !color_popup_active && !chan_popup_active && capture_id==0 ? (
         strcmp(#tip_current,#tip_last)!=0 || tip_x!=tip_last_x || tip_y!=tip_last_y ? (
@@ -3198,6 +3252,7 @@ draw_power_button(power_x,power_y);
         (mb && !p_mb && mx>=power_x && mx<power_x+51 && my>=power_y && my<power_y+26) ? (
             mem[ui_power_off]=!mem[ui_power_off]; needs_tab_update=1;
         );
+        draw_boost_button(power_x+56,power_y);
     ) : current_tab_row==2 ? (
         // Use the standard GUI font, not the default graphics font.
         gfx_setfont(1,os_font,fontsize,'b');
