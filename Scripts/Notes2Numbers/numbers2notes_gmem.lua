@@ -3628,9 +3628,6 @@ function export.ImportDrumNoteNames(checkpoint)
 end
 function drum.rank(s)
  local p=s:lower():match("^%s*([^:]+):") or ""
- -- Both Windows crashes returned to MONSTER Drums v3 VST3 while
- -- switching kits. Prefer the installed VST2 build for new instances only.
- if (p=="vsti" or p=="vst2i") and s:lower():match(":%s*monster drums v3%f[%W]") then return 0 end
  if p=="clap" or p=="clapi" then return 1 end
  if p=="vst3" or p=="vst3i" then return 2 end
  if p=="vst" or p=="vsti" or p=="vst2" or p=="vst2i" then return 3 end
@@ -3761,7 +3758,7 @@ end
 function drum.load_cache()
  local file=io.open(drum.cache_path(),"rb")
  if not file then return end
- if file:read("*l")~="N2N_DRUM_CACHE_V3" then file:close();return end
+ if file:read("*l")~="N2N_DRUM_CACHE_V2" then file:close();return end
  local best,lists={},{}
  for line in file:lines() do
   local kind,a,b,c,d=line:match("^([IP])\t([^\t]*)\t([^\t]*)\t?([^\t]*)\t?(.*)$")
@@ -3779,7 +3776,7 @@ end
 function drum.save_cache(best,lists)
  local path=drum.cache_path();local tmp=path..".tmp"
  local f=io.open(tmp,"wb");if not f then return end
- local ok=f:write("N2N_DRUM_CACHE_V3\n")
+ local ok=f:write("N2N_DRUM_CACHE_V2\n")
  for family,x in pairs(best) do
   if ok then ok=f:write("I\t",drum.pack(family),"\t",drum.pack(x.name),"\t\t\n") end
  end
@@ -4022,40 +4019,6 @@ local function switch_drum(project,track,arranger,f,preset,replacement,direct)
   end
  elseif not replacement and preset and preset:lower()~="default" then
   local _,current=r.TrackFX_GetPreset(dest,fx,"")
-  if f=="MONSTER Drums" then
-   local _,label=r.TrackFX_GetFXName(dest,fx,"")
-   local actual=label
-   if r.TrackFX_GetNamedConfigParm then
-    local found,original=r.TrackFX_GetNamedConfigParm(dest,fx,"fx_name")
-    if found and original:lower():match("^vst%w*:%s*monster drums") then actual=original end
-   end
-   actual=(actual or ""):lower()
-   if actual:match("^vst3i?:%s*monster drums v3%f[%W]") and current~=preset then
-    if added then r.TrackFX_Delete(dest,fx) end
-    return false,"Automatic kit changes are paused for MONSTER Drums v3 VST3 after two crashes. Use the VST2 version for this test."
-   end
-   -- The VST2 factory list shortens names to 24 bytes. Accept a short
-   -- label only when the host's factory lists agree at that exact index.
-   if actual:match("^vst2?i:%s*monster drums v3%f[%W]") and #preset>24 then
-    local folder=r.GetResourcePath().."/presets/"
-    local function factory(prefix)
-     local out={}
-     local handle=io.open(folder..prefix.."-MONSTER Drums v3-builtin.ini","r")
-     if handle then
-      for line in handle:lines() do
-       local k,v=line:match("^(%d+)=(.*)$")
-       if k then out[k]=v end
-      end
-      handle:close()
-     end
-     return out
-    end
-    local short=factory("vst")
-    for index,full in pairs(factory("vst3")) do
-     if full==preset and short[index]==preset:sub(1,24) then preset=short[index];break end
-    end
-   end
-  end
   if current~=preset and not r.TrackFX_SetPreset(dest,fx,preset) then
    if added then r.TrackFX_Delete(dest,fx) end
    return false,"Native preset not found: "..f.." - "..preset..". Previous instrument retained."

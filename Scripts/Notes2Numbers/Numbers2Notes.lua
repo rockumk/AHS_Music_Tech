@@ -3459,31 +3459,7 @@ function N2N_ChartPanel()
     r.ImGui_PopStyleColor(ctx,11)
 end
 
--- Compare the cost of our frame with time spent waiting for REAPER to
--- call us again. Only query the focused FX after a substantial interruption.
-function N2N_Lifecycle.nextFrame()
-    local now=reaper.time_precise()
-    N2N_Lifecycle.frameEnd=now
-    N2N_Lifecycle.frameCost=now-N2N_Lifecycle.frameStart
-    N2N_Lifecycle.wasBusy=render_co~=nil or modal_on or is_track_builder_open
-    reaper.defer(IM_GUI_Loop)
-end
 function IM_GUI_Loop()
-    local life=N2N_Lifecycle
-    life.frameStart=reaper.time_precise()
-    if life.frameEnd and not life.wasBusy and not render_co and not modal_on and
-        life.frameStart-life.frameEnd+life.frameCost>=.75 and reaper.GetTouchedOrFocusedFX then
-        local gap=life.frameStart-life.frameEnd
-        local ok,ti,item,_,fx=reaper.GetTouchedOrFocusedFX(1)
-        local tr=ok and ti>=0 and item<0 and reaper.GetTrack(0,ti)
-        if tr and fx>=0 and fx<reaper.TrackFX_GetCount(tr) then
-            local _,name=reaper.TrackFX_GetFXName(tr,fx,"")
-            if name and name:lower():find("n2n",1,true) and life.frameStart>=(life.nextDelayReport or 0) then
-                life.nextDelayReport=life.frameStart+5
-                render_feedback=(render_feedback or "")..("Pause with %s focused. N2N frame %.3f s, between frames %.3f s.\n"):format(name,life.frameCost,gap)
-            end
-        end
-    end
     N2N_Service_MIDI_Panic()
     local window_sec = "N2N_EDITOR_WINDOWS"
     local now=reaper.time_precise()
@@ -3578,7 +3554,7 @@ function IM_GUI_Loop()
     end
     if not N2N_Lifecycle.gui then
         N2N_Lifecycle.publish_gui_state()
-        N2N_Lifecycle.nextFrame()
+        r.defer(IM_GUI_Loop)
         return
     end
     N2N_Lifecycle.create_gui()
@@ -3599,7 +3575,7 @@ function IM_GUI_Loop()
             N2N_Lifecycle.opened=false
             N2N_Lifecycle.gui=false
             N2N_Lifecycle.publish_gui_state()
-            if N2N_Lifecycle.managed then N2N_Lifecycle.nextFrame() end
+            if N2N_Lifecycle.managed then r.defer(IM_GUI_Loop) end
             return
         end
         if prior_epoch~=N2N_Lifecycle.draft.epoch and not is_track_builder_open then
@@ -5730,10 +5706,10 @@ Form: I V C V C B C O]]
     Pop_N2N_Styles(ctx)
     r.ImGui_PopFont(ctx)
     if open then
-        N2N_Lifecycle.nextFrame()
+        r.defer(IM_GUI_Loop)
     elseif N2N_Lifecycle.managed then
         N2N_Lifecycle.hide_gui()
-        N2N_Lifecycle.nextFrame()
+        r.defer(IM_GUI_Loop)
     else
         reaper.DeleteExtState("N2N_EDITOR_WINDOWS","numbers2notes:heartbeat",false)
         reaper.DeleteExtState("N2N_EDITOR_WINDOWS","numbers2notes:focus",false)

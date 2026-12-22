@@ -36,7 +36,7 @@ config.setDrumCatalog(instruments,lists)
 local byName={}
 for _,o in ipairs(instruments) do if o.family then byName[o.family]=o end end
 local monster=assert(byName["MONSTER Drums"])
-assert(monster.search:match("^VSTi:"))
+assert(monster.search:match("^VST3i:"))
 local _,kit=m.FilterDrumChoices(monster,nil)
 assert(kit.map==config.default_drum.map)
 assert(byName.Drumtastic and byName.Drumtastic.search=="" and byName.Drum8.search~="")

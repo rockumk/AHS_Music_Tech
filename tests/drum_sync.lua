@@ -52,30 +52,8 @@ local function run(map,expect)
     assert(ext.result==expect,tostring(ext.result).." for "..map)
     assert(depth==0)
 end
-run("MONSTER Drums - [8-BIT] 01 Game Over.txt","review")
-assert(sets==0 and deletes==0 and chain[2].guid=="M")
-chain[2].name="VSTi: MONSTER Drums v3 (AgusHardiman.TV)"
 run("MONSTER Drums - [8-BIT] 01 Game Over.txt","done")
 assert(chain[2].preset=="[8-BIT] 01 Game Over" and sets==1)
-if arg[1] then
-    reaper.GetResourcePath=function() return arg[1] end
-    local factory={}
-    for line in io.lines(arg[1].."/presets/vst-MONSTER Drums v3-builtin.ini") do
-        local index,name=line:match("^(%d+)=(.*)$")
-        if index then factory[index]=name end
-    end
-    local n=0
-    for line in io.lines(arg[1].."/presets/vst3-MONSTER Drums v3-builtin.ini") do
-        local index,name=line:match("^(%d+)=(.*)$")
-        if index and name~="START PAGE" then
-            run("MONSTER Drums - "..name..".txt","done")
-            assert(chain[2].preset==factory[index],name)
-            n=n+1
-        end
-    end
-    print("PASS factory names",n)
-    run("MONSTER Drums - [8-BIT] 01 Game Over.txt","done")
-end
 run("Drum8 - 01 Start Kit.txt","stop")
 playing=2
 run("Drum8 - 02 Reel Kit.txt","stop")
