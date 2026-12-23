@@ -308,10 +308,10 @@ ttabw = 39; hw = ttabw; sectw = ttabw * 2; ftabs = 51; hww = ttabw * 1.2;
 stretch_w = 87; special_tab_w = stretch_w + 5;
 
 // Five columns for the opening group. Keep the remaining section boundaries aligned.
-lead_col=ttabw+5;
+lead_col=ttabw;
 t(26,2,"DEFAULT",3*lead_col,0.7,0.7,0.9);
 t(77,1,"#",ttabw,0.7,0.7,0.7);
-t(1,1,"Intro",5*lead_col-4*ttabw,0.2,1.0,1.0);
+t(1,1,"Intro",sectw,0.2,1.0,1.0);
 t(2,1,"B",ttabw,0.2,1.0,1.0);
 t(3,1,"C",ttabw,0.2,1.0,1.0);
 t(4,1,"D",ttabw,0.2,1.0,1.0);
@@ -336,7 +336,7 @@ t(81,1,"B",ttabw,1,.64,.25);
 t(82,1,"C",ttabw,1,.64,.25);
 t(83,1,"D",ttabw,1,.64,.25);
 t(75,1,"Drop",special_tab_w,0.55,0.55,0.55);
-t(27,1,"U1",7*ttabw-5*lead_col,0.55,0.55,0.55);
+t(27,1,"User 1",2*ttabw,0.55,0.55,0.55);
 t(32,2,"Verse 2",sectw,0.5,0.7,1.0);
 t(33,2,"B",ttabw,0.5,0.7,1.0);
 t(34,2,"C",ttabw,0.5,0.7,1.0);
@@ -349,12 +349,12 @@ t(40,2,"Chorus 2",sectw,1.0,0.4,0.4);
 t(41,2,"B",ttabw,1.0,0.4,0.4);
 t(42,2,"C",ttabw,1.0,0.4,0.4);
 t(43,2,"D",ttabw,1.0,0.4,0.4);
-t(44,3,"Solo",5*lead_col-4*ttabw,0.2,0.8,0.3);
+t(44,3,"Solo",sectw,0.2,0.8,0.3);
 t(45,3,"B",ttabw,0.2,0.8,0.3);
 t(46,3,"C",ttabw,0.2,0.8,0.3);
 t(47,3,"D",ttabw,0.2,0.8,0.3);
 t(76,2,"Breakdown",special_tab_w,0.55,0.55,0.55);
-t(28,2,"U2",7*ttabw-5*lead_col,0.55,0.55,0.55);
+t(28,2,"User 2",2*ttabw,0.55,0.55,0.55);
 t(59,3,"Verse 3",sectw,0.5,0.7,1.0);
 t(60,3,"B",ttabw,0.5,0.7,1.0);
 t(61,3,"C",ttabw,0.5,0.7,1.0);
@@ -372,7 +372,7 @@ t(72,3,"B",ttabw,0.5,0.8,0.7);
 t(73,3,"C",ttabw,0.5,0.8,0.7);
 t(74,3,"D",ttabw,0.5,0.8,0.7);
 t(78,3,"Fadeout",special_tab_w,0.55,0.55,0.55);
-t(29,3,"U3",7*ttabw-5*lead_col,0.55,0.55,0.55);
+t(29,3,"User 3",2*ttabw,0.55,0.55,0.55);
 
 // Display order differs from storage order; retain original IDs.
 function visible_tab_count(r) ( r==1 ? 23 : r==2 ? 19 : 22; );
@@ -389,7 +389,7 @@ function visible_tab_at(r,i) local(n,k,g,b) (
 );
 // These gaps never participate in hit testing or arrow routing.
 function section_gap(r,i) (
-    r==2 && i<2 ? lead_col : r==3 && i==0 ? ttabw : 0;
+    r==1 && i==0 ? -ttabw : r==2 && i<2 ? lead_col : 0;
 );
 function eligible_song_tab(t) (
     (t>=1 && t<=20)||(t>=32 && t<=47)||(t>=59 && t<=74)||
@@ -434,9 +434,9 @@ function get_t_name(idx, out) (
     idx == 24 ? strcpy(out, "1=") :
     idx == 25 ? strcpy(out, "1>") :
     idx == 26 ? strcpy(out, "DEFAULT") :
-    idx == 27 ? strcpy(out, "U1") :
-    idx == 28 ? strcpy(out, "U2") :
-    idx == 29 ? strcpy(out, "U3") :
+    idx == 27 ? strcpy(out, "User 1") :
+    idx == 28 ? strcpy(out, "User 2") :
+    idx == 29 ? strcpy(out, "User 3") :
     idx == 30 ? strcpy(out, "4") :
     idx == 31 ? strcpy(out, "5") :
     idx == 32 ? strcpy(out, "Verse 2") :
@@ -1212,11 +1212,13 @@ function recalc_scale() local(i, max_v, best_tonic) (
 mem[ui_init_done] == 0 ? (
     // --- FIX: SET DEFAULTS HERE ---
     
-    mem[ui_follow_mode] = 1; // Follow mode displays the pattern being played.
+    mem[ui_follow_mode] = 0; // New sequencers audition Default.
     mem[ui_edit_tab] = 26;      // Start on Def instead of Off
     mem[ui_play_prog_tab] = 26; // Optional, but keeps things visually consistent
     
-    mem[ui_locked_tab] = -1; // Default Lock: OFF
+    // A new sequencer starts locked. Saved UI state replaces this on load.
+    mem[ui_locked_tab] = 26;
+    section_seed=1;
     mem[ui_tab_view_mode] = 1; // Default to Sections Mode
     // ------------------------------
 
@@ -1787,7 +1789,7 @@ arp_valid ? (
         !arp_sparse ? file_var(0,form_count);
     );
     form_count>0 ? arp_array_io(form_cache,form_count*3);
-    arp_loading ? (form_rev=-1; scan_all_tabs(););
+    arp_loading ? (section_seed=1;form_rev=-1; scan_all_tabs(););
 );
 arp_loading ? freembuf(arp_read_buf);
 
@@ -1993,7 +1995,14 @@ mem[LOCAL_GROOVE_DB + 32] = max_gr;
 // TRACK IDENTITY & TYPE REPORT
 GM_BASE = 7000000 + (my_slot-1)*16;
 reg_ready ? (
-gmem[GM_BASE] != 0x44504531 ? ( gmem[GM_BASE] = 0x44504531; gmem[GM_BASE+1] = -1; gmem[GM_BASE+2] = 2; );
+// Seed the owned slot once, including saved Follow (-1) and explicit locks.
+section_seed || gmem[GM_BASE]!=0x44504531 ? (
+    gmem[GM_BASE+1]=mem[ui_locked_tab];
+    gmem[GM_BASE+2]=mem[ui_play_prog_tab];
+    gmem[GM_BASE]=0x44504531;
+    section_seed=0;
+);
+// End section seed
 mem[ui_locked_tab] = gmem[GM_BASE+1];
 mem[ui_play_prog_tab]=gmem[GM_BASE+2];
 );
@@ -2828,7 +2837,7 @@ function draw_boost_button(x,y) local(now,flags,ready,hit,session,active,addr,se
     gfx_triangle(cx-1,y+12,cx+6,y+12,cx-4,y+21);
     tip_offer(x,y,51,26,"Boost request only. Audio response pending Core support.");
 );
-// Read the current instance's guide only. Stale evidence leaves all tabs available.
+// Only display section usage verified for this instance.
 function guide_mark(t) local(bit) (
     t>0 && t<84 ? (
         bit=1<<(t%30);
@@ -2841,13 +2850,16 @@ function guide_prepare() local(base,a,age,k,track,fx,flags,code,mask) (
     // A delayed hub poll may retain the same verified display only.
     // Recheck project, placement, slot and form every frame, including during a hold.
     guide_fresh=age>=0 && age<1.5;
+    guide_same_form=(guide_form==form_rev && guide_managed==nb_managed) ||
+        (guide_map_rev>0 && !(guide_map_rev%2) && guide_map_rev==gmem[FORM_BASE+1] &&
+            gmem[FORM_BASE+10+my_slot]==my_key);
     guide_hold=!guide_fresh && age>=1.5 && gmem[base+1]>0 &&
-        guide_verified && guide_cached==guide_rev && guide_form==form_rev &&
+        guide_verified && guide_cached==guide_rev && guide_same_form &&
         guide_addr==a && guide_key==my_key && guide_session==gmem[base+2] &&
-        guide_managed==nb_managed && guide_stamp==gmem[base+1];
+        guide_stamp==gmem[base+1];
     guide_ok=reg_ready && my_slot>=1 && my_slot<=512 && my_key>0 &&
         gmem[reg_base+my_slot]==my_key && gmem[a]==my_key && gmem[a+1]==nb_kind &&
-        guide_rev>0 && !(guide_rev%2) && (guide_fresh || guide_hold) && gmem[base+4]==1 &&
+        guide_rev>0 && gmem[base+1]>0 && gmem[base+4]==1 &&
         !nb_blocked && form_count>0 && form_count<=FORM_MAX &&
         (nb_managed ? (nb_ok && nb_owner==gmem[base+2]) :
             (form_rev==gmem[FORM_BASE+1] && gmem[FORM_BASE+10+my_slot]==my_key));
@@ -2856,7 +2868,14 @@ function guide_prepare() local(base,a,age,k,track,fx,flags,code,mask) (
         track=get_host_placement(fx,flags);
         guide_ok=track==gmem[a+2] && fx==gmem[a+3] && !(flags&7);
     );
-    guide_ok && (guide_rev!=guide_cached || guide_form!=form_rev || a!=guide_addr) ? (
+    // Retain only the last complete masks while the writer is busy or the
+    // audio thread hands the same song back to the local form after a pause.
+    guide_keep_masks=guide_masks_ok && guide_ok && guide_addr==a &&
+        guide_key==my_key && guide_session==gmem[base+2] &&
+        (guide_cached==guide_rev || guide_rev==guide_cached+1) &&
+        guide_same_form;
+    guide_ok=guide_ok && !(guide_rev%2) && (guide_fresh || guide_hold);
+    guide_ok && (!guide_verified || guide_rev!=guide_cached || guide_form!=form_rev || a!=guide_addr) ? (
         guide_used0=guide_used1=guide_used2=0;
         k=0;
         loop(form_count, guide_mark(mem[form_cache+3*k+2]); k+=1;);
@@ -2875,15 +2894,21 @@ function guide_prepare() local(base,a,age,k,track,fx,flags,code,mask) (
         guide_lost_at=time_precise();
         guide_lost_reason=!guide_fresh ? 1 : guide_identity_ok ? 2 : 3;
     );
+    guide_ok ? (
+        guide_dim0=guide_used0; guide_dim1=guide_used1; guide_dim2=guide_used2;
+        guide_map_rev=gmem[FORM_BASE+1];
+        guide_managed=nb_managed;
+    );
+    guide_masks_ok=guide_ok || guide_keep_masks;
     guide_verified=guide_ok;
     guide_ok && guide_fresh ? (
         guide_key=my_key; guide_session=gmem[base+2];
-        guide_managed=nb_managed; guide_stamp=gmem[base+1];
+        guide_stamp=gmem[base+1];
     );
 );
 function guide_dim(t) local(mask) (
-    mask=t<30 ? (guide_used0|guide_live0) : t<60 ? (guide_used1|guide_live1) : (guide_used2|guide_live2);
-    guide_ok && guide_fresh && t!=26 && t>0 && !(mask&(1<<(t%30)));
+    mask=t<30 ? (guide_dim0|guide_live0) : t<60 ? (guide_dim1|guide_live1) : (guide_dim2|guide_live2);
+    guide_masks_ok && t!=26 && t>0 && !(mask&(1<<(t%30)));
 );
 // Same twelve degree colors as Topline. All three editors share this dictionary.
 function guide_rgb(p) local(rgb) (
@@ -3398,9 +3423,7 @@ mem[ui_locked_tab]==-1 && !mem[ui_power_off] ? (
     // Manual browsing persists until Follow is explicitly selected.
     !hub_browse && gfx_next_tab>=1 && gfx_next_tab<TOTAL_TABS ? (
         ((play_state&1) || gfx_next_tab!=gfx_follow_target) && !mb && !rmb && !chan_popup_active && !color_popup_active ? (
-            // Only change the initial stopped view. Keep the requested playback tab intact.
-            mem[ui_edit_tab]=!section_opened && play_state==0 && gfx_next_tab==77 && !mem[LOC_TAB_POPULATED+77] && mem[ui_tab_view_mode]==1 ? 26 : gfx_next_tab;
-            form_count>0 || gfx_next_tab==77 || (play_state&1) ? section_opened=1;
+            mem[ui_edit_tab]=gfx_next_tab;
             gfx_follow_target=gfx_next_tab;
         );
     );
@@ -3437,15 +3460,18 @@ draw_power_button(power_x,power_y);
     ) : current_tab_row==2 ? (
         // Use the standard GUI font, not the default graphics font.
         gfx_setfont(1,os_font,fontsize,'b');
-        // draw_text(FOLLOW_LBL_X+21,draw_y+17,"FOLLOW",0.8,0.8,0.8);
-        draw_text(FOLLOW_LBL_X+10,draw_y+36,"FOLLOW SONG STRUCTURE",0.8,0.8,0.8);
+        follow_on=mem[ui_locked_tab]==-1 && !midi_form_override;
+        follow_on ? rect(10,draw_y,tab_start_x-15,56,.045,.21,.22,1);
+        gfx_measurestr("FOLLOW SONG STRUCTURE",follow_tw,follow_th);
+        draw_text(10+floor((tab_start_x-15-follow_tw)/2),draw_y+36,"FOLLOW SONG STRUCTURE",
+            follow_on?.42:.72,follow_on?1:.72,follow_on?1:.72);
     ) : (
         is_follow=mem[ui_locked_tab]==-1 && !midi_form_override;
         follow_lock_y=draw_y-3;
         // Outline the label and lock as a single control.
         follow_group_x=10; follow_group_y=draw_y-30;
         follow_group_w=tab_start_x-follow_group_x-5; follow_group_h=30+26;
-        gfx_set(0.45,0.45,0.45,1);
+        is_follow ? gfx_set(.18,.9,.9,1) : gfx_set(.45,.45,.45,1);
         gfx_rect(follow_group_x,follow_group_y,follow_group_w,follow_group_h,0);
         // Original shackle/body geometry: open shackle while following.
         gfx_set(0.9,0.9,0.9,1);
@@ -3462,7 +3488,7 @@ draw_power_button(power_x,power_y);
             gfx_triangle(FOLLOW_BOX_X+22,follow_lock_y-7,FOLLOW_BOX_X+22,follow_lock_y+3,FOLLOW_BOX_X+30,follow_lock_y-2);
         );
         gfx_setfont(1,os_font,fontsize,'b');
-        tip_offer(follow_group_x,follow_group_y,follow_group_w,follow_group_h,"Follow song sections instead of locking to one pattern.");
+        tip_offer(follow_group_x,follow_group_y,follow_group_w,follow_group_h,"Follow the song. Empty sections inherit patterns, including Default.");
 (mb && !p_mb && mx>=follow_group_x && mx<follow_group_x+follow_group_w && my>=follow_group_y && my<follow_group_y+follow_group_h) ? (
             mem[ui_locked_tab]=-1; reg_ready ? gmem[GM_BASE+1]=-1; mem[ui_follow_mode]=1; gfx_follow_target=-1; hub_browse=0; last_tab_clk=0; cue_release_requested=1; needs_tab_update=1;
         );
@@ -3498,6 +3524,10 @@ draw_power_button(power_x,power_y);
                 get_t_name(gui_t, #tn); 
                 gfx_setfont(1, os_font, fontsize, 'b'); 
                 label_x=draw_x+3;
+            gui_t==26 && mem[ui_locked_tab]==26 ? (
+                gfx_set(.85,.75,1,1);
+                gfx_rect(draw_x-1,draw_y-1,item_w-3,28,0);
+            );
             gui_t==26 ? (gfx_measurestr(#tn,label_w,label_h); label_x=draw_x+floor((item_w-26-label_w)*.5););
             is_ed ? draw_text(label_x, draw_y+5, #tn, 0, 0, 0) : draw_text(label_x, draw_y+4, #tn, guide_ink, guide_ink, guide_ink);
                 

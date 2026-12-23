@@ -210,8 +210,8 @@ static void test_sections(const std::string& src){
         mem[726]=1;
     )");
     check("!errors");
-    check("count==64 && mem[3477]==0 && mem[3426]==lead_col && mem[226]==3*lead_col");
-    check("mem[3405]==5*lead_col && mem[3432]==mem[3405] && mem[3459]==mem[3405]");
+    check("count==64 && mem[3477]==-ttabw && mem[3401]==0 && mem[227]==2*ttabw && mem[3426]==lead_col && mem[226]==3*lead_col");
+    check("mem[3405]==5*ttabw && lead_col==ttabw && mem[3427]==25*ttabw && mem[3432]==mem[3405] && mem[3459]==mem[3405]");
     check("mem[3480]==mem[3417] && mem[3417]==mem[3471] && mem[3401]==mem[3444]");
     check("get_active_fallback(80)==26 && get_active_fallback(77)==77");
     run("mem[701]=1;mem[704]=1;");
@@ -222,13 +222,15 @@ static void test_sections(const std::string& src){
     run("function resolve_pattern(t)(26);function resolve_requested(t)(26);"
         "play_state=gfx_vis_running=1;gfx_vis_requested=82;gfx_vis_source=80;gfx_requested_tab=5;"+snapshot);
     check("arrow_req==82 && arrow_eff==80");
-    auto opening=extract(src,"// Only change the initial stopped view.","gfx_follow_target=gfx_next_tab;");
-    run("ui_edit_tab=900;play_state=0;gfx_next_tab=77;"+opening);
-    check("mem[900]==26 && gfx_next_tab==77");
-    run(opening);
-    check("mem[900]==77");
-    run("section_opened=0;mem[777]=1;"+opening);
-    check("mem[900]==77");
+    auto seed=extract(src,"// Seed the owned slot once","// End section seed");
+    run("ui_locked_tab=901;ui_play_prog_tab=902;GM_BASE=7000000;mem[901]=26;mem[902]=77;section_seed=1;"+seed);
+    check("gmem[7000001]==26 && gmem[7000002]==77 && !section_seed");
+    run("gmem[7000001]=-1;"+seed);
+    check("gmem[7000001]==-1");
+    run("mem[901]=17;section_seed=1;"+seed);
+    check("gmem[7000001]==17");
+    run("mem[901]=-1;section_seed=1;"+seed);
+    check("gmem[7000001]==-1");
     auto rects=extract(src,"arrow_show && gui_t == arrow_req","is_ed = (gui_t");
     auto geometry=extract(src,"arrow_req_cx = arrow_req_x","arrow_len > 1 ? (");
     run(R"(
@@ -236,7 +238,7 @@ static void test_sections(const std::string& src){
             u!=v ? (
                 arrow_req=mem[3200+u];arrow_eff=mem[3200+v];arrow_req_x=arrow_eff_x=-1;
                 pass=0;loop(2,
-                    gui_t=pass?arrow_eff:arrow_req;draw_x=mem[3400+gui_t];draw_y=30*mem[100+gui_t];
+                    gui_t=pass?arrow_eff:arrow_req;draw_x=173+mem[3400+gui_t];draw_y=30*mem[100+gui_t];
                     item_w=mem[200+gui_t];
     )"+rects+R"(
                     pass+=1;
@@ -286,6 +288,7 @@ static void test_guides(const std::string& src){
         form_cache=512;mem[512]=0;mem[513]=8;mem[514]=5;mem[515]=8;mem[516]=16;mem[517]=5;
         gmem[6020000]=2;gmem[6020001]=10;gmem[6020002]=123;gmem[6020003]=4;
         gmem[6020004]=1;gmem[6020008]=42;gmem[6020009]=3;gmem[6020014]=1;
+        FORM_BASE=6000000;gmem[6000001]=8;gmem[6000011]=42;
         clock=10;guide_prepare();
     )");
     check("guide_ok && !guide_dim(5) && !guide_dim(13) && guide_dim(1) && !guide_dim(26)");
@@ -312,9 +315,14 @@ static void test_guides(const std::string& src){
     run("blocks=bassblocks=0;guide_events=3;gmem[6025006]=4;gmem[6025007]=8;gmem[6025012]=8;gmem[6025013]=12;guide_draw(100,400,10,80);");
     check("blocks==1 && bassblocks==1 && blockwidth==399");
     run("clock=40;guide_prepare();guide_show=guide_window(7);");
-    check("guide_ok && guide_hold && guide_show && !guide_dim(17)");
+    check("guide_ok && guide_hold && guide_show && guide_dim(17)");
+    run("nb_managed=0;form_rev=8;guide_prepare();");
+    check("guide_ok && guide_hold && guide_dim(17) && !guide_dim(6) && !guide_dim(77)");
+    run("gmem[6020000]=3;guide_prepare();");
+    check("!guide_ok && guide_dim(17)");
+    run("nb_managed=1;form_rev=-1;gmem[6020000]=2;clock=10;guide_prepare();clock=40;");
     run("gmem[6020010]=1;guide_prepare();guide_show=guide_window(7);lanes=blocks=bassblocks=0;guide_draw(100,400,10,80);");
-    check("!guide_ok && !guide_show && lanes==2 && !blocks && !bassblocks");
+    check("!guide_ok && !guide_dim(17) && !guide_show && lanes==2 && !blocks && !bassblocks");
     run("gmem[6020010]=0;guide_prepare();");
     check("!guide_ok");
     run("clock=10;guide_prepare();");

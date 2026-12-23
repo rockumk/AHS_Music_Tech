@@ -64,24 +64,27 @@ svg{width:100%;height:auto;display:block}small,#info{line-height:1.45;display:bl
 'use strict';
 const $=id=>document.getElementById(id), song=JSON.parse($('data').textContent), glyphs=[[23.4908725, 67.36953125, 17.298564166666665, 10.636620416666666, "m 33.844738,67.372024 a 5.2006886,8.7205022 80.857928 0 0 -4.65428,0.68986 5.2006886,8.7205022 80.857928 0 0 -5.181076,7.24969 5.2006886,8.7205022 80.857928 0 0 11.080211,2.0025 5.2006886,8.7205022 80.857928 0 0 5.181403,-7.24968 5.2006886,8.7205022 80.857928 0 0 -6.426258,-2.69237 z m 1.792783,1.48174 a 3.0759668,7.3481595 69.575615 0 1 1.398201,0.12247 3.0759668,7.3481595 69.575615 0 1 -0.393259,4.70092 3.0759668,7.3481595 69.575615 0 1 -9.84843,2.76988 3.0759668,7.3481595 69.575615 0 1 0.393243,-4.70058 3.0759668,7.3481595 69.575615 0 1 8.450245,-2.89269 z", " "], [54.20571666666667, 30.83798125, 12.3059825, 47.168064583333326, "m 64.945627,30.838061 v 37.701643 a 5.0797629,6.3513445 65.60238 0 0 -3.639271,-1.16937 5.0797629,6.3513445 65.60238 0 0 -3.046039,0.69155 5.0797629,6.3513445 65.60238 0 0 -3.685897,7.24969 5.0797629,6.3513445 65.60238 0 0 7.882509,2.0025 5.0797629,6.3513445 65.60238 0 0 4.050638,-5.66794 h 0.004 V 30.838061 Z m -1.943793,38.017043 a 2.8799556,5.5831738 57.53811 0 1 0.839535,0.12147 2.8799556,5.5831738 57.53811 0 1 1.104258,0.81838 v 1.83071 a 2.8799556,5.5831738 57.53811 0 1 -1.384097,2.05149 2.8799556,5.5831738 57.53811 0 1 -7.005745,2.76988 2.8799556,5.5831738 57.53811 0 1 0.279496,-4.70058 2.8799556,5.5831738 57.53811 0 1 6.166553,-2.89135 z", " "], [82.97888958333333, 30.838510416666665, 12.3059825, 47.1678, "m 94.010452,30.838396 v 37.954298 a 5.0797629,6.3513445 65.60238 0 0 -6.976888,-0.73081 5.0797629,6.3513445 65.60238 0 0 -3.685912,7.24969 5.0797629,6.3513445 65.60238 0 0 7.882513,2.0025 5.0797629,6.3513445 65.60238 0 0 4.051993,-5.66794 h 0.0026 V 30.838396 Z", " "], [111.75232708333333, 30.838510416666665, 25.022571874999997, 47.1678, "m 122.7837,30.838396 v 37.954298 a 5.0797629,6.3513445 65.60238 0 0 -6.97688,-0.73081 5.0797629,6.3513445 65.60238 0 0 -3.68557,7.24969 5.0797629,6.3513445 65.60238 0 0 7.88217,2.0025 5.0797629,6.3513445 65.60238 0 0 4.05199,-5.66794 h 0.003 V 30.838396 Z m 1.27472,0 0.0463,8.152622 c 14.16454,8.489806 12.73099,14.327086 9.70818,21.573896 l 0.36707,0.2171 c 1.17479,-1.6822 6.58085,-11.24259 -2.9165,-20.025717 -4.06081,-4.919682 -5.73074,-3.799752 -7.20506,-9.917901 z", " "], [140.5257645833333, 30.838510416666665, 25.02259833333333, 47.1678, "m 151.26571,30.838396 v 37.696608 a 5.0797629,6.3513445 65.60238 0 0 -6.68531,-0.47312 5.0797629,6.3513445 65.60238 0 0 -3.68591,7.24969 5.0797629,6.3513445 65.60238 0 0 7.8825,2.0025 5.0797629,6.3513445 65.60238 0 0 4.05165,-5.66794 h 0.003 v -22.11378 c 12.29227,8.48236 11.04562,14.3183 8.41803,21.56215 l 0.3191,0.21709 c 0.68938,-1.13516 3.05308,-5.85684 1.9827,-11.50668 1.6911,-3.07188 4.80114,-11.35806 -3.51477,-19.048617 -4.06082,-4.919688 -5.73076,-3.799752 -7.20506,-9.917901 l 0.0463,8.152622 c 12.96109,7.768486 12.86061,13.316826 10.43431,19.755596 -0.63706,-2.42004 -1.93666,-4.97487 -4.2805,-7.46744 -3.47057,-4.83504 -4.93364,-3.84386 -6.2001,-9.61122 V 30.838396 h -1.27472 z", " "], [169.4068875, 30.75252083333333, 25.001722708333332, 47.43846875, "m 180.03894,30.838396 v 37.640228 a 5.0797629,6.3513445 65.60238 0 0 -6.48934,-0.31876 5.0797629,6.3513445 65.60238 0 0 -3.68592,7.24969 5.0797629,6.3513445 65.60238 0 0 7.88251,2.0025 5.0797629,6.3513445 65.60238 0 0 4.052,-5.66795 h 0.003 v -18.23158 c 9.4368,6.68627 8.42753,11.35064 6.33701,17.11759 l 0.25836,0.17548 c 0.33988,-0.56005 1.18288,-2.19948 1.59316,-4.4298 l 0.0647,0.0426 c 0.46105,-0.73134 1.71207,-3.09355 2.0525,-6.233 1.60587,-2.70501 5.39574,-11.39043 -3.29669,-19.429117 -3.88231,-4.703462 -5.57906,-3.891396 -7.00909,-9.156895 v -0.663026 h -0.17145 c -0.008,-0.03345 -0.0163,-0.06409 -0.0245,-0.09798 v 0.09798 0 -0.09798 z m 1.76193,8.243213 c 12.61806,7.605875 12.70242,13.085995 10.39168,19.378795 -0.0305,-3.13217 -1.09606,-6.80091 -4.54321,-10.33229 -3.26405,-4.38054 -4.65447,-3.52139 -5.84847,-8.652912 z m 0,7.470475 c 10.95057,7.28863 10.53211,12.43821 8.36502,18.53792 0.27379,-3.03237 -0.39374,-6.84498 -3.82114,-10.49234 -2.39162,-3.33405 -3.6039,-3.24284 -4.54388,-6.03134 z", " "], [22.591394999999995, 104.45961666666666, 18.88251875, 3.85302125, "m 22.59139,104.45961 v 1.57502 h 5.114642 v 2.27799 h 8.653241 v -2.27799 h 5.114642 v -1.57502 z", " "], [51.13575624999999, 104.45961666666666, 18.88251875, 3.85302125, "m 56.250433,104.45961 v 2.27798 h -5.114642 v 1.57503 h 18.882525 v -1.57503 h -5.114625 v -2.27798 z", " "], [83.45355208333334, 88.88597708333333, 11.335305624999998, 35.00040625, "m 86.870627,88.956674 7.822789,9.08853 c -4.195166,4.323306 -6.815333,6.197336 -0.77725,16.239236 l -0.729389,0.62018 c -5.65077,-1.48835 -7.917784,5.2635 -3.714632,8.02583 l -1.000995,0.86015 c 0,0 -6.364686,-6.29529 -4.336073,-9.86485 2.028613,-3.56957 5.312564,-2.20718 7.35989,-1.05341 l -7.936036,-9.25655 c 9.064115,-5.959466 4.510737,-9.823616 1.522905,-14.635276 z", " "], [110.97021875, 94.43931666666664, 13.390059791666665, 23.8928275, "m 114.3707,94.439374 a 3.400477,3.1021904 0 0 0 -3.40037,3.10208 3.400477,3.1021904 0 0 0 1.215,2.37428 c 1.9938,1.699306 7.03762,2.573726 9.72161,-0.85798 l -5.17235,19.274436 1.79514,-0.002 5.83067,-21.729246 -1.79546,0.005 -0.0527,0.19696 c -1.58886,2.00973 -5.04374,4.193056 -4.94419,1.7891 a 3.400477,3.1021904 0 0 0 0.20334,-1.05057 3.400477,3.1021904 0 0 0 -3.40069,-3.10202 z", " "], [138.43926041666666, 93.13068750000001, 15.54019625, 26.510720833333327, "m 143.98952,93.130774 a 3.400477,3.1021904 0 0 0 -3.40072,3.10206 3.400477,3.1021904 0 0 0 1.20729,2.36791 c 1.9874,1.702566 7.03636,2.583456 9.72496,-0.84556 l -1.5512,5.756526 c -1.5939,2.00576 -5.0321,4.17325 -4.93279,1.775 a 3.400477,3.1021904 0 0 0 0.20334,-1.05057 3.400477,3.1021904 0 0 0 -3.40036,-3.10207 3.400477,3.1021904 0 0 0 -3.4007,3.10207 3.400477,3.1021904 0 0 0 1.21433,2.37362 c 1.98945,1.69647 7.01897,2.5716 9.70717,-0.83751 l -3.73692,13.86922 1.79514,-0.002 6.56048,-24.350136 -1.79546,0.005 -0.054,0.201 c -1.58918,2.00941 -5.04293,4.19143 -4.94351,1.78809 a 3.400477,3.1021904 0 0 0 0.20334,-1.05058 3.400477,3.1021904 0 0 0 -3.40035,-3.10207 z", " "], [165.93211458333332, 91.42438958333332, 17.667605, 29.9227875, "m 173.50296,91.506754 a 3.400477,3.1021904 0 0 0 -3.4007,3.10241 3.400477,3.1021904 0 0 0 1.21265,2.37227 c 1.99201,1.70039 7.038,2.57673 9.72328,-0.85496 l -1.38746,5.168656 c -1.56485,2.02703 -5.09536,4.28364 -4.99452,1.85352 a 3.400477,3.1021904 0 0 0 0.20301,-1.05024 3.400477,3.1021904 0 0 0 -3.40037,-3.102056 3.400477,3.1021904 0 0 0 -3.40037,3.102056 3.400477,3.1021904 0 0 0 1.21164,2.3716 c 2.00407,1.71182 7.10303,2.58939 9.77529,-0.92038 l -1.38712,5.16731 c -1.53741,2.04376 -5.14794,4.37824 -5.04586,1.92098 a 3.400477,3.1021904 0 0 0 0.20301,-1.05024 3.400477,3.1021904 0 0 0 -3.40069,-3.10209 3.400477,3.1021904 0 0 0 -3.40038,3.10209 3.400477,3.1021904 0 0 0 1.21198,2.3716 c 2.01732,1.72296 7.16986,2.60065 9.8273,-0.99019 l -2.76385,10.29572 1.79548,-0.002 7.40739,-27.597516 -1.79515,0.005 -0.0537,0.20032 c -1.58914,2.00978 -5.04361,4.19278 -4.9435,1.7881 a 3.400477,3.1021904 0 0 0 0.203,-1.04991 3.400477,3.1021904 0 0 0 -3.40038,-3.1024 z", " "], [201.3309833333333, 67.14754583333333, 12.306088333333333, 10.636593958333334, "m 208.41424,67.148214 a 5.0797629,6.3513445 65.60238 0 0 -3.02858,0.69155 5.0797629,6.3513445 65.60238 0 0 -3.68592,7.24968 5.0797629,6.3513445 65.60238 0 0 7.88251,2.00251 5.0797629,6.3513445 65.60238 0 0 3.68591,-7.24969 5.0797629,6.3513445 65.60238 0 0 -4.85392,-2.69405 z m 1.50994,1.48409 a 2.8799556,5.5831738 57.53811 0 1 1.04219,0.12214 2.8799556,5.5831738 57.53811 0 1 -0.27952,4.70059 2.8799556,5.5831738 57.53811 0 1 -7.00607,2.76987 2.8799556,5.5831738 57.53811 0 1 0.27984,-4.70058 2.8799556,5.5831738 57.53811 0 1 5.96356,-2.89202 z", " "], [228.18089999999998, 67.82937708333333, 12.306008958333331, 10.6365675, "m -181.84451,-134.0757 a 9.781683,7.8233247 0 0 1 -9.78168,7.82333 9.781683,7.8233247 0 0 1 -9.78168,-7.82333 9.781683,7.8233247 0 0 1 9.78168,-7.82332 9.781683,7.8233247 0 0 1 9.78168,7.82332 z", "matrix(0.64931001,0,0,0.64931001,383.60793,101.03442) rotate(-24.39762)"], [250.84748958333333, 69.96932708333334, 4.160440625000001, 4.160467083333333, "m 255.00799,72.049614 a 2.080238,2.080238 0 0 1 -2.08026,2.08024 2.080238,2.080238 0 0 1 -2.08019,-2.08024 2.080238,2.080238 0 0 1 2.08019,-2.08023 2.080238,2.080238 0 0 1 2.08026,2.08023 z", " "], [22.479740833333334, 131.16083749999999, 19.900873541666666, 9.985348541666665, "m 32.430206,131.16088 a 9.9504707,6.8782915 0 0 0 -9.950462,6.87857 9.9504707,6.8782915 0 0 0 0.06474,0.74054 10.678554,7.9643385 0 0 1 9.885693,-4.96431 10.678554,7.9643385 0 0 1 9.887011,4.95591 9.9504707,6.8782915 0 0 0 0.06344,-0.73214 9.9504707,6.8782915 0 0 0 -9.950442,-6.87857 z m 0,5.82463 a 2.080238,2.080238 0 0 0 -2.080357,2.08035 2.080238,2.080238 0 0 0 2.080357,2.08036 2.080238,2.080238 0 0 0 2.080337,-2.08036 2.080238,2.080238 0 0 0 -2.080337,-2.08035 z", " "]];
 if(location.hash==='#n2n-check' && window.parent!==window){
- window.parent.postMessage({n2nLink:song.link,revision:song.revision},'*');
+ window.parent.postMessage({n2nLink:song.link,revision:song.revision,saveId:song.saveId},'*');
 }else{
 if(song.link){
  let probe;
  window.addEventListener('message',e=>{
   if(!probe||e.source!==probe.contentWindow||e.data?.n2nLink!==song.link)return;
   probe.remove();probe=null;
-  if(e.data.revision>song.revision){
-   const url=new URL(location.href);url.searchParams.set('n2n',e.data.revision);location.replace(url);
+  if(e.data.revision>song.revision || (song.saveId && e.data.saveId && e.data.saveId!==song.saveId)){
+   const url=new URL(location.href);url.searchParams.set('n2n',Date.now());location.replace(url);
   }
  });
- setInterval(()=>{
+ function checkPage(){
   if(document.hidden)return;
+  if(probe && Date.now()-probe.started<15000)return;
   probe?.remove();probe=document.createElement('iframe');probe.hidden=true;
   probe.setAttribute('sandbox','allow-scripts');
   const url=new URL(location.href);url.hash='n2n-check';url.searchParams.set('n2n',Date.now());
-  probe.src=url.href;document.body.append(probe);
- },5000);
+  probe.started=Date.now();probe.src=url.href;document.body.append(probe);
+ }
+ setInterval(checkPage,5000);
+ document.addEventListener('visibilitychange',checkPage);
 }
 document.title=song.title+' | N2N';
 $('mode').value=song.letters?'letter':'num';
@@ -1094,8 +1097,11 @@ end
 local links={}
 local function session(r)
     if r.N2N_DraftContextV1 and r.N2N_DraftContextV1() then
-        return r.GetExtState("N2N_CORE_DRAFT_V1","context"):match("^(%d+)/")
+        local token=r.GetExtState("N2N_CORE_DRAFT_V1","context"):match("^(%d+)/")
+        if token then return token end
     end
+    local project=r.EnumProjects and r.EnumProjects(-1,"")
+    if project then return "project-"..tostring(project) end
 end
 local function read(path)
     local f=io.open(path,"rb")
@@ -1118,35 +1124,91 @@ local function write(path,bytes,previous,r)
     if previous then os.remove(backup) end
 end
 local paused={}
+local section="Numbers2Notes_Webcast_v1"
+local function projectPath(r)
+    if not r.EnumProjects then return "" end
+    local _,path=r.EnumProjects(-1,"")
+    return path or ""
+end
+-- Store the destination's owner locally. Never write a project path into the HTML.
+local function pageStamp(bytes)
+    local hash=2166136261
+    for i=1,#bytes do hash=((hash ~ bytes:byte(i))*16777619)&0xffffffff end
+    return tostring(hash)
+end
+local function remember(r,v)
+    if not v.remote or not r.SetExtState then return end
+    local path=projectPath(r)
+    local info=table.concat({v.saveId,v.revision,#(v.shared or ""),paused[v.id] and 0 or 1,pageStamp(v.bytes),path},"|")
+    r.SetExtState(section,M.webName(v.operator),info,path~="")
+end
+local function reconnect(r,id)
+    local project=projectPath(r)
+    if project=="" or not r.GetExtState then return end
+    for _,control in ipairs({false,true}) do
+        local key=id..(control and "control" or "live")
+        if not links[key] then
+            local info=r.GetExtState(section,M.webName(control))
+            local marker,rev,size,on,stamp,path=info:match("^([^|]+)|(%d+)|(%d+)|([01])|(%d+)|(.+)$")
+            if path==project then
+                local file=M.webPath(r,control)
+                local bytes=read(file)
+                local data=bytes and bytes:match('<script type="application/json" id="data">(.-)</script>')
+                if data and pageStamp(bytes)==stamp and data:find('"saveId":"'..marker..'"',1,true)
+                    and data:match('"revision":(%d+)')==rev then
+                    local channel=data:match('"link":"(N2N%-[%w]+%.html)"')
+                    local notes=(data:match('"chartNotes":"(.-)"') or ""):gsub("\\u00(%x%x)",function(h)
+                        return string.char(tonumber(h,16))
+                    end)
+                    if channel and #notes>=tonumber(size) then
+                        links[key]={id=id,path=file,bytes=bytes,remote=true,operator=control,studio=true,
+                            shared=tonumber(size)>0 and notes:sub(-tonumber(size)) or nil,
+                            revision=tonumber(rev),link=channel,saveId=marker,project=project}
+                        if paused[id]==nil then paused[id]=on=="0" end
+                    end
+                end
+            end
+        end
+    end
+end
 function M.linked(r)
-    return not paused[session(r)]
+    local id=session(r)
+    if id then reconnect(r,id) end
+    return not paused[id]
 end
 function M.setLinked(r,enabled)
     local id=session(r)
-    if id then paused[id]=not enabled or nil end
+    if not id then return end
+    reconnect(r,id)
+    paused[id]=not enabled
+    for _,v in pairs(links) do if v.id==id then remember(r,v) end end
 end
 function M.refresh(r,build)
     local id=session(r)
-    if not id or paused[id] then return true end
+    if not id then return true end
+    reconnect(r,id)
+    if paused[id] then return true end
+    local errors={}
     for key,v in pairs(links) do
-        if id==v.id then
+        if id==v.id and (not v.project or v.project=="" or v.project==projectPath(r)) then
             local ok,err=pcall(function()
                 local song=build()
                 if v.shared and v.shared:match("%S") then
                     song.chartNotes=(song.chartNotes:match("%S") and song.chartNotes.."\n\n" or "")..v.shared
                 end
                 song.remote,song.operator,song.studio=v.remote,v.operator,v.studio
-                song.link,song.revision=v.link,v.revision+1
+                song.link,song.revision,song.saveId=v.link,v.revision+1,v.saveId
                 if song.remote then M.timeline(song,r) end
                 local html=M.html(song)
                 assert(session(r)==id,"Project changed.")
                 write(v.path,html,v.bytes,r)
                 v.revision,v.bytes=song.revision,html
+                remember(r,v)
             end)
-            if not ok then links[key]=nil;return false,tostring(err) end
+            if not ok then errors[#errors+1]=tostring(err) end
         end
     end
-    return true
+    return #errors==0,table.concat(errors,"\n")
 end
 function M.webName(control)
     return control and "N2N-control.html" or "N2N-live.html"
@@ -1197,8 +1259,9 @@ end
 function M.export(song,r,save,follow,backup)
     local name='N2N-'..r.genGuid():gsub('[^%w]','')..'.html'
     local path,previous
-    local id=not backup and follow and session(r)
+    local id=not backup and (follow or (save and song.remote)) and session(r)
     local shared=song.sharedNotes
+    if shared and not shared:match("%S") then shared=nil end
     song.sharedNotes=nil
     if save and song.remote and not backup then
         r.RecursiveCreateDirectory(r.GetResourcePath().."/reaper_www_root",0)
@@ -1227,17 +1290,30 @@ function M.export(song,r,save,follow,backup)
         local dir=os.getenv('TMPDIR') or os.getenv('TEMP') or os.getenv('TMP') or r.GetResourcePath()
         path=dir:gsub('[/\\]+$','')..package.config:sub(1,1)..name
     end
-    if id then
-        assert(id==session(r),"Project changed.")
+    if id then assert(id==session(r),"Project changed.") end
+    if save and song.remote and not backup then
+        -- Browser refresh is per published address, independent of F7/F8 linking.
+        -- Keep the old page's channel so already-open linked clients can follow.
+        local data=previous and previous:match('<script type="application/json" id="data">(.-)</script>') or ""
+        local channel=data:match('"link":"(N2N%-[%w]+%.html)"')
+        local revision=tonumber(data:match('"revision":(%d+)')) or 0
+        song.link=channel or M.webName(song.operator)
+        song.revision=revision+1
+        song.saveId=name
+    elseif id then
         song.link,song.revision=name,1
+    else
+        song.link,song.revision,song.saveId=nil,nil,nil
     end
     local html=M.html(song)
     write(path,html,previous,r)
     for k,v in pairs(links) do if v.path==path then links[k]=nil end end
     if id then
         local kind=song.remote and (song.operator and "control" or "live") or song.studio and "demo" or "print"
-        links[id..kind]={id=id,shared=shared,path=path,bytes=html,link=name,revision=1,
+        if song.remote then paused[id]=not follow end
+        links[id..kind]={id=id,project=projectPath(r),shared=shared,path=path,bytes=html,link=song.link,revision=song.revision,saveId=song.saveId,
             remote=song.remote,operator=song.operator,studio=song.studio}
+        remember(r,links[id..kind])
     end
     if not save and r.CF_ShellExecute then r.CF_ShellExecute(path) end
     if backup then return 'Webcast backup saved to '..path end

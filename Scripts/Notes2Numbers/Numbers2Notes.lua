@@ -3408,9 +3408,9 @@ function N2N_ChartPanel()
     local toggle,follow=r.ImGui_Checkbox(ctx,"Link pages to F7 and F8 for this project",linked)
     if toggle then renderer.setLinked(r,follow);linked=follow end
     if linked then
-        r.ImGui_TextWrapped(ctx,"Renders update linked pages and Chart Notes. Included Project Notes stay as exported.")
+        r.ImGui_TextWrapped(ctx,"After the first Save Webcast, successful F7 and F8 renders update the page and Chart Notes automatically. Included Project Notes stay as exported.")
     else
-        r.ImGui_TextWrapped(ctx,"Updates are paused. Pages saved while unchecked stay separate.")
+        r.ImGui_TextWrapped(ctx,"Updates are paused. Check the box to resume webcast updates on F7 and F8.")
     end
     if r.ImGui_CollapsingHeader(ctx,"Chart Webcast setup") then
         r.ImGui_TextWrapped(ctx,"1. Save Webcast to create "..filename..".\n2. Open REAPER Preferences and select Control/OSC/web.\n3. Choose Web browser interface. If missing, click Add and select Web browser interface.\n4. Enable the server, choose a port and select "..filename.." as the default interface. Configure access protection and apply settings.\n5. Click Detect. Check the address against REAPER’s Access URL. Select another address or paste the correct one if needed. Copy the link to your other device on the same trusted network.")
@@ -9299,12 +9299,17 @@ function Render_Process_Routine(render_stamp,input)
         render_feedback=(render_feedback or "").."Tracks ready. Add chords and press F8.\n"
     end
     if not success then error(err,0) end
-    if plan and package.loaded.numbers2notes_chart then
-        local renderer=package.loaded.numbers2notes_chart
-        local ok,why=renderer.refresh(r,function()
-            return N2N_PrintChartData(input.header,input.raw,false)
+    if plan then
+        -- A render can be the first action after reopening a linked project.
+        local loaded,ok,why=pcall(function()
+            local renderer=require("numbers2notes_chart")
+            return renderer.refresh(r,function()
+                return N2N_PrintChartData(input.header,input.raw,false)
+            end)
         end)
-        if not ok then render_feedback=render_feedback.."Chart page refresh stopped. "..why.."\n" end
+        if not loaded or not ok then
+            render_feedback=(render_feedback or "").."Chart page refresh failed. "..tostring(loaded and why or ok).."\n"
+        end
     end
 end
 
