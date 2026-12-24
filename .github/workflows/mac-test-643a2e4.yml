@@ -1,0 +1,32 @@
+name: N2N Core Mac test 643a2e4
+on:
+  push:
+    branches: ['test/n2n-core-mac-643a2e4']
+    paths: ['.github/workflows/mac-test-643a2e4.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: cmake -S Extensions/N2NCore -B build/n2n-core -DCMAKE_BUILD_TYPE=Release '-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64' -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
+      - run: cmake --build build/n2n-core --config Release --parallel
+      - run: ctest --test-dir build/n2n-core -C Release --output-on-failure
+      - run: cmake --install build/n2n-core --config Release --prefix package
+      - working-directory: package
+        run: |
+          lib=UserPlugins/reaper_n2n_core.dylib
+          lipo "$lib" -verify_arch arm64 x86_64
+          codesign --force --sign - "$lib"
+          codesign --verify --strict --all-architectures "$lib"
+          shasum -a 256 "$lib" | tee SHA256.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: N2N-Core-macOS-universal-643a2e4
+          path: |
+            package/UserPlugins/reaper_n2n_core.dylib
+            package/SHA256.txt
+          if-no-files-found: error
