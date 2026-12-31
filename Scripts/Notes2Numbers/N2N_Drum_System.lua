@@ -1,5 +1,9 @@
 -- @description N2N Drum System
--- @version 2.2
+-- @version 2.2.1
+-- @about
+--   Install MapDrumsToLaunchpad.lua from the same repository before running this script.
+-- @changelog
+--   + Update drum system integration and document the Launchpad mapping dependency.
 
 local script_path = debug.getinfo(1, "S").source:match("@(.*[\\/])")
 package.path = package.path .. ";" .. script_path .. "?.lua"

@@ -1,3 +1,6 @@
+-- @description Numbers2Notes - Project state
+-- @version 1.0.0
+-- @author Rock Kennedy
 -- @noindex
 local M={}
 local function checksum(s)

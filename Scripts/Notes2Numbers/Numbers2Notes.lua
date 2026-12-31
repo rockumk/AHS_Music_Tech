@@ -1,8 +1,8 @@
 -- @description Numbers2Notes
--- @version 2.0.42
+-- @version 2.0.43
 -- @author Rock Kennedy
 -- @about
---   # Numbers2Notes 2.0.42
+--   # Numbers2Notes 2.0.43
 --   Nashville Number System Style Chord Charting for Reaper.
 --   Now includes automated setup wizard and non-destructive track handling.
 --   On macOS, includes signed and Apple-notarized N2N Core 0.2.0.
@@ -19,6 +19,7 @@
 --   numbers2notes_presets.lua
 --   numbers2notes_form.lua
 --   numbers2notes_gmem.lua
+--   [nomain] numbers2notes_playback.lua
 --   [nomain] numbers2notes_drum_sync.lua
 --   numbers2notes_protection.lua
 --   numbers2notes_regions.lua
@@ -30,6 +31,7 @@
 --   [darwin-arm64 extension] reaper_n2n_core.dylib https://github.com/rockumk/AHS_Music_Tech/releases/download/n2n-core-v0.2.0/reaper_n2n_core.dylib
 
 -- @changelog
+--   + Include the playback service for projects using N2N Core.
 --   + Apply shared Harmony colors on startup, project changes and Harmony builds. Retire the F8 trial.
 --   + Use shared GUI, Entry, track and section colors.
 --   + Temporary 15-way F8 Harmony color trial for Ruler 0.19.

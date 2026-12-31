@@ -1,3 +1,6 @@
+-- @description Numbers2Notes - Project editor
+-- @version 1.0.0
+-- @author Rock Kennedy
 -- @noindex
 -- Visible editor boundary. No chart encoding while idle.
 local M={}

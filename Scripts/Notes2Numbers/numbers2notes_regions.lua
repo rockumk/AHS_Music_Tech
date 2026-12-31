@@ -1,3 +1,6 @@
+-- @description Numbers2Notes - Song regions
+-- @version 1.0.0
+-- @author Rock Kennedy
 -- @noindex
 -- Read only the song's generated regions once a project has an ownership
 -- list. Legacy projects continue to play their existing form until reviewed.

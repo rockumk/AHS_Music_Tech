@@ -1,3 +1,6 @@
+-- @description Numbers2Notes - Playback between projects
+-- @version 1.0.0
+-- @author Rock Kennedy
 -- @noindex
 -- Background playback service. Session identity comes only from Core.
 local M={}

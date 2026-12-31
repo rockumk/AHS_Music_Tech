@@ -1,3 +1,6 @@
+-- @description Numbers2Notes - Preset snapshots
+-- @version 1.0.0
+-- @author Rock Kennedy
 -- @noindex
 -- PresetCaptureApply flat JSON snapshots. The filename is the user's alias.
 local M={}

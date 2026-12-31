@@ -1,3 +1,6 @@
+-- @description Numbers2Notes - Render protection
+-- @version 1.0.0
+-- @author Rock Kennedy
 -- @noindex
 -- Decisions are collected before the undo block. No GUI yield while writing.
 local M={}

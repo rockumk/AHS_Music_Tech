@@ -1,3 +1,6 @@
+-- @description Numbers2Notes - Drum synchronization
+-- @version 1.0.0
+-- @author Rock Kennedy
 -- @noindex
 -- Private, synchronous Core worker. Manual invocation has no effect.
 local r=reaper

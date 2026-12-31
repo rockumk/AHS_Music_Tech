@@ -1,6 +1,14 @@
 # Numbers2Notes | Build, distribution and verification
 [Decision brief](ROADMAP.md) · [Architecture](ARCHITECTURE.md) · [Protocol reference](GMEM_PROTOCOL.md)
 
+## LastDayOf26 packaging review, 31 December 2026
+
+Numbers2Notes 2.0.43 bundles the playback service under `@provides`. Internal modules keep `@noindex`. Their own versions help identify installed copies. Bump the parent package when shipping module changes. N2N Drum System 2.2.1 still requires the separately installed MapDrumsToLaunchpad.lua. The SoundGrid loader is an experimental companion matching 1.1.0-dev.1.
+
+The Harmony builder and compact Spectrum layout supersede the one-off installer, comparison and Spectrum test scripts. Keep the Harmony Colors utility for manual adjustments.
+
+Windows and repository checks covered the saved SoundGrid archive, all 19 local entries in Numbers2Notes' package manifest and references to retired scripts. The previous manifest omitted the playback module. Before release, test a clean ReaPack installation and an upgrade in isolated REAPER profiles on Windows and macOS. Check playback with and without Core, the drum mapper and SoundGrid directory loading. This branch does not publish a new index.
+
 ## Phase 1 consolidation
 
 16 December 2026 · Development 08811a6 plus production 37a5a53. Help and the index follow production. All three JSFX declare copy/paste/clear in @init and retain development slot and click behavior. The @serialize bodies match pre-merge development. No new native features were introduced.

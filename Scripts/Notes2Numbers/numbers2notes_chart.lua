@@ -1,3 +1,6 @@
+-- @description Numbers2Notes - Chart rendering
+-- @version 1.0.0
+-- @author Rock Kennedy
 -- @noindex
 -- Numbers2Notes offline chart module. The host supplies already expanded musical events.
 -- Rhythm paths by Rock Kennedy. The unmodified Nunito Bold font and OFL are embedded below.

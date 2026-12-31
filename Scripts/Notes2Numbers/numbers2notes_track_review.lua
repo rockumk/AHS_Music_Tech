@@ -1,3 +1,6 @@
+-- @description Numbers2Notes - Track review
+-- @version 1.0.0
+-- @author Rock Kennedy
 -- @noindex
 -- Core issues a session-bound offer. Only the editor knows the chart key,
 -- saved recipe and palette used to present a layout preview.
