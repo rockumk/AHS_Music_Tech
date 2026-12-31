@@ -1,10 +1,11 @@
 -- @description Numbers2Notes
--- @version 2.0.44
+-- @version 2.0.45
 -- @author Rock Kennedy
 -- @about
---   # Numbers2Notes 2.0.44
+--   # Numbers2Notes 2.0.45
 --   Nashville Number System Style Chord Charting for Reaper.
 --   Now includes automated setup wizard and non-destructive track handling.
+--   On Windows x64, includes N2N Core 0.3.0 with the integrated Harmony ruler.
 --   On macOS, includes signed and Apple-notarized N2N Core 0.2.0.
 --   Restart REAPER after installing or updating the native extension.
 -- @provides
@@ -27,10 +28,12 @@
 --   numbers2notes_musictheory.lua
 --   numbers2notes_songs.lua
 --   numbers2notes_spectrum.lua
+--   [win64 extension] reaper_n2n_core.dll https://raw.githubusercontent.com/rockumk/AHS_Music_Tech/5b835f66ae4f19853e9890b68ce81bab854b2cd9/Extensions/N2NCore/releases/0.3.0/win64/reaper_n2n_core.dll
 --   [darwin64 extension] reaper_n2n_core.dylib https://github.com/rockumk/AHS_Music_Tech/releases/download/n2n-core-v0.2.0/reaper_n2n_core.dylib
 --   [darwin-arm64 extension] reaper_n2n_core.dylib https://github.com/rockumk/AHS_Music_Tech/releases/download/n2n-core-v0.2.0/reaper_n2n_core.dylib
 
 -- @changelog
+--   + Install N2N Core 0.3.0 on Windows x64 for the Harmony track. Restart REAPER after syncing.
 --   + Recognize N2N Ruler Control and preserve existing Harmony controller settings.
 --   + Include the playback service for projects using N2N Core.
 --   + Apply shared Harmony colors on startup, project changes and Harmony builds. Retire the F8 trial.
