@@ -82,6 +82,8 @@ int install(const char* key,void* val) {
 void unexpected(){std::fprintf(stderr,"Unexpected host call\n");std::exit(2);}
 void* resolve(const char* key) {
     string k=key;
+    if(k=="N2N_HarmonyBuildV1"||k=="N2N_HarmonyBuildV3")
+        return limited?reinterpret_cast<void*>(&unexpected):nullptr;
     if(limited && (k=="TrackFX_GetFormattedParamValue" || k=="TrackFX_GetParamName" || k=="GetCurrentProjectInLoadSave")) return nullptr;
 #define HOST(name,fn) if(k==#name) return reinterpret_cast<void*>(+fn)
     HOST(AddExtensionsMainMenu,[](){return true;});
@@ -227,7 +229,12 @@ int main(int argc,char** argv) {
     auto fixed=count_if(commands.begin(),commands.end(),[](const auto& p){
         return p.first.find("N2NCOREMenu")!=0;
     });
-    CHECK(fixed==(baseline?15:21));
+    CHECK(fixed==(baseline?15:limited?21:24));
+    if(!baseline){
+        for(const auto* key:{"pcmsrc","API_N2N_HarmonyBuildV1","API_N2N_HarmonyBuildV2",
+                "API_N2N_HarmonyBuildV3","API_N2N_HarmonyColorsV1","API_N2N_HarmonyColorsV2"})
+            CHECK(hooks.count(key)==(limited?0:1));
+    }
     auto timer=reinterpret_cast<void(*)()>(hooks.at("timer"));
     auto menu=reinterpret_cast<void(*)(const char*,HMENU,int)>(hooks.at("hookcustommenu"));
     auto action=reinterpret_cast<bool(*)(int,int)>(hooks.at("hookcommand"));
@@ -712,6 +719,7 @@ int main(int argc,char** argv) {
     }
     DestroyMenu(popup);
     entry(lib,nullptr);
+    CHECK(!hooks.count("pcmsrc") && !hooks.count("API_N2N_HarmonyBuildV3") && !hooks.count("API_N2N_HarmonyColorsV2"));
     CHECK(!hooks.count("projectconfig") && !hooks.count("timer") && !hooks.count("API_N2N_RegistryV2"));
     CHECK(!values.count(v1+"snapshot") && !values.count(v2+"snapshot"));
     CHECK(!sessions);

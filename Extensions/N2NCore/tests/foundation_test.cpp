@@ -4,6 +4,8 @@
 
 int main() {
     using n2n::describe;
+    CHECK(describe("Effects/N2N Cell FX.jsfx","Custom","-Instance ID").key=="cell-fx");
+    CHECK(describe("Effects/N2N SoundGrid.jsfx","Custom","-Instance ID").key=="soundgrid");
     CHECK(describe("Effects\\N2N Step.jsfx","Custom","-Instance ID").key=="step");
     CHECK(!describe("Other.jsfx","JS: N2N Step","Instance ID"));
     CHECK(!describe("Other.vst","Other","N2N/1/x/1/a"));

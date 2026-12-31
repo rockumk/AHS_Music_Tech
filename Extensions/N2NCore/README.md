@@ -1,5 +1,17 @@
 # N2N Core
 
+## 0.3.0-dev.1 · Harmony integration on LastDayOf26
+
+Use an isolated REAPER profile and a copy of your project. Quit REAPER. Back up the old Core and move every standalone reaper_n2nruler plug-in outside UserPlugins. Install one matching Core in UserPlugins and the supplied N2NRulerDisplay.jsfx under Effects. Keep the branch's Numbers2Notes scripts installed together. Restart REAPER and check Core diagnostics for "Harmony ruler: built-in". To revert, quit and restore both old plug-ins together.
+
+Core skips the built-in source if the old plug-in is at the standard location or its API is already registered. Never load a renamed standalone copy alongside Core. Keep the old project backed up until Harmony is visible. This is a development build. Mac CI uses an ad hoc signature, without Apple notarization.
+
+The original 0.18 renderer, fixtures and fonts come from N2N-Meter-0.18-arm64.zip. The later color controls were reconstructed from the Lua protocol. Build V1–V3, Colors V1/V2, N2NRULERDEMO, CHART/ROW/PREF/RHY/MTR, the display JSFX and the existing action IDs remain compatible. The Lua palette overrides the fallback colors. Preview changes stay in memory. CMake unpacks the DejaVu glyph table from harmony/glyphs.zip. Optional regeneration uses font.py with Pillow and DejaVu fonts and make_symbols.cjs with sharp from the harmony folder. Include DejaVu-LICENSE.txt with the build.
+
+Windows x64 Release checks with MSVC and the pinned SDK/WDL covered saved charts, tempo edits, meter, clipping, three color styles, the normal and reduced host, duplicate provider detection and unload. The default local debug compiler probe hit C1902. Configuring with CMAKE_TRY_COMPILE_CONFIGURATION=Release succeeded. Live REAPER checks remain for reopening existing charts, F7/F8, project switching, the embedded panel, Topline, mixed meter and rollback on both platforms.
+
+## Earlier builds
+
 Production 0.2.0 is distributed with Numbers2Notes for both Mac architectures. [Release provenance](https://github.com/rockumk/AHS_Music_Tech/releases/tag/n2n-core-v0.2.0). Windows packaging remains planned. The historical Stage 2A test overlay is not a complete installation.
 
 Core registers actions and manages the Lua hub. It does not own the chart, generate harmony, assign IDs or write JSFX memory. The production hub uses its Lua inventory to retain Step. See [architecture](../../docs/ARCHITECTURE.md), [API and wire formats](../../docs/GMEM_PROTOCOL.md) and [platform build instructions](../../docs/BUILD_AND_RELEASE.md#build-and-installation).

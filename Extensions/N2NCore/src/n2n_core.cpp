@@ -60,6 +60,7 @@
 #define REAPERAPI_WANT_TrackFX_GetParam
 #define REAPERAPI_WANT_TrackFX_Show
 #include "reaper_plugin.h"
+namespace n2n_ruler { int connect(reaper_plugin_info_t*); }
 #include <string_view>
 #include "project_data.hpp"
 #include "bank_bridge.hpp"
@@ -71,7 +72,8 @@
 
 namespace {
 namespace fs = std::filesystem;
-constexpr const char* kVersion = "0.2.0 + foundation (development, slots v2, actions)";
+const char* harmonyStatus="unavailable";
+constexpr const char* kVersion = "0.3.0-dev.1 + Harmony";
 constexpr const char* kV2 = "N2N_CORE_REGISTRY_V2";
 unsigned menuDisplays=0, menuMatches=0, menuErrors=0;
 constexpr const char* kControl = "N2N_CORE_STAGE1";
@@ -834,6 +836,7 @@ void diagnostics() {
     refreshRegistry(true);
     std::ostringstream report;
     report<<"Numbers2Notes Core "<<kVersion<<"\n"<<action_menu::report();
+    report<<"Harmony ruler: "<<harmonyStatus<<"\n";
     report<<"Menu display callbacks: "<<menuDisplays<<", lifecycle items: "<<menuMatches
           <<", state update failures: "<<menuErrors<<"\n";
     report<<"Project session: "<<sessions.token<<" activation: "<<sessions.activation
@@ -1314,6 +1317,7 @@ void timer() {
 }
 void unload() {
     if(!reg) return;
+    n2n_ruler::connect(nullptr);
     track_review::reset();
     drum_sync::states.clear(); drum_sync::action=0; drum_sync::next=drum_sync::allowApplyAt=0;
     action_menu::finish();
@@ -1379,6 +1383,22 @@ extern "C" REAPER_PLUGIN_DLL_EXPORT int REAPER_PLUGIN_ENTRYPOINT(
     drum_sync::format=reinterpret_cast<drum_sync::Format>(getApi("TrackFX_GetFormattedParamValue"));
     drum_sync::saved=reinterpret_cast<drum_sync::Saved>(getApi("GetProjExtState"));
     if(drum_sync::format && drum_sync::saved) features+=",drum-sync-v1";
+    // Older standalone installations own the same source type. Check the
+    // standard plug-in path as well as registered APIs, independent of load order.
+    std::error_code rulerError;
+    const auto legacyRuler=fs::u8path(GetResourcePath())/"UserPlugins"/
+#ifdef _WIN32
+        "reaper_n2nruler.dll";
+#else
+        "reaper_n2nruler.dylib";
+#endif
+    if(fs::exists(legacyRuler,rulerError) || getApi("N2N_HarmonyBuildV1") || getApi("N2N_HarmonyBuildV3"))
+        harmonyStatus="standalone detected, built-in disabled";
+    else if(rulerError) harmonyStatus="could not check UserPlugins";
+    else if(n2n_ruler::connect(info)) {
+        harmonyStatus="built-in (Build V3, Colors V2)";
+        features+=",harmony-v3,harmony-colors-v2";
+    } else harmonyStatus="unavailable (host APIs or source registration)";
     set(kV2,"capabilities",features);
     reg("hookcommand",reinterpret_cast<void*>(commandHook));
     reg("hookcustommenu",reinterpret_cast<void*>(menuHook));
