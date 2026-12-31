@@ -1,0 +1,54 @@
+name: N2N Core with Harmony
+on:
+  push:
+    branches: [LastDayOf26]
+    paths: ['Extensions/N2NCore/**', '.github/workflows/n2n-core-harmony.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            target: macOS-universal
+          - os: windows-latest
+            target: Windows-x64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - if: runner.os == 'macOS'
+        run: cmake -S Extensions/N2NCore -B build -DCMAKE_BUILD_TYPE=Release '-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64' -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
+      - if: runner.os == 'Windows'
+        run: cmake -S Extensions/N2NCore -B build -A x64
+      - run: cmake --build build --config Release --parallel
+      - run: ctest --test-dir build -C Release --output-on-failure
+      - run: cmake --install build --config Release --prefix stage
+      - if: runner.os == 'macOS'
+        working-directory: stage
+        run: |
+          lib=UserPlugins/reaper_n2n_core.dylib
+          lipo "$lib" -verify_arch arm64 x86_64
+          codesign --force --sign - "$lib"
+          codesign --verify --strict --all-architectures "$lib"
+          shasum -a 256 "$lib" > SHA256.txt
+      - if: runner.os == 'Windows'
+        working-directory: stage
+        run: |
+          $file = "UserPlugins/reaper_n2n_core.dll"
+          "$((Get-FileHash $file -Algorithm SHA256).Hash)  $file" | Set-Content SHA256.txt -Encoding ascii
+      - uses: actions/upload-artifact@v4
+        with:
+          name: N2N-Core-Harmony-${{ matrix.target }}
+          path: |
+            stage/UserPlugins/
+            stage/ReplacementEffects/N2N Ruler Control.jsfx
+            stage/ReplacementEffects/N2NRulerDisplay.jsfx
+            stage/SHA256.txt
+            stage/DejaVu-LICENSE.txt
+            stage/README.md
+          if-no-files-found: error

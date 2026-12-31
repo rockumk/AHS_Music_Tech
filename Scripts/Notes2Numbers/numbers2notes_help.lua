@@ -1,11 +1,13 @@
 -- @description numbers2notes_help
--- @version 1.0.11
+-- @version 1.0.14
 -- @author Rock Kennedy
 -- @noindex
 -- @about
 --   # numbers2notes_help
 --   Numbers2Notes Support File.
 -- @changelog
+--   + Describe the Turnaround section color as slate purple.
+--   + Restored Section Help and added a Turnaround example.
 --   + Corrected chord symbols, rests, subdivisions and push examples.
 
 
@@ -14,76 +16,43 @@ local help =
 
 chart_entry = [[]],
 
-Lyric_output = "All entered lyrics can be viewd here after rendering.",
-
-BIAB_output = [[
-FUTURE FEATURE - Band in a Box Support Planned.
-
-Hopefully when this feature is added you will be able 
-to copy information rendered here and paste it into BIAB.
-
-https://www.pgmusic.com/
-]],
-
-Onemotion_output = [[
-FUTURE FEATURE - OneMotion.com Support Planned.
-
-Hopefully when this feature is added you will be able 
-to copy information rendered here and paste it into the 
-'Edit All' section of Onemotion.Com's Chord Player
-
-Onemotion.com is currently a free service.
-
-https://www.onemotion.com/chord-player/
-]],
-
-Chordsheet_output = [[
-FUTURE FEATURE - Chordsheet.com Support Planned.
-
-Hopefully in when the feature is added you will be able 
-to copy information rendered here and paste it into 
-Chordsheet.com's editor for creating Chord Charts.
-
-Chordsheet.com is currently a free service.
-
-https://www.chordsheet.com/song/new
-]],
+Lyric_output = "Rendered lyrics appear here.",
+BIAB_output = "Use Export to BIAB to prepare a Band-in-a-Box chart.",
+Onemotion_output = "Use Export to OneMotion.com for the chord player.",
+Chordsheet_output = "Use Export to Chordsheet.com for a printable chart.",
 
 Sample_song = [[
-Title: Some New Day
-Writer: Kevin Martin
-BPM: 90
+Title: First rehearsal
+Writer:
+BPM: 96
+Meter: 4/4
 Key: G
 Swing: 0
-Form: # I V C V C C O
+Form: # I V C V C O
 
 {#}
 -   -
 
 {I}
-1add2               4add2               1add2               5
-[1 1/7 6m 6m/5]     4add2               [1 1/7 6m 6m/5]     5
+1       4       1/5     5
 
 {V}
-[3(6m) 5(2m7)]      1add2               [3(6m) 5(2m7)]      1add2
-[3(6m) 5(2m7)]      4add2               1add2               5sus
-[3(6m) 5(2m7)]      1add2               [3(6m) 5(6m7)]      1add2
-[3(6m) 5(2m7)]      4add2               5sus                5         
+1       [4 5]   6m      4
+1       4       [2m 5]  1
 
 {C}
-[3(1) 5(5)]         [3(6m) 5(4)]        [3(1) 5(5)]         [3(6m) 5(4)]                  
-[3(1) 5(5)]         [3(6m) 5(4)]        [3(1) 5(5)]         [3(6m) 5(4)]                     
+[1 (4 5) 6m 4]  5       4       1
+1               4       [1/5 5] 1
 
 {O}
-[3(1) 5(5)]         [3(6m) 5(4)]        [3(1) 5(5)]         [3(6m) 5(4)]
-4[4]
-     
+4   5   2[1]
 ]],
 
 Template = [[
 Title: 
 Writer: 
 BPM: 
+Meter: 4/4
 Key: 
 Swing: 
 Form: # I V C V C C O
@@ -105,73 +74,51 @@ Form: # I V C V C C O
 
 ]],
 
-Codes_out = [[
-Title:		Title must be on it's own line
-BPM:		Tempo in Beats per minute
-
-Start: 		Starting Point in Bars:Beats
-
-
-BODY CODES
-K =       Key
-BPM =     Tempo in Beats Per Minute (Use ! to set Reaper Tempo - example T=90!)
-TS =      Time Signature (assumed to be 4/4)
-G =       Groove
-
-
-
-U8 = up an octave
-D8 = down an octave
-CU8 = up an octave
-CD8 = down an octave
-BU8 = up an octave
-BD8 = down an octave
-
-U3 = DOES NOT TRANSPOSE RATHER IT RAISES NOTES UP TO A VOICING ABOUT A THIRD HIGHER
-DN = N can be replaced with any number.
-
-
-TEXT CODES
-L =       Lyrics
-M =       Marker
-R =       Region Marker
-
-DYNAMIC CODES
-VEL =     Velocity
-]],
+Codes_out = [[See Code Help for the current header and chart commands.]],
 
 Code_help = [[
+HEADER
+Put each field on its own line above the chord entry area.
 
-HEADER CODES - THESE CODES MUST BE ON THEIR OWN LINE AT THE TOP
+Title: First rehearsal
+Writer:
+BPM: 96
+Meter: 4/4
+Key: G
+Swing: 0
+Form: # I V C V C O
 
-Key:		Major Keys only!
-			For minor use the Relative Major key and focus on 6m.
-			This is common practice in Nashville Number System
-				
-				Examples:
-				Key: G
-				Key: Bb
-				Key: C#
+Use a major key. For a minor song, use the relative major
+and treat 6m as the tonal center. Spell flats with b, as in Bb.
 
-Form:     	Song Form
-				- In the song itself place sections in braces.
-				- Sections with spaces must be quoted in the form.
-                - You can use indexes to make standard sections unique.
-				     So V2 would indicate a second verse if you need it 
-					 to have a different chord pattern than verse 1.
-					  
-				Common Form Examples:
-				Form: C V C V C C
-				Form: I C V C V C C O
-				Form: V C V C C
-				Form: I V C V C C O
-				Form: I V C V2 C2 B C3 O
-				
-				Other Examples
-				Form: 1 2 1 3 1 4 1 5 1
-				Form: I V Rap C V2 C C SoundFX
-				Form: "Spoken Intro" V C V C "Sax Solo" C
+FORM
+The form lists sections in playback order. Reuse a section
+by repeating its code. Use {V2} for a different second verse.
+Quote names containing spaces in the form.
 
+Form: I V C V2 C B C O
+Form: "Spoken Intro" V C "Sax Solo" C
+
+METER AND PULSE
+Use 2/4, 3/4, 4/4, 6/8 or 12/8. N2N shows the written meter.
+REAPER uses two quarter-note pulses for 6/8 and four for
+12/8. A switch from 4/4 to 12/8 keeps the main pulse steady.
+
+Place a change before the bar it affects.
+=3/4                 Change meter
+TS=4/4               Return to common time
+=90, 6/8, 20%        Change tempo, meter and swing together
+
+Separate combined settings with commas. Spaces are optional.
+A slash chord such as 1/5 has no equals sign.
+
+WORKFLOW
+F7 opens Track Builder. Choose the chart outputs, MIDI grids
+and Harmony rhythm lane there. Auto shows rhythm when the
+chart contains subdivisions. F8 updates an existing setup.
+Tracks opens in Song order. Sections shows the complete grid.
+In Print/Web, link the selected page to publish after F7/F8.
+Include Project Notes shares the entire Notes tab.
 ]],
 
 Section_out = [[
@@ -190,45 +137,104 @@ Section_out = [[
 
 ]],
 Section_help = [[
-SECTIONS - Section heading codes must be on their own line!
+SECTIONS
 
-Special Single Character Sections - With autoreplaced names
+A section heading goes on its own line in the chord editor.
+Put the chords underneath it. In the Form field, list the
+sections in playback order without the braces.
 
-Mark    Section       Color       Drum Arranger and Arp (GMEM)
-{#}     Count-In      Gray        Dedicated
-{I}     Intro         Cyan        A-D
-{V}     Verse         Blue        1-3, A-D
-{P}     Pre-Chorus    Blue        1-3, A-D
-{C}     Chorus        Red         1-3, A-D
-{B}     Bridge        Yellow      A-D
-{S}     Solo          Green       A-D
-{O}     Outro         Teal        A-D
-{M}     Middle 8      Yellow      Bridge
-{R}     Ramp          Purple      Pre-Chorus 1-3
-{D}     Drop          Dark Gray   Dedicated
-{F}     Fadeout       Dark Gray   Dedicated
-{X}     Breakdown     Dark Gray   Dedicated
-{1}     User 1        Dark Gray   Dedicated
-{2}     User 2        Dark Gray   Dedicated
-{3}     User 3        Dark Gray   Dedicated
+Try this short example. Enter V C T V C in the Form field.
 
-{V2} = Verse 2       {C3} = Chorus 3
+{V}
+1    4    1    5
 
-Single Character Sections
-    {A} {E} {J} {K} {L} {N} {Q} {T} {U} {W} {Y} {Z}
-    {4} through {9} and unidentified regions use Default.
+{C}
+4    5    6m   1
 
-Custom Section Marks:
-    {Sax}           = Sax              Default
-    {Interlude}     = Interlude        Default
-    {Half Verse}    = Half Verse       Default
-    {Anything at all}                  Default
+{T}
+2m   5
 
-Both arrangers follow the song structure via GMEM.
-Incoming MIDI cues override song following; User must create them.
+The two-bar Turnaround leads from the first Chorus back
+into the Verse. The last Chorus ends the song. You only
+need to enter the Verse and Chorus chords once.
+
+SECTION CODES
+
+N2N expands these short codes into section names. Colors
+below identify the section buttons in the Tracks tab.
+Turnaround uses slate purple in the timeline and buttons.
+
+Mark  Section       Color    Sequencer patterns
+{#}   Count-In      Gray     Dedicated
+{I}   Intro         Teal     A-D
+{V}   Verse         Blue     1-3, each with A-D
+{P}   Pre-Chorus    Purple   1-3, each with A-D
+{C}   Chorus        Red      1-3, each with A-D
+{T}   Turnaround    Slate    A-D (shown as Turn)
+{B}   Bridge        Yellow   A-D
+{S}   Solo          Green    A-D
+{O}   Outro         Teal     A-D
+{M}   Middle 8      Yellow   Shares Bridge
+{R}   Ramp          Purple   Shares Pre-Chorus
+{D}   Drop          Gray     Dedicated
+{F}   Fadeout       Gray     Dedicated
+{X}   Breakdown     Gray     Dedicated
+{1}   User 1        Gray     Dedicated
+{2}   User 2        Gray     Dedicated
+{3}   User 3        Gray     Dedicated
+
+NUMBERED SECTIONS AND VARIATIONS
+
+Use {V2} for a different second verse or {C3} for a
+different third chorus. Include V2 or C3 in the Form field
+where you want to hear the new material.
+
+{V}, {V1} and {Verse 1} address the first Verse pattern
+group. {V2} and {V3} have their own groups. Pre-Chorus and
+Chorus work the same way. {R} uses Pre-Chorus 1, {R2} uses
+Pre-Chorus 2 and {R3} uses Pre-Chorus 3.
+
+The number chooses a group. A-D are variations WITHIN that
+group. In a 16-bar Verse, A covers bars 1-4, B covers 5-8,
+C covers 9-12 and D covers 13-16. Longer sections can reuse
+variations. A dedicated slot has no separate B, C or D.
+
+CUSTOM SECTION MARKS
+
+You can name a section yourself. Put quotes around names
+with spaces in the Form field.
+
+Heading             Form entry          Pattern
+{Sax}               Sax                 MAIN
+{Interlude}         Interlude          MAIN
+{Half Verse}        "Half Verse"        MAIN
+{Anything at all}   "Anything at all"   MAIN
+
+Other single-character marks include
+{A} {E} {J} {K} {L} {N} {Q} {U} {W} {Y} {Z} and {4} to {9}.
+
+Unrecognized names share MAIN. For an independent pattern,
+use {1}, {2} or {3}. For example, use {1} for an Interlude
+that needs its own drum part. Enter 1 in the Form field.
+
+FOLLOWING THE SONG
+
+N2N sends the song form to the sequencers through shared
+memory (GMEM). Normal song following needs no MIDI cue track.
+
+Follow Song      Plays the patterns assigned to the form.
+Single Pattern   Plays MAIN throughout the song.
+Section Lock     Keeps the chosen pattern playing.
+
+Changing the view changes what you see. The playback mode
+determines what you hear. Empty patterns can inherit from
+compatible patterns in the same meter.
+
+For manual cueing in Arp and Drum Arranger, you can create
+MIDI note cues to override normal song following.
 ]],
-Chord_help = [[
 
+Chord_help = [[
 CHORD NOTATION
 
 -     rest, no chord
@@ -293,7 +299,7 @@ sus maj7            susmaj7, susj7, maj7sus, maj7sus4, j7sus4, j7sus
 sus4 maj7           susmaj7, susj7, maj7sus, maj7sus4, j7sus4, j7sus
 (maj7 sus)          susmaj7, susj7, maj7sus, maj7sus4, j7sus4, j7sus
 diminished          dim, o
-b5                  dim
+Diminished triad    dim, o
 dim7                dim7, o7
 fully diminished 7  dim7, o7
 half diminished 7   hdim7, %, %7
@@ -335,6 +341,11 @@ UNEVEN SPLIT BARS
 
 EVEN SEPTUPLET SPLIT BAR
 [5 1 4 b7 b3 b6 b2]
+
+MIXED SUBDIVISIONS
+[1 (2m 4 5) (6m 5 4 3m) 1]
+In 4/4 the four beats contain a quarter note, three triplet
+eighths, four sixteenths and a final quarter note.
 
 RHYTHMIC NOTATION - PUSHES -------------------------------------------
 

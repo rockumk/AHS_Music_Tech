@@ -1,0 +1,6 @@
+N2N1
+0	960	1	C	A	G
+960	1440	1	C	A	G
+1440	2880	5/7	G/B	F#/A#	E/G#
+2880	3840	4m	Fm	Bbm	G#m
+3840	4800	Rest	Rest	Rest	Rest
