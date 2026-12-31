@@ -16,7 +16,7 @@ The development Arp reads dense saves directly. Opening a project requires no co
 
 ### Layout
 
-All counts below are serialized floats. Dense formats begin with the 32 UI values. Three 128 × 128 × 128 arrays follow the row and override settings. The reader recognizes these versions by length and supplies defaults for absent fields.
+All counts below are serialized floats. Dense formats begin with the 32 UI values. Three 128 Ã— 128 Ã— 128 arrays follow the row and override settings. The reader recognizes these versions by length and supplies defaults for absent fields.
 
 | Dense layout | Row arrays | Overrides | Masks | Evidence |
 |---|---:|---:|---:|---|
@@ -43,7 +43,7 @@ Rock reported a hang closing the project after Save As and had to force quit REA
 
 * MSVC 2022 and portable WDL EEL2, simulated file calls. The sequencer_slots fixture includes blank and full banks, independent planes, tiny opposite values, last cell, settings, legacy defaults and malformed sparse headers, masks and lengths. The comparison utility understands dense and sparse Arp and JS_DIMS before JS_SER.
 * Offline test on disposable copies of 24 projects in the REAPER Media directory. All 78 Arp payloads passed dense to sparse to dense comparison with explicit defaults for absent fields. All nine preset payloads passed too. Four preset tab positions contained velocity or length data with an empty grid. The previous @serialize code read and re-saved the dense exports byte for byte. No user data is included in the test suite.
-* Project A test had three Arp payloads of 25,173,352 bytes each. Sparse results were 794,476, 8,044 and 794,476 bytes. Applying the original text encoding and line lengths gives 8,291,303 estimated project bytes versus 114,555,713. Isolated optimized fixture saves took roughly 3–4 ms per instance. REAPER timing and actual on-disk size remain unmeasured.
+* Project A test had three Arp payloads of 25,173,352 bytes each. Sparse results were 794,476, 8,044 and 794,476 bytes. Applying the original text encoding and line lengths gives 8,291,303 estimated project bytes versus 114,555,713. Isolated optimized fixture saves took roughly 3â€“4 ms per instance. REAPER timing and actual on-disk size remain unmeasured.
 * Host tests pending on Windows and Mac. Check compilation, legacy project and preset recall, Save As and reopen, copy/paste, undo, replacement, playback, actual save time, dense rollback and project size. Do not deploy to shared installations before verifying rollback.
 
 ## Original audit findings before the checkpoint
