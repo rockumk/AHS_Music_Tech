@@ -57,7 +57,7 @@ local function publish(stamp,ticket)
 end
 
 local projects={}
-local kinds={ARP=1,DRUM=2,STEP=3,CELLFX=4,FX5=5,FX6=6}
+local kinds={ARP=1,DRUM=2,STEP=3,CELLFX=4,SOUNDGRID=5,FX5=5,FX6=6}
 local serial=math.floor(r.time_precise()*1000000)%1000000000+100
 local function valid(s)
     return s and r.ValidatePtr(s.p,"ReaProject*") and projects[s.id]==s

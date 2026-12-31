@@ -78,7 +78,7 @@ slider65:0<-32,32,0.01>-Master Gain (dB)
 @init
 nb_kind=4;
 
-version_display = "v0.1.1";
+version_display = "v0.1.8";
 init_gate = 0;
 
 fontsize = 12;
@@ -594,25 +594,25 @@ function get_t_name(idx, out) (
 );
 
 function get_palette_values(idx) (
-    idx==0 ? (lcr=1.0; lcg=1.0; lcb=1.0;) :
-    idx==1 ? (lcr=1.0; lcg=0.4; lcb=0.4;) :
-    idx==2 ? (lcr=1.0; lcg=0.55; lcb=0.3;) :
-    idx==3 ? (lcr=1.0; lcg=0.7; lcb=0.2;) :
-    idx==4 ? (lcr=1.0; lcg=0.85; lcb=0.2;) :
-    idx==5 ? (lcr=1.0; lcg=1.0; lcb=0.2;) :
-    idx==6 ? (lcr=0.7; lcg=1.0; lcb=0.2;) :
-    idx==7 ? (lcr=0.4; lcg=0.9; lcb=0.4;) :
-    idx==8 ? (lcr=0.2; lcg=1.0; lcb=0.7;) :
-    idx==9 ? (lcr=0.2; lcg=0.9; lcb=0.9;) :
-    idx==10 ? (lcr=0.2; lcg=0.7; lcb=1.0;) :
-    idx==11 ? (lcr=0.4; lcg=0.6; lcb=1.0;) :
-    idx==12 ? (lcr=0.5; lcg=0.4; lcb=1.0;) :
-    idx==13 ? (lcr=0.7; lcg=0.4; lcb=1.0;) :
-    idx==14 ? (lcr=0.9; lcg=0.4; lcb=1.0;) :
-    idx==15 ? (lcr=1.0; lcg=0.4; lcb=1.0;) :
-    idx==16 ? (lcr=1.0; lcg=0.4; lcb=0.7;) :
-    idx==17 ? (lcr=0.5; lcg=0.5; lcb=0.5;) :
-    (lcr=0.9; lcg=0.9; lcb=0.9;);
+    idx==0  ? (lcr=1.00; lcg=1.00; lcb=1.00;) : // White
+    idx==1  ? (lcr=1.00; lcg=0.40; lcb=0.40;) : // Red
+    idx==2  ? (lcr=1.00; lcg=0.57; lcb=0.30;) : // Deep Orange
+    idx==3  ? (lcr=1.00; lcg=0.65; lcb=0.20;) : // Orange
+    idx==4  ? (lcr=1.00; lcg=0.85; lcb=0.20;) : // Amber
+    idx==5  ? (lcr=1.00; lcg=0.95; lcb=0.20;) : // Yellow
+    idx==6  ? (lcr=0.64; lcg=1.00; lcb=0.20;) : // Lime
+    idx==7  ? (lcr=0.46; lcg=0.90; lcb=0.40;) : // Green
+    idx==8  ? (lcr=0.20; lcg=1.00; lcb=0.76;) : // Mint
+    idx==9  ? (lcr=0.20; lcg=0.85; lcb=0.90;) : // Cyan
+    idx==10 ? (lcr=0.20; lcg=0.64; lcb=1.00;) : // Sky
+    idx==11 ? (lcr=0.40; lcg=0.66; lcb=1.00;) : // Blue
+    idx==12 ? (lcr=0.44; lcg=0.40; lcb=1.00;) : // Indigo
+    idx==13 ? (lcr=0.63; lcg=0.40; lcb=1.00;) : // Purple
+    idx==14 ? (lcr=0.91; lcg=0.40; lcb=1.00;) : // Violet
+    idx==15 ? (lcr=0.99; lcg=0.40; lcb=1.00;) : // Magenta
+    idx==16 ? (lcr=1.00; lcg=0.40; lcb=0.76;) : // Rose
+    idx==17 ? (lcr=0.50; lcg=0.50; lcb=0.50;) : // Gray
+    (lcr=0.90; lcg=0.90; lcb=0.90;);
     cr = lcr; cg = lcg; cb = lcb;
 );
 

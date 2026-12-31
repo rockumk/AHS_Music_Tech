@@ -5,7 +5,7 @@
 -- request mailbox. Does not write drum maps, patterns, or audio.
 local r = reaper
 local BASE, MAGIC, REG, TYPE_REPORT = 5100000, 0x53473232, 8000000, 8100000
-local PAYLOAD, MAX_ROWS, MAX_PATH, KIND = BASE+2048, 128, 1024, 4
+local PAYLOAD, MAX_ROWS, MAX_PATH, KIND = BASE+2048, 128, 1024, 5
 local allowed = {wav=true, wave=true, aif=true, aiff=true, flac=true, ogg=true, mp3=true}
 r.gmem_attach("N2N_Ecosystem_RSKennedy")
 local function get(n) return r.gmem_read(BASE+n) end

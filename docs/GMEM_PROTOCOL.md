@@ -151,3 +151,43 @@ Windows tests with Lua 5.4 mocks and extracted WDL EEL2 code passed for repeated
 Save Webcast establishes a destination for the approved chart. Successful F7 and F8 renders refresh linked pages. Editing alone does not publish. The live and control pages have separate stable channels and use a monotonically increasing revision plus a save identifier. An older unlinked browser page needs a one-time reload. A saved project can reconnect to its previous publication on this computer through local Numbers2Notes_Webcast_v1 ExtState, provided its project path and the published file match. No project path is exposed to the browser. The count of explicitly shared Project Notes bytes lets the renderer retain that exact suffix without sharing later edits.
 
 Windows Lua and WDL tests covered refresh, pause, restart, retry, mismatched projects, layout, arrow endpoints, lock seeding, delayed polls and writer transitions. A Node simulation checked browser revision and save-ID changes. Live REAPER focus switching and webcast timing still need host testing.
+
+## LastDayOf26 — sequencer identities and SoundGrid sets
+
+| Component | Legacy cue and type report | Playback and guide kind |
+| --- | --- | --- |
+| Drum Arranger | 1 | 2 |
+| Arp | 2 | 1 |
+| Step | 3 | 3 |
+| Cell FX | 4 | 4 |
+| SoundGrid | 5 | 5 |
+| Future FX | 6 reserved | 6 reserved |
+
+The two ID spaces retain their historical Arp/Drum ordering. These numbers do
+not change the instance ID on slider 5. Core V2 reports the key `soundgrid`.
+The Lua runtime includes it alongside Cell FX without creating another mixer
+track. Update the directory loader and SoundGrid together. The loader checks
+the slot owner and legacy type 5. A placeholder FX has no SoundGrid bank.
+
+SoundGrid participates in stopped project backup and restore through the
+6600000 mailbox, project lock and existing capture / stage / commit handshake.
+Files use .n2sgset, N2N_SOUNDGRID_SET 2 and kit SoundGrid. The header contains
+sliders 1–4, 6 and 9, fourteen 128-row columns (mute through color, harmony,
+sync, AUTO bars and root override), then the sample directory, 128 labels and
+128 sample references. Each string uses a byte count and up to three bytes
+per double, low byte first. The header must fit 65544 doubles. No audio is
+embedded. Keep the referenced files accessible when restoring.
+
+Each of 84 records starts with bars, subdivision, humanize, swing, half speed,
+tab flags and cell count. Sorted tuples contain index, 128 × trigger + volume,
+duration and pitch. Destination identity and UI selection stay local. Loading
+needs 5505024 free local words after the sample heap for staging. A reload
+invalidates the transfer. Only a complete staged bank replaces live data.
+The existing REAPER project serialization format is unchanged.
+
+Windows checks: Lua 5.4 syntax, tests/sequencer_guides.lua and
+tests/soundgrid_bank.lua, plus an extracted WDL EEL2 bank round trip using
+simulated host strings and time. Checked interrupted capture and invalid
+last-tab rejection. In a disposable REAPER project still verify type-specific
+cues, guide colors, directory load, backup and restore with real samples,
+missing media, and project reopen on both platforms.

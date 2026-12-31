@@ -30,7 +30,7 @@ slider17:0<-100,100,0.01>-N2N Mix Intensity
 slider18:250<-500,500,1>-Visual Sync (ms)
 
 @init
-nb_kind=4; // Available to the guide reader before the first audio block.
+nb_kind=5; // Available to the guide reader before the first audio block.
 boost_ticket=0; // Never restore an audition on reinitialization.
 version_display = "v1.1.0-dev.1";
 init_gate = 0;
@@ -43,9 +43,9 @@ titlefontsize = 20;  // use 24 for PC and 20 for Mac
 // REGISTRATION & GROOVE MEMORY
 // =========================================================
 reg_base = 8000000;
-parse_scratch = 500000;
-LOCAL_GROOVE_DB = 550000;
-LOCAL_SCALE_DB = 550200;
+// Keep scratch and population flags below the allocator starting at 10000.
+LOCAL_GROOVE_DB = 1300;
+LOCAL_SCALE_DB = 1500;
 GMEM_GROOVE_OFFSET = 5000000;
 
 // Dedicated gmem mailbox for SoundGrid directory loading
@@ -59,10 +59,10 @@ pc_cue_pending = 0; pc_cue_val = 0;
 last_bar_checked = -1; midi_cue_tab = -1; midi_cue_source = -1;
 gmem_queued_tab = -1; gmem_cue_armed = 0; pos_in_bar = 0; beats_to_bar = 0;
 
-GMEM_INV_BASE = 7500000; LOC_TAB_POPULATED = 60000; LOC_TAB_ROW_EXTENT = 60100;
+GMEM_INV_BASE = 7500000; LOC_TAB_POPULATED = 1000; LOC_TAB_ROW_EXTENT = 1100;
 GMEM_MODE_BASE = 7100000; GMEM_GLOBAL_ADDR = 7100200;
 GMEM_TYPE_BASE = 7100300; GMEM_INST_BASE = 7100500;
-GMEM_TYPE_REPORT = 8100000; MY_TYPE_ID = 4; // Proposed unique SoundGrid type; hub support required.
+GMEM_TYPE_REPORT = 8100000; MY_TYPE_ID = 5;
 gmem_cue_active = 0; last_beat_chk = 0;
 parent_tonic = -1;
 
@@ -883,6 +883,10 @@ memset(sample_loaded, 0, MAX_ROWS);
 memset(sample_buf_len, 0, MAX_ROWS);
 memset(v_active, 0, MAX_VOICES);
 
+sb_head=mem_pos;mem_pos+=65544;
+sb_tabs=mem_pos;mem_pos+=6*TOTAL_TABS;
+sb_data=6604096;sb_plane=TOTAL_TABS*vel_stride_tab;
+sb_token=sb_staging=0;
 sample_heap_base = mem_pos;
 sample_heap_ptr  = sample_heap_base;
 sample_heap_max  = __memtop();
@@ -1242,7 +1246,7 @@ local(fh,nch,sr,total_samps,frames,avail_mem,ok,got)
 );
 
 function sg_rebuild_and_reload_all() local(r) (
-    sg_busy=1; sg_stop_all_voices(1);
+    sb_token=0;sb_edits+=1;sg_busy=1; sg_stop_all_voices(1);
     sample_heap_ptr = sample_heap_base;
     sg_load_failures=0;
     r = 0;
@@ -1591,8 +1595,159 @@ function mt_position(q,t,follow) local(i,idx,first,j,h,w,sub,n,frac) (
   mt_offset(t,floor(j/h),sub,h-1)+(j%h)*w+max(0,min(.999999,frac))*mt_usable(i,w);
 );
 
+// Project sets. Capture while stopped. Stage restores above the loaded sample heap.
+// The header stores six sliders, fourteen row columns, and 257 counted byte strings.
+function sb_int(x,lo,hi) (x>=lo && x<=hi && x==floor(x););
+function sb_string(i) (i==0 ? #sample_dir : i<=MAX_ROWS ? row_name_str_base+i-1 : SAMPLE_PATH_STR_BASE+i-MAX_ROWS-1;);
+function sb_header(reading,n) local(h,p,i,j,s,len,v,k,ok,c) (
+  h=sb_head; p=6+14*MAX_ROWS; ok=1;
+  reading ? (
+    ok=sb_int(n,p+257,65544);
+    ok ? (
+      i=0;loop(n,h[i]=gmem[sb_data+i];i+=1;);
+      ok=sb_int(h[0],1,100)&&sb_int(h[1],0,25)&&sb_int(h[2],0,4)&&sb_int(h[3],1,4)&&h[4]>=0&&h[4]<=100&&sb_int(h[5],0,1);
+      i=6;loop(MAX_ROWS,
+        ok=ok && sb_int(h[i+0],0,1) &&
+          sb_int(h[i+128],0,1) &&
+          sb_int(h[i+256],-24,24) &&
+          sb_int(h[i+384],0,2) &&
+          sb_int(h[i+512],0,100) &&
+          sb_int(h[i+640],-1,100) &&
+          sb_int(h[i+768],0,127) &&
+          sb_int(h[i+896],0,127) &&
+          sb_int(h[i+1024],-50,60) &&
+          sb_int(h[i+1152],0,17) &&
+          sb_int(h[i+1280],0,3) &&
+          sb_int(h[i+1408],0,7) &&
+          sb_int(h[i+1536]*4,-4,16) &&
+          sb_int(h[i+1664],-2,127);
+        i+=1;
+      );
+    );
+  ) : (
+    h[0]=slider1;h[1]=slider2;h[2]=slider3;h[3]=slider4;h[4]=slider6;h[5]=slider9;
+    memcpy(h+6,row_mute_base,10*MAX_ROWS);
+    memcpy(h+6+10*MAX_ROWS,row_harm_base,MAX_ROWS);
+    memcpy(h+6+11*MAX_ROWS,row_sync_base,3*MAX_ROWS);
+  );
+  i=0;
+  while(ok && i<257)(
+    s=sb_string(i);
+    len=reading ? (p<n?h[p]:-1) : strlen(s);
+    ok=p<(reading?n:65544) && sb_int(len,0,4095) && p+1+ceil(len/3)<=(reading?n:65544);
+    ok ? (
+      h[p]=len;p+=1;j=0;
+      while(ok && j<len)(
+        v=reading?h[p]:0;k=0;
+        loop(min(3,len-j),
+          c=reading ? (v>>(8*k))&255 : str_getchar(s,j)&255;
+          !c ? ok=0;
+          !reading ? v+=c<<(8*k);
+          k+=1;j+=1;
+        );
+        ok=ok && sb_int(v,1,2^(8*k)-1);
+        h[p]=v;p+=1;
+      );
+    );
+    i+=1;
+  );
+  ok && !reading ? (i=0;loop(p,gmem[sb_data+i]=h[i];i+=1;);gmem[6600004]=p;);
+  ok && (!reading || p==n);
+);
+function sb_tab(t,reading,n) local(h,d,p,i,j,v,o,c,last,ok,z) (
+  h=sb_tabs+t*6; d=sb_data;o=t*vel_stride_tab; p=7; ok=1;
+  reading ? (
+    c=gmem[d+6];
+    ok=sb_int(c,0,vel_stride_tab) && n==7+4*c &&
+       sb_int(gmem[d],0,4)&&sb_int(gmem[d+1],-1,4)&&sb_int(gmem[d+2],-1,100)&&
+       gmem[d+3]>=-1&&gmem[d+3]<=100&&sb_int(gmem[d+4],0,1)&&sb_int(gmem[d+5],0,3);
+    ok ? (
+      j=0;loop(6,h[j]=gmem[d+j];j+=1;);
+      z=sb_stage+o; j=0;loop(4,memset(z+j*sb_plane,0,vel_stride_tab);j+=1;);
+      last=-1;
+      loop(c,
+        i=gmem[d+p];v=gmem[d+p+1];
+        ok=ok && sb_int(i,last+1,vel_stride_tab-1) && sb_int(v,0,1023) &&
+           sb_int(gmem[d+p+2],0,256) && sb_int(gmem[d+p+3],-12,12);
+        ok ? (
+          z[i]=v&127;z[i+sb_plane]=v>>7;
+          z[i+2*sb_plane]=gmem[d+p+2];z[i+3*sb_plane]=gmem[d+p+3];
+        );
+        last=i;p+=4;
+      );
+    );
+  ) : (
+    j=0;loop(5,gmem[d+j]=mem[bars_ov_base+j*TOTAL_TABS+t];j+=1;);
+    gmem[d+5]=mem[tab_mute_base+t];
+    i=0;loop(vel_stride_tab,
+      j=o+i;v=128*mem[grid_base+j]+mem[vel_base+j];
+      v || mem[step_len_base+j] || mem[cell_pitch_base+j] ? (
+        gmem[d+p]=i;gmem[d+p+1]=v;gmem[d+p+2]=mem[step_len_base+j];gmem[d+p+3]=mem[cell_pitch_base+j];p+=4;
+      );
+      i+=1;
+    );
+    gmem[d+6]=(p-7)/4;gmem[6600004]=p;
+  );
+  ok;
+);
+function sb_transfer(t,reading,n) (t==-1?sb_header(reading,n):sb_tab(t,reading,n););
+function sb_commit() local(h,i,j,t,p,len,s) (
+  h=sb_head;
+  slider1=h[0];slider2=h[1];slider3=h[2];slider4=h[3];slider6=h[4];slider9=h[5];sliderchange(303);
+  memcpy(row_mute_base,h+6,10*MAX_ROWS);
+  memcpy(row_harm_base,h+6+10*MAX_ROWS,MAX_ROWS);
+  memcpy(row_sync_base,h+6+11*MAX_ROWS,3*MAX_ROWS);
+  p=6+14*MAX_ROWS;i=0;
+  loop(257,
+    s=sb_string(i);strcpy(s,"");len=h[p];p+=1;j=0;
+    loop(len,str_setchar(s,j,(h[p+floor(j/3)]>>(8*(j%3)))&255);j+=1;);
+    p+=ceil(len/3);i+=1;
+  );
+  t=0;loop(TOTAL_TABS,
+    j=0;loop(5,mem[bars_ov_base+j*TOTAL_TABS+t]=mem[sb_tabs+t*6+j];j+=1;);
+    mem[tab_mute_base+t]=mem[sb_tabs+t*6+5];
+    j=0;loop(4,i=t*vel_stride_tab+j*sb_plane;memcpy(vel_base+i,sb_stage+i,vel_stride_tab);j+=1;);
+    t+=1;
+  );
+  memset(rat_queue,0,MAX_ROWS*9);scan_all_tabs();
+  needs_tab_update=ed_reset=sg_need_reload=1;cp_valid=row_clip_valid=0;
+);
+
+function sb_service() local(b,a,op,t,token,reply,now) (
+  reg_ready && gmem[reg_base+my_slot]==my_key ? (
+    b=6600000; a=b+32+4*(my_slot-1); now=time_precise();
+    gmem[a]!=my_key ? (gmem[a+2]=0; gmem[a]=my_key; sb_token=0;);
+    gmem[a+1]=now;
+    op=gmem[b];
+    (op==1||op==3||op==4||op==6)&&gmem[b+1]==my_slot&&gmem[b+2]==my_key ? (
+      t=gmem[b+3]; token=gmem[b+6]; reply=-1;
+      play_state==0 && !sg_busy && !sg_need_reload && !(gmem[SG_DIR_BASE]==2 && gmem[SG_DIR_BASE+1]==my_slot) && token>0 && sb_int(t,-1,TOTAL_TABS-1) && gmem[b+16]==0 && gmem[b+18]==2 && abs(now-gmem[b+21])<4 ? (
+        op==1 && t==-1 ? (
+          sb_s1=slider1;sb_s2=slider2;sb_s3=slider3;sb_s4=slider4;sb_s6=slider6;sb_s9=slider9;
+          sb_token=token; sb_epoch=sb_edits; sb_next=-1; sb_staging=0;
+        );
+        token==sb_token && sb_epoch==sb_edits &&
+        sb_s1==slider1 && sb_s2==slider2 && sb_s3==slider3 && sb_s4==slider4 && sb_s6==slider6 && sb_s9==slider9 ? (
+          op==1 && !sb_staging && t==sb_next ? (
+            sb_transfer(t,0,0) ? (sb_next+=1; reply=2;);
+          ) : op==3 && !sb_staging && sb_next==TOTAL_TABS ? (
+            sb_stage=sample_heap_ptr;sb_stage+4*sb_plane<=sample_heap_max ? (
+              sb_staging=1; sb_next=-1; reply=5;);
+          ) : op==4 && sb_staging && t==sb_next ? (
+            sb_transfer(t,1,gmem[b+4]) ? (sb_next+=1; reply=5;);
+          ) : op==6 && sb_staging && sb_next==TOTAL_TABS ? (
+            sb_commit(); sb_token=sb_staging=0; reply=7;
+          );
+        );
+      );
+      reply<0 ? sb_token=sb_staging=0;
+      gmem[b+11]=0;gmem[b+10]=TOTAL_TABS; gmem[b+5]=sb_epoch; gmem[b]=reply;
+    );
+  );
+);
+
 @serialize
-file_avail(0)>=0 ? (mt_ready=mt_rev=0;sv_valid=0;ed_reset=1;);
+file_avail(0)>=0 ? (sb_token=0;mt_ready=mt_rev=0;sv_valid=0;ed_reset=1;);
 preserved_id = slider5;
 
 ui_header_size = 32;
@@ -1723,10 +1878,11 @@ file_avail(0) > 0 ? (
 );
 
 @block
-nb_kind=4;
+nb_kind=5;
 sg_meter_num=ts_num>0?ts_num:4;sg_meter_den=ts_denom>0?ts_denom:4;sg_clock_bpm=tempo>0?tempo:120;
 
 // Load initial/serialized assets on first block, subsequent changes only when stopped.
+sb_service();
 sg_poll_gmem_dir();
 sg_loaded_rate!=srate ? sg_need_reload=1;
 sg_need_reload && (play_state==0 || sg_loaded_rate==0 || sg_loaded_rate!=srate) ? (
@@ -2273,6 +2429,7 @@ spl0 += sg_out_l;
 spl1 += sg_out_r;
 
 @gfx 1420 780
+mouse_cap&3 ? sb_edits+=1;
 gfx_setfont(1, "Trebuchet MS", fontsize , 'b');
 gfx_measurestr("This is a test to determine if the text is being rendered on PC or Mac.", str_w, str_h);
 str_w > 230 ? (fontsize = 11; titlefontsize = 18; os_font = "Trebuchet MS");
@@ -2855,7 +3012,7 @@ function ed_input() local(c,r,y,i,h,k,over,down,special,held,dx,dy,dist,n,p,q,fl
 
   ed_request ? (ed_key(ed_request);ed_request=0;);
   n=0;while(
-    k=gfx_getchar();
+    k=gfx_getchar();k>0 ? sb_edits+=1;
     k>0 && allow && !ed_drag && !capture_id && !mb && !rmb ? ed_key(k);
     n+=1;k>0 && n<32;
   );
@@ -3174,18 +3331,15 @@ function n2n_section_rgb(slot) local(packed) (
         n2n_tab_b=mem[tab_col_b+slot];
     );
 );
-function guide_rgb(p) local(rgb) (
+function guide_rgb(p) local(rgb,black,divisor) (
     rgb=gmem[6024200]==0x4E324331 && p>=0 && p<12 ? gmem[6024201+p] :
         p==0?0xF96868:p==1?0xD33500:p==2?0xF88E4C:p==3?0xB45A00:
         p==4?0xC6A822:p==5?0x49AB3C:p==6?0x007E88:p==7?0x5FA2F9:
         p==8?0x6D65DA:p==9?0xAA78FB:p==10?0xBF0BD7:0xF963C6;
-    // Both strips retain their 68% intensity.
-    // Darken chromatic pitches to reinforce black-key association.
-    (p==1 || p==3 || p==6 || p==8 || p==10) ? (
-        gfx_set(((rgb>>16)&255)/575,((rgb>>8)&255)/575,(rgb&255)/575,1);
-    ) : (
-        gfx_set(((rgb>>16)&255)/375,((rgb>>8)&255)/375,(rgb&255)/375,1);
-    );
+    black=p==1||p==3||p==6||p==8||p==10;
+    divisor=gmem[6024200]==0x4E324331 ? gmem[6024213+black] : 0;
+    !(divisor>=255 && divisor<=2048) ? divisor=black?575:375;
+    gfx_set(((rgb>>16)&255)/divisor,((rgb>>8)&255)/divisor,(rgb&255)/divisor,1);
 );
 function n2n_linear(c) (
     c<=.04045 ? c/12.92 : ((c+.055)/1.055)^2.4;
@@ -3288,7 +3442,7 @@ function panic_button(x,y,w,h) local(hov,tw,th) (
 );
 
 function section_play_request(tab,preroll) (
-    !mix_request(4,tab*3+preroll) ? ( section_error_tab=tab; section_error_until=time_precise()+0.45; );
+    mix_request(4,tab*3+preroll) ? (hub_browse=0;gfx_follow_target=-1;) : ( section_error_tab=tab; section_error_until=time_precise()+0.45; );
 );
 function mix_hub_button(x,y,w,h,label,cmd) local(hov,online,tw,th) (
     tip_offer(x,y,w,h,"Open or focus Numbers2Notes.");
@@ -3505,7 +3659,7 @@ function song_play_request(a,t,pre) local(bar) (
     bar=mt_ready?mt_find(a):-1;
     bar<0 || bar>=mt_n ? section_play_request(t,pre) : (
         mix_request(4,t*3+pre+(bar+1)/16384) ? (
-            audition_target=bar;audition_expiry=time_precise()+2;
+            hub_browse=0;gfx_follow_target=-1;audition_target=bar;audition_expiry=time_precise()+2;
         ) : (section_error_tab=t;section_error_until=time_precise()+.45;);
     );
 );
@@ -3547,7 +3701,7 @@ function sv_cell(idx,x,y,w) local(p,a,b,t,focus,live,over,ed,locked,r,g,bl,cx,li
     mem[tab_mute_base+t]&2 ? (gfx_set(1,.4,.4,1);gfx_line(x+3,y+50,x+w-3,y+17,1););
     t==section_error_tab&&time_precise()<section_error_until ? rect(x,y+13,w,63,1,.1,.1,.6);
     rect(x,y+77,w,9,0,0,0,1); rect(x+4,y+79,w-5,5,.21,.23,.24,1);
-    focus ? rect(x+4,y+79,(w-5)*sv_frac,5,.2,.91,.48,1);
+    focus && sv_frac>0 && w>9 ? rect(x+8,y+79,max(1,(w-9)*sv_frac),5,.2,.91,.48,1);
     gfx_set(0,0,0,1); gfx_circle(x+4,y+81,4,1);
     focus ? gfx_set(.2,.91,.48,1) : gfx_set(.21,.23,.24,1);
     gfx_circle(x+4,y+81,3,1);

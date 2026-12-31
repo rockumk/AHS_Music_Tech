@@ -40,7 +40,7 @@ slider23:0<0,11,1{C,Db,D,Eb,E,F,F#,G,Ab,A,Bb,B}>-N2N Section Key
 @init
 nb_kind=3; // Available to the guide reader before the first audio block.
 boost_ticket=0; // Never restore an audition on reinitialization.
-version_display = "v0.1.23";
+version_display = "v0.1.46";
 init_gate = 0;
 step_pc=-1;
 
@@ -68,7 +68,7 @@ gmem_queued_tab = -1; gmem_cue_armed = 0; pos_in_bar = 0; beats_to_bar = 0;
 GMEM_INV_BASE = 7500000; LOC_TAB_POPULATED = 60000; LOC_TAB_ROW_EXTENT = 60100;
 GMEM_MODE_BASE = 7100000; GMEM_GLOBAL_ADDR = 7100200;
 GMEM_TYPE_BASE = 7100300; GMEM_INST_BASE = 7100500;
-GMEM_TYPE_REPORT = 8100000; MY_TYPE_ID = 1;
+GMEM_TYPE_REPORT = 8100000; MY_TYPE_ID = 3;
 gmem_cue_active = 0; last_beat_chk = 0; 
 
 my_key == 0 ? (

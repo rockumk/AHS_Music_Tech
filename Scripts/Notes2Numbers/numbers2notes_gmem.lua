@@ -33,7 +33,7 @@ end
 local export = {}
 -- Core V2 derives the key from the JSFX basename and slider 5 (Instance ID).
 -- These are sequencer kinds, independent of the cue broadcast type numbers.
-local insertKinds={["cell-fx"]="CELLFX",["fx-5"]="FX5",["fx-6"]="FX6"}
+local insertKinds={soundgrid="SOUNDGRID",["cell-fx"]="CELLFX",["fx-5"]="FX5",["fx-6"]="FX6"}
 local songView={}
 local scan -- shared active-project inventory, assigned below
 local transfer_busy -- assigned after the two bulk transfer services are defined
@@ -808,7 +808,7 @@ do
             return masks
         end
     end
-    local kinds={ARP=1,DRUM=2,STEP=3,CELLFX=4,FX5=5,FX6=6}
+    local kinds={ARP=1,DRUM=2,STEP=3,CELLFX=4,SOUNDGRID=5,FX5=5,FX6=6}
     local function publish(project,inventory,keys,sig,now)
         local change=r.GetProjectStateChangeCount(project)
         local session=tonumber(r.GetExtState("N2N_CORE_DRAFT_V1","context"):match("^(%d+)/")) or 0
@@ -3046,6 +3046,7 @@ function DB.safe_id(value)
     return v
 end
 function DB.kit(t)
+    if t.kind=="SOUNDGRID" then return "SoundGrid" end
     if t.kind=="CELLFX" then return "Cell FX" end
     local fx=locate(t)
     if fx==nil then error("Drum Arranger no longer exists",0) end
@@ -3144,15 +3145,61 @@ function DB.cellValues(a,record,integer)
     end
     return a
 end
-function DB.values(data,record,cell)
+-- Validate the complete bank before sending any staged SoundGrid restore.
+function DB.soundValues(a,record,integer)
+local function require_value(ok)
+  if not ok then error("Invalid SoundGrid record "..record,0) end
+end
+if record==-1 then
+  require_value(#a>=2055 and integer(a[1],1,100) and integer(a[2],0,25)
+    and integer(a[3],0,4) and integer(a[4],1,4) and valid_number(a[5],0,100) and integer(a[6],0,1))
+  local bounds={{0,1},{0,1},{-24,24},{0,2},{0,100},{-1,100},{0,127},{0,127},{-50,60},{0,17},{0,3},{0,7},{-1,4},{-2,127}}
+  local i=7
+  for col,b in ipairs(bounds) do
+    for row=1,128 do
+      local scale=col==13 and 4 or 1
+      require_value(integer(a[i]*scale,b[1]*scale,b[2]*scale))
+      i=i+1
+    end
+  end
+  for s=1,257 do
+    local len=a[i]
+    require_value(integer(len,0,4095))
+    i=i+1
+    while len>0 do
+      local n=math.min(3,len)
+      local v=a[i]
+      require_value(integer(v,1,256^n-1))
+      for byte=1,n do require_value(v%256~=0) v=v//256 end
+      len=len-n
+      i=i+1
+    end
+  end
+  require_value(i==#a+1)
+else
+  require_value(#a>=7 and integer(a[1],0,4) and integer(a[2],-1,4)
+    and integer(a[3],-1,100) and valid_number(a[4],-1,100)
+    and integer(a[5],0,1) and integer(a[6],0,3) and integer(a[7],0,16384) and #a==7+4*a[7])
+  local last=-1
+  for i=8,#a,4 do
+    require_value(integer(a[i],last+1,16383) and integer(a[i+1],0,1023)
+      and integer(a[i+2],0,256) and integer(a[i+3],-12,12))
+    last=a[i]
+  end
+end
+return a
+end
+
+function DB.values(data,record,cell,sound)
     if type(data)~="string" or #data%8~=0 or #data>DB.maxvalues*8 then error("Invalid drum record size",0) end
     local a={}
     for i=1,#data,8 do
         local v=string.unpack("<d",data,i)
-        if not valid_number(v,-1000000,(record>=0 and i==1) and 13436927 or 1000000) then error("Invalid number in drum record",0) end
+        if not valid_number(v,-1000000,sound and 16777215 or (record>=0 and i==1) and 13436927 or 1000000) then error("Invalid number in drum record",0) end
         a[#a+1]=v
     end
     local function integer(v,lo,hi) return valid_number(v,lo,hi) and v%1==0 end
+    if sound then return DB.soundValues(a,record,integer) end
     if cell then return DB.cellValues(a,record,integer) end
     if record==-1 then
         if #a<1417 or #a>35000 then error("Invalid drum settings record",0) end
@@ -3183,7 +3230,7 @@ function DB.values(data,record,cell)
     return a
 end
 function DB.pack_set(snapshot)
-    local sig=snapshot.t and snapshot.t.kind=="CELLFX" and "N2N_CELL_SET 1\n" or snapshot.t and snapshot.t.kind=="STEP" and "N2N_STEP_SET 1\n" or DB.setsig
+    local sig=snapshot.t and snapshot.t.kind=="SOUNDGRID" and "N2N_SOUNDGRID_SET 1\n" or snapshot.t and snapshot.t.kind=="CELLFX" and "N2N_CELL_SET 1\n" or snapshot.t and snapshot.t.kind=="STEP" and "N2N_STEP_SET 1\n" or DB.setsig
     local count=#snapshot.records
     if count==85 then sig=sig:gsub("1\n$","2\n")
     elseif count~=81 then error("Incomplete section bank",0) end
@@ -3191,19 +3238,20 @@ function DB.pack_set(snapshot)
     for i=1,count do out[#out+1]=string.pack("<s4",snapshot.records[i]) end
     return table.concat(out)
 end
-function DB.unpack_set(data,is_step,cell)
-    local sig=cell and "N2N_CELL_SET 1\n" or is_step and "N2N_STEP_SET 1\n" or DB.setsig
+function DB.unpack_set(data,is_step,cell,sound)
+    local sig=sound and "N2N_SOUNDGRID_SET 1\n" or cell and "N2N_CELL_SET 1\n" or is_step and "N2N_STEP_SET 1\n" or DB.setsig
     local count=81
     local extended=sig:gsub("1\n$","2\n")
     if data:sub(1,#extended)==extended then sig,count=extended,85 end
     if data:sub(1,#sig)~=sig then error("Incorrect arranger pattern set format",0) end
     local kit,pos=string.unpack("<s4",data,#sig+1)
+    if sound and (count~=85 or kit~="SoundGrid") then error("Invalid SoundGrid bank",0) end
     if cell and (count~=85 or kit~="Cell FX") then error("Invalid Cell FX bank",0) end
     if #kit>4096 then error("Invalid kit name",0) end
     local snapshot={kit=kit,records={}}
     for i=1,count do
         local blob;blob,pos=string.unpack("<s4",data,pos)
-        DB.values(blob,i-2,cell)
+        DB.values(blob,i-2,cell,sound)
         snapshot.records[i]=blob
     end
     if pos~=#data+1 then error("Unexpected data in drum pattern set",0) end
@@ -3297,7 +3345,7 @@ end
 function DB.send(session,op,record,blob)
     local r=reaper
     if r.gmem_read(DB.base)~=0 then error("Drum-set transfer mailbox is occupied",0) end
-    local values=blob and DB.values(blob,record,session.t.kind=="CELLFX") or nil
+    local values=blob and DB.values(blob,record,session.t.kind=="CELLFX",session.t.kind=="SOUNDGRID") or nil
     if op==1 then r.gmem_write(DB.base+11,0) end
     if values and record>=0 and values[1]>=8 and not session.meterCapable then
         error("Update this sequencer before restoring a meter-aware bank.",0)
@@ -3420,7 +3468,7 @@ function DB.advance(session)
         local parts={}
         for i=0,n-1 do parts[i+1]=string.pack("<d",r.gmem_read(DB.data+i)) end
         local blob=table.concat(parts)
-        DB.values(blob,session.record,session.t.kind=="CELLFX")
+        DB.values(blob,session.record,session.t.kind=="CELLFX",session.t.kind=="SOUNDGRID")
         session.records[session.record+2]=blob
         bank_session_ui(DB,session,2,(session.record+2)/(session.target and 2*count or count))
         r.gmem_write(DB.base,0)
@@ -3714,7 +3762,7 @@ end
 -- Capture a verified recovery copy before any restore staging or commits.
 do
     local r=reaper
-    local extensions={ARP=".n2arpset",DRUM=".n2drumset",STEP=".n2stepset",CELLFX=".n2cellset"}
+    local extensions={ARP=".n2arpset",DRUM=".n2drumset",STEP=".n2stepset",CELLFX=".n2cellset",SOUNDGRID=".n2sgset"}
     local function check(ok,msg) if not ok then error(msg,0) end end
     local function clean(s) return (tostring(s):gsub("[%c]"," ")) end
     local function write(job,name,data)
@@ -3736,7 +3784,7 @@ do
             and math.abs(r.time_precise()-r.gmem_read(a+1))<4,
             "Enable processing for "..t.name.." and retry.")
     end
-    local emptyProject="No N2N sequencer tracks found. Add Arp, Drum Arranger, Step or Cell FX first."
+    local emptyProject="No N2N sequencer tracks found. Add Arp, Drum Arranger, Step, Cell FX or SoundGrid first."
     local function sources(path)
         path=path:gsub("\\","/")
         local dir=path:match("^(.*)/Manifest%.tsv$")
@@ -3834,7 +3882,7 @@ do
                     check(mode==to.mode and t.name==to.name,"A destination changed. Review the tracks again.")
                 end
                 local bytes=DB.read(dir.."/"..v.file,arp and 70000000 or 45000000)
-                s.target=arp and AB.unpack(bytes) or DB.unpack_set(bytes,t.kind=="STEP",t.kind=="CELLFX")
+                s.target=arp and AB.unpack(bytes) or DB.unpack_set(bytes,t.kind=="STEP",t.kind=="CELLFX",t.kind=="SOUNDGRID")
                 local records=arp and s.target or s.target.records
                 local n=0
                 for j=2,#records do n=n+string.unpack("<d",records[j],49) end
@@ -3950,7 +3998,7 @@ do
         local arp=s.bank==AB
         local raw=arp and AB.pack(s.records) or DB.pack_set(s)
         local bytes=write(job,file,raw)
-        local records=arp and AB.unpack(bytes) or DB.unpack_set(bytes,t.kind=="STEP",t.kind=="CELLFX").records
+        local records=arp and AB.unpack(bytes) or DB.unpack_set(bytes,t.kind=="STEP",t.kind=="CELLFX",t.kind=="SOUNDGRID").records
         local steps=0
         for i=2,#records do steps=steps+string.unpack("<d",records[i],49) end
         job.lines[#job.lines+1]=table.concat({file,t.number,clean(t.name),r.GetTrackGUID(t.track),t.guid,t.id,
