@@ -73,7 +73,7 @@ namespace n2n_ruler { int connect(reaper_plugin_info_t*); }
 namespace {
 namespace fs = std::filesystem;
 const char* harmonyStatus="unavailable";
-constexpr const char* kVersion = "0.3.0-dev.1 + Harmony";
+constexpr const char* kVersion = "0.3.0-dev.2 + Harmony";
 constexpr const char* kV2 = "N2N_CORE_REGISTRY_V2";
 unsigned menuDisplays=0, menuMatches=0, menuErrors=0;
 constexpr const char* kControl = "N2N_CORE_STAGE1";

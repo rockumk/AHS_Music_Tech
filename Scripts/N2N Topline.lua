@@ -1,7 +1,8 @@
 -- @description N2N Topline
--- @version 6.2.2
+-- @version 6.2.3
 -- @author Rock Kennedy and Gemini 4 Hydrogen (which did an absolutely fabulous job of transforming the vision into solid Lua code)
 -- @changelog
+--   + Follow N2N Ruler Control and earlier Ruler Display instances.
 --   + Read chord symbols and display choices directly from the N2N Harmony item.
 --   + Share pitch, section, transport and selection colors with Numbers2Notes.
 --   + Drag the full middle of wide notes to move. Narrow notes keep the upper/lower split.
@@ -1418,7 +1419,8 @@ do
     local display,pref=21,0
     for fx=0,reaper.TrackFX_GetCount(tr)-1 do
       local _,name=reaper.TrackFX_GetFXName(tr,fx,"")
-      if name:gsub("%s",""):find("N2NRulerDisplay",1,true) then
+      local compact=name:gsub("%s","")
+      if compact:find("N2NRulerControl",1,true) or compact:find("N2NRulerDisplay",1,true) then
         display=math.floor(reaper.TrackFX_GetParamNormalized(tr,fx,0)*31+.5)
         pref=math.floor(reaper.TrackFX_GetParamNormalized(tr,fx,2)*16+.5)
         break

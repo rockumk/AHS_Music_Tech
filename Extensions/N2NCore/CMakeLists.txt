@@ -68,7 +68,10 @@ install(FILES
   DESTINATION ReplacementEffects)
 
 install(FILES harmony/DejaVu-LICENSE.txt DESTINATION .)
-install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/../../Effects/N2NRulerDisplay.jsfx" DESTINATION ReplacementEffects)
+install(FILES
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../Effects/N2N Ruler Control.jsfx"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../Effects/N2NRulerDisplay.jsfx"
+  DESTINATION ReplacementEffects)
 include(CTest)
 if(BUILD_TESTING)
   add_executable(n2n_harmony_test harmony/test_ruler.cpp)

@@ -1,5 +1,7 @@
 desc:N2N Ruler Display
 version:0.10
+// @noindex
+// Legacy file for existing project references. Use N2N Ruler Control for new tracks.
 slider1:21<0,31,1>-Display
 slider2:0<0,2,1>-Window request
 slider3:0<0,16,1>-Preference index

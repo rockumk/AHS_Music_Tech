@@ -46,6 +46,7 @@ jobs:
           name: N2N-Core-Harmony-${{ matrix.target }}
           path: |
             stage/UserPlugins/
+            stage/ReplacementEffects/N2N Ruler Control.jsfx
             stage/ReplacementEffects/N2NRulerDisplay.jsfx
             stage/SHA256.txt
             stage/DejaVu-LICENSE.txt

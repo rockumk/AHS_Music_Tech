@@ -1,8 +1,8 @@
 # N2N Core
 
-## 0.3.0-dev.1 · Harmony integration on LastDayOf26
+## 0.3.0-dev.2 · Harmony integration on LastDayOf26
 
-Use an isolated REAPER profile and a copy of your project. Quit REAPER. Back up the old Core and move every standalone reaper_n2nruler plug-in outside UserPlugins. Install one matching Core in UserPlugins and the supplied N2NRulerDisplay.jsfx under Effects. Keep the branch's Numbers2Notes scripts installed together. Restart REAPER and check Core diagnostics for "Harmony ruler: built-in". To revert, quit and restore both old plug-ins together.
+Use an isolated REAPER profile and a copy of your project. Quit REAPER. Back up the old Core and move every standalone reaper_n2nruler plug-in outside UserPlugins. Install one matching Core in UserPlugins and both supplied controller files under Effects. New tracks use N2N Ruler Control.jsfx. Keep N2NRulerDisplay.jsfx at its original relative path for existing projects. Keep the branch's Numbers2Notes scripts installed together. Restart REAPER and check Core diagnostics for "Harmony ruler: built-in". To revert, quit and restore both old plug-ins together.
 
 Core skips the built-in source if the old plug-in is at the standard location or its API is already registered. Never load a renamed standalone copy alongside Core. Keep the old project backed up until Harmony is visible. This is a development build. Mac CI uses an ad hoc signature, without Apple notarization.
 

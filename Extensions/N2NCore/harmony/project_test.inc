@@ -1,8 +1,11 @@
-static char chunk[512]="<TRACK\n<FXCHAIN\n<JS N2NRulerDisplay.jsfx\n>\nWAK 0 2\n>\n>\n";
+static char chunk[512]="<TRACK\n<FXCHAIN\n<JS \"N2N Ruler Control.jsfx\"\n>\nWAK 0 2\n>\n>\n";
 static void testProject(){
   TrackFX_GetCount=[](MediaTrack*){return 1;};
   GetTrackStateChunk=[](MediaTrack*,char* buf,int,bool){strcpy(buf,chunk);return true;};
   SetTrackStateChunk=[](MediaTrack*,const char* buf,bool){strcpy(chunk,buf);return true;};
+  assert(embed((MediaTrack*)1,0)&&strstr(chunk,"WAK 0 3"));
+  controllerLabel="JS: N2N Ruler Display";
+  strcpy(chunk,"<TRACK\n<FXCHAIN\n<JS N2NRulerDisplay.jsfx\n>\nWAK 0 2\n>\n>\n");
   assert(embed((MediaTrack*)1,0)&&strstr(chunk,"WAK 0 3"));
   assert(!embed((MediaTrack*)1,1));
   strcat(chunk,"WAK 0 0\n");assert(!embed((MediaTrack*)1,0));

@@ -301,7 +301,8 @@ static int insertRuler(Ruler* src,bool preserve,bool managed){
   GetSetMediaTrackInfo_String(tr,"P_EXT:N2NRulerDemo",one,true);
   src->direct=managed;
   if(managed)GetSetMediaTrackInfo_String(tr,"P_EXT:N2NDirectV1",one,true);
-  int controller=TrackFX_AddByName(tr,"JS: N2N Ruler Display",false,-1);
+  int controller=TrackFX_AddByName(tr,"JS: N2N Ruler Control",false,-1);
+  if(controller<0)controller=TrackFX_AddByName(tr,"JS: N2N Ruler Display",false,-1);
   if(controller<0)controller=TrackFX_AddByName(tr,"JS: N2NRulerDisplay",false,-1);
   if(controller>=0&&src->events){
     unsigned found=0;
@@ -342,7 +343,7 @@ static int insertRuler(Ruler* src,bool preserve,bool managed){
   if(!managed)Undo_EndBlock("Insert N2N Harmony",-1);
   UpdateArrange();
   if(managed)return controller<0?4:!embedded?5:1;
-  if(controller<0)ShowMessageBox("Display controller missing. Install N2NRulerDisplay.jsfx in Effects and rescan, then add N2N Ruler Display to this track.",title,0);
+  if(controller<0)ShowMessageBox("Display controller missing. Install N2N Ruler Control.jsfx in Effects and rescan, then add N2N Ruler Control to this track.",title,0);
   else if(!embedded)TrackFX_Show(tr,controller,3);
   if(!pinned)ShowMessageBox("Track created. This REAPER build did not accept track pinning.",title,0);
   return 1;

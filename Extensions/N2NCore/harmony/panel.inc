@@ -7,12 +7,18 @@ static int (*writeProject)(ReaProject*,const char*,const char*,const char*);
 static void (*dirtyProject)(ReaProject*);
 static int display=21,harmonyFont=0,prefIndex=0;
 static int (*readProject)(ReaProject*,const char*,const char*,char*,int);
-static const char panelName[]="N2N Ruler Display";
+static const char panelName[]="N2N Ruler Control";
+static bool matchesFx(const char* actual,const char* wanted){
+  if(!strncmp(actual,"JS: ",4))actual+=4;
+  if(!strcmp(actual,wanted))return true;
+  return !strcmp(wanted,panelName) &&
+         (!strcmp(actual,"N2N Ruler Display")||!strcmp(actual,"N2NRulerDisplay"));
+}
 static int findFx(MediaTrack* tr,const char* name){
   char buf[512];
   for(int i=0;i<TrackFX_GetCount(tr);++i){
     if(TrackFX_GetFXName(tr,i,buf,sizeof buf)&&
-       (!strcmp(buf,name)||(!strncmp(buf,"JS: ",4)&&!strcmp(buf+4,name))))return i;
+       matchesFx(buf,name))return i;
   }
   return -1;
 }
@@ -72,7 +78,7 @@ static void poll(){
   if(track&&ValidatePtr2(project,track,"MediaTrack*")){
     char name[512]={};
     if(!TrackFX_GetFXName(track,index,name,sizeof name)||
-       (strcmp(name,panelName)&&strcmp(name,"JS: N2N Ruler Display"))){revision=-1;return;}
+       !matchesFx(name,panelName)){revision=-1;return;}
     if(hasNote&&writeProject&&readProject){
       // 0/1 mirrors project state. 2 requests one toggle.
       const int note=(int)(TrackFX_GetParamNormalized(track,index,5)*2+.5);

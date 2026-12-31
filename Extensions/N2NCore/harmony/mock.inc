@@ -1,7 +1,7 @@
 static int tracks,opened,pins,blocks,alerts;
 static PCM_source* attached;
 static void testCommands(){
-  TrackFX_AddByName=[](MediaTrack*,const char*,bool,int){return 0;};
+  TrackFX_AddByName=[](MediaTrack*,const char* name,bool,int){assert(!strcmp(name,"JS: N2N Ruler Control"));return 0;};
   TrackFX_Show=[](MediaTrack*,int,int flag){assert(flag==3);};
   insertId=1201;statusId=1202;
   CountTracks=[](ReaProject*){return tracks;};
@@ -28,6 +28,7 @@ static void testCommands(){
   assert(command(statusId,0));
   delete attached;
 }
+static const char* controllerLabel="JS: N2N Ruler Control";
 static int flags=19,requestId=0,n2nCalls=0,swingCalls=0;
 static int noteState=0,setting=1,rev=2;
 static void testPanel(){
@@ -36,13 +37,16 @@ static void testPanel(){
   ValidatePtr2=[](ReaProject*,void*,const char*){return true;};
   GetSetMediaTrackInfo_String=[](MediaTrack*,const char*,char* v,bool set){assert(!set);strcpy(v,"1");return true;};
   TrackFX_GetCount=[](MediaTrack*){return 2;};
-  TrackFX_GetFXName=[](MediaTrack*,int fx,char* v,int){strcpy(v,fx?"JS: SwingProjectMIDI":"JS: N2N Ruler Display");return true;};
+  TrackFX_GetFXName=[](MediaTrack*,int fx,char* v,int){strcpy(v,fx?"JS: SwingProjectMIDI":controllerLabel);return true;};
   TrackFX_GetParamNormalized=[](MediaTrack*,int fx,int param){assert(!fx);return param==5?noteState/2.:param?requestId/2.:flags/31.;};
   TrackFX_SetParamNormalized=[](MediaTrack*,int fx,int param,double v){if(param==5){noteState=int(2*v);return true;}assert(!fx&&param==1&&v==0);requestId=0;return true;};
   TrackFX_Show=[](MediaTrack*,int fx,int mode){assert(fx==1&&mode==3);swingCalls++;};
   NamedCommandLookup=[](const char* n){assert(!strcmp(n,"_N2NCOREOpenGUI"));return 33;};
   Main_OnCommand=[](int n,int){assert(n==33);n2nCalls++;};
   poll();assert(display==19);
+  controllerLabel="JS: N2N Ruler Display";++rev;flags=17;poll();assert(display==17);
+  controllerLabel="N2N Ruler Control";++rev;flags=19;poll();assert(display==19);
+  assert(matchesFx("N2NRulerDisplay",panelName)&&!matchesFx("Other",panelName));
   requestId=1;poll();poll();assert(swingCalls==1);
   requestId=2;poll();poll();assert(n2nCalls==1);
   flags=21;poll();assert(display==21);

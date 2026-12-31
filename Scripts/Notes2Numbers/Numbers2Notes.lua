@@ -1,8 +1,8 @@
 -- @description Numbers2Notes
--- @version 2.0.43
+-- @version 2.0.44
 -- @author Rock Kennedy
 -- @about
---   # Numbers2Notes 2.0.43
+--   # Numbers2Notes 2.0.44
 --   Nashville Number System Style Chord Charting for Reaper.
 --   Now includes automated setup wizard and non-destructive track handling.
 --   On macOS, includes signed and Apple-notarized N2N Core 0.2.0.
@@ -31,6 +31,7 @@
 --   [darwin-arm64 extension] reaper_n2n_core.dylib https://github.com/rockumk/AHS_Music_Tech/releases/download/n2n-core-v0.2.0/reaper_n2n_core.dylib
 
 -- @changelog
+--   + Recognize N2N Ruler Control and preserve existing Harmony controller settings.
 --   + Include the playback service for projects using N2N Core.
 --   + Apply shared Harmony colors on startup, project changes and Harmony builds. Retire the F8 trial.
 --   + Use shared GUI, Entry, track and section colors.
@@ -666,7 +667,8 @@ do
         at(765);r.ImGui_TextDisabled(ctx,"Preset")
     end
     function H.panel(parent,job)
-        local fx=r.TrackFX_AddByName(parent,"JS: N2N Ruler Display",false,0)
+        local fx=r.TrackFX_AddByName(parent,"JS: N2N Ruler Control",false,0)
+        if fx<0 then fx=r.TrackFX_AddByName(parent,"JS: N2N Ruler Display",false,0) end
         if fx<0 then fx=r.TrackFX_AddByName(parent,"JS: N2NRulerDisplay",false,0) end
         if fx<0 then return end
         local function put(index,v) r.TrackFX_SetParamNormalized(parent,fx,index,v) end
@@ -743,8 +745,8 @@ do
         [-4]="An earlier demo or snapshot exists. Test in a copy without that ruler.",
         [-5]="Existing Harmony item was changed, moved or locked. Preserved.",
         [-6]="REAPER could not create or update the ruler.",
-        [4]="Add N2N Ruler Display to the Harmony track.",
-        [5]="Choose Show embedded UI in TCP for N2N Ruler Display."
+        [4]="Add N2N Ruler Control to the Harmony track.",
+        [5]="Choose Show embedded UI in TCP for N2N Ruler Control."
     }
     -- Ruler colors are session state. Set them even when the editor is hidden
     -- and an existing project opens without rebuilding its Harmony item.

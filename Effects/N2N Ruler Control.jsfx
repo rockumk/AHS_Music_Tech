@@ -1,0 +1,95 @@
+desc:N2N Ruler Control
+version:0.11
+provides: N2NRulerDisplay.jsfx
+changelog: Rename the controller and include compatibility for saved Harmony tracks.
+slider1:21<0,31,1>-Display
+slider2:0<0,2,1>-Window request
+slider3:0<0,16,1>-Preference index
+slider4:1<1,17,1>-Preference count
+slider5:15<0,15,1>-Available views
+slider6:0<0,2,1>-Rhythm lane
+@init
+slider6==2 ? slider6=0;
+gfx_ext_retina=1;
+gfx_ext_flags|=256;
+slider2=0;
+@slider
+!(slider1&7) ? slider1|=1;
+@gfx 320 72
+function click(id) local(n,l)(
+  n=slider1&1; l=(slider1>>1)&3;
+  id==0 ? (l ? slider1=slider1~1;) :
+  id<=3 ? (
+    id==3 && l==3 && slider4>1 && !(mouse_cap&8) ? (
+      slider3=(slider3+1)%slider4;slider_automate(slider3);
+    ) : id==l ? (n ? slider1=slider1&25;) : slider1=(slider1&25)|(id<<1);
+  ) :
+  id==4 ? (n && l ? slider1=slider1~8;) :
+  id==8 ? (slider6=2; sliderchange(slider6);) :
+  id==5 ? slider1=slider1~16 :
+  (slider2=id-5;sliderchange(slider2););
+);
+// Round shared edges so spare pixels go into the buttons, never the gutters.
+function button(i,label,on,enabled) local(x,y,w,h,over,col,row,hot,u,cx,cy,stem)(
+  col=i%4; row=floor(i/4);
+  x=gap+floor(col*cw+.5); y=gap+floor(row*ch+.5);
+  w=floor((col+1)*cw+.5)-x; h=floor((row+1)*ch+.5)-y;
+  i==8 ? (x=gfx_w-note_w; y=gap; w=note_w-gap; h=gfx_h-2*gap;);
+  over=mouse_x>=x&&mouse_x<x+w&&mouse_y>=y&&mouse_y<y+h;
+  hot=over&&enabled&&!on;
+  on ? gfx_set(162/255,197/255,165/255,1) :
+  hot ? gfx_set(160/255,198/255,207/255,1) :
+  gfx_set(.16,.18,.21,1);
+  gfx_rect(x,y,w,h);
+  on||hot ? gfx_set(.05,.09,.11,1) :
+  enabled ? gfx_set(.96,.97,.99,1) : gfx_set(.46,.48,.52,1);
+  i==8 ? (
+    // A drawn quarter note avoids platform-specific font fallback.
+    u=min(2*scale,min(w/11,h/18));
+    cx=x+w*.5; cy=y+h*.5;
+    stem=max(1,floor(u*1.15+.5));
+    gfx_rect(floor(cx+2.65*u)-stem,floor(cy-6*u),stem,ceil(10*u));
+    gfx_circle(cx-.65*u,cy+4.25*u,1.95*u,1,1);
+    gfx_circle(cx+.65*u,cy+3.75*u,1.95*u,1,1);
+  ) : (
+  gfx_measurestr(label,tw,th);
+  tw<=w&&th<=h ? (gfx_x=x;gfx_y=y;gfx_drawstr(label,5,x+w,y+h););
+  );
+  over&&enabled&&pressed ? (
+    old=slider1;
+    click(i);
+    old!=slider1 ? slider_automate(slider1);
+  );
+);
+scale=max(1,gfx_ext_retina);
+gap=max(1,min(floor(2*scale+.5),floor(min(gfx_w/16,gfx_h/8))));
+note_w=floor(min(gfx_w*.13,min(38*scale,gfx_h*.55))+.5);
+cw=(gfx_w-gap-note_w)/4; ch=(gfx_h-gap)/2;
+// Fit the whole group using the actual font metrics at this display scale.
+fw=floor(cw)-gap-2; fh=floor(ch)-gap-1;
+fw!=lastfw || fh!=lastfh || scale!=lastscale || !fs ? (
+  lastfw=fw;lastfh=fh;lastscale=scale;
+fs=max(5,floor(min(16*scale,min(fh*.84,fw*.30))));
+loop(6,
+  gfx_setfont(1,"Arial",fs,'b');
+  gfx_measurestr("REL (C)",rw,rh);gfx_measurestr("SWING",sw,sh);
+  limit=min(fw/max(1,max(rw,sw)),fh/max(1,max(rh,sh)));
+  limit<1 ? fs=max(5,floor(fs*limit));
+);
+);
+gfx_setfont(1,"Arial",fs,'b');
+gfx_set(.055,.064,.078,1);gfx_rect(0,0,gfx_w,gfx_h);
+pressed=(mouse_cap&1)&&!held;held=mouse_cap&1;
+num=slider1&1;letters=(slider1>>1)&3;
+gfx_w>=12&&gfx_h>=6 ? (
+button(0,"#",num,(slider5&1)&&(letters||!num));
+button(1,"REL (C)",letters==1,(slider5&2)&&(num||letters!=1));
+button(2,"ABS",letters==2,(slider5&4)&&(num||letters!=2));
+slider4>1 ? sprintf(#pref,"PREF %d",slider3+1) : strcpy(#pref,"PREF");
+button(3,#pref,letters==3,(slider5&8)&&(num||letters!=3||slider4>1));
+button(4,"SWAP",(slider1&8)&&num&&letters,num&&letters);
+button(5,"BASS",slider1&16,1);
+button(6,"SWING",0,1);
+button(7,"N2N",0,1);
+note_w>gap+2 ? button(8,"",slider6==1,1);
+);
