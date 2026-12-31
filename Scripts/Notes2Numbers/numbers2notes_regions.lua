@@ -206,6 +206,21 @@ end
 
 function M.begin(p,plan)
     local r=reaper
+    -- Retire only intact chord lanes owned by the previous builder.
+    for i=1,4 do
+        local _,data=r.GetProjExtState(p,"N2N","ChartLaneV1_"..i)
+        local guid=(data or ""):match("^([^\n]+)")
+        local lane=guid and plan.available[guid]
+        if lane and not lane.locked and not lane.hidden and lane~=plan.lane and lane~=plan.adopt then
+            local known,ok={},true
+            for id,info in data:gmatch("\n(%S+) ([^\n]+)") do known[id]=info end
+            for _,v in ipairs(scan(p)) do
+                if v.lane==lane.index and (not v.region or known[v.key]~=v.info) then ok=false end
+                if known[v.key] and v.lane~=lane.index then ok=false end
+            end
+            if ok and next(known) then r.GetSetProjectInfo(p,"RULER_LANE_HIDDEN:"..lane.index,1,true) end
+        end
+    end
     if not plan.lane and next(plan.available) then
         plan.lane=plan.adopt or appendLane(p,plan)
         if plan.lane then
@@ -276,5 +291,14 @@ function M.finish(p,plan,expected)
     rememberGenerations(p,plan,entries)
     assert(r.SetProjExtState(p,"N2N","SongRegionsV1","V1\n"..table.concat(entries,"\n"))>0,"Could not save region identities")
     cached={}
+end
+function M.preferred(recipe)
+    for _,tr in ipairs(recipe) do
+        if tr.type==4 and tr.active then
+            local choice=tr.vst_choice or tr.vsti_choice
+            if choice and choice.selection_label then return choice.selection_label end
+        end
+    end
+    return "G"
 end
 return M

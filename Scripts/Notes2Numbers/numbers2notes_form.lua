@@ -1,39 +1,18 @@
 -- @description numbers2notes_form
--- @version 1.1.2
+-- @version 1.1.3
 -- @author Rock Kennedy
 -- @noindex
 -- @about
 --   # numbers2notes_form
 --   Numbers2Notes Support File.
 -- @changelog
+--   + Share region colors with the transport and Tracks panel.
 --   + Added native brace { } parsing to Form line
 --   + Added carriage return \r sanitization
 
 local form = {
 
-    sections_colors = {
-        ["Chorus"] = {102, 41, 41},
-        ["Drop"] = {56, 56, 56},
-        ["Ramp"] = {82, 51, 102},
-        ["Pre-Chorus"] = {82, 51, 102},
-        ["Intro"] = {20, 102, 102},
-        ["Turn"] = {102, 65, 26},
-        ["Solo"] = {20, 82, 31},
-        ["Bridge"] = {102, 92, 20},
-        ["Middle 8"] = {102, 92, 20},
-        ["Verse"] = {51, 71, 102},
-        ["Outro"] = {51, 82, 71},
-        ["Fadeout"] = {56, 56, 56},
-        ["Breakdown"] = {56, 56, 56},
-        ["User 1"] = {56, 56, 56},
-        ["User 2"] = {56, 56, 56},
-        ["User 3"] = {56, 56, 56},
-        ["Count In"] = {71, 71, 71},
-        ["Count-In"] = {71, 71, 71},
-        ["Default"] = {71, 71, 92},
-        ["#"] = {71, 71, 71},
-        ["else"] = {53, 53, 53},
-    },
+    sections_colors = require("numbers2notes_colors").sections,
 
     process_the_form = function(user_header_entry, user_progression_entry)
 
@@ -48,7 +27,6 @@ local form = {
             ["O"] = "Outro",
             ["P"] = "Pre-Chorus",
             ["R"] = "Ramp",
-            ["T"] = "Turn",
             ["S"] = "Solo",
             ["V"] = "Verse",
             ["X"] = "Breakdown",

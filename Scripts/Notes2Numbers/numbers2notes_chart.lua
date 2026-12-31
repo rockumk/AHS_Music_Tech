@@ -2,6 +2,235 @@
 -- Numbers2Notes offline chart module. The host supplies already expanded musical events.
 -- Rhythm paths by Rock Kennedy. The unmodified Nunito Bold font and OFL are embedded below.
 local M={}
+-- Normalize only the expanded, disposable chart. A comma keeps a directive
+-- open. Spaces on their own leave the next slash chord untouched.
+local meters={["2/4"]=true,["3/4"]=true,["4/4"]=true,["6/8"]=true,["12/8"]=true}
+local aliases={ts=true,time=true,meter=true,metre=true,timesignature=true}
+local function kind(v)
+    if v:match("^%d+/%d+$") then
+        assert(meters[v],"Unsupported meter "..v)
+        return "meter",v
+    end
+    local percent=v:match("^(%d+%.?%d*)%%$")
+    if percent then
+        assert(tonumber(percent)<=100,"Swing must be between 0% and 100%")
+        return "swing",tonumber(percent)
+    end
+    if tonumber(v) then
+        assert(tonumber(v)>=2 and tonumber(v)<=960,"Tempo outside 2–960 BPM")
+        return "tempo",tonumber(v)
+    end
+    if v:match("^[A-G][#b]?$") then return "key",v end
+    error("Unrecognized directive value "..v,0)
+end
+function M.directives(source)
+    if not source:find("=",1,true) then return source end
+    local out,i,inside={},1,0
+    while i<=#source do
+        local c=source:sub(i,i)
+        local pos=i
+        if c=="{" then
+            local e=assert(source:find("}",i,true),"Missing section closing brace")
+            out[#out+1]=source:sub(i,e);i=e+1
+        else
+            local named=false
+            if c:match("%a") and (i==1 or source:sub(i-1,i-1):match("[%s%]%}%[]")) then
+                local name,k=source:match("^(%a+[ \t]*%a*)[ \t]*=()",i)
+                if name and aliases[name:lower():gsub("%s","")] then pos=k-1;named=true end
+            end
+            if source:sub(pos,pos)=="=" then
+                local first=true
+                repeat
+                    local value,k=source:match("^%s*([^,%s%[%]%(%){%=}]+)()",pos+1)
+                    assert(value,"Expected an instruction after "..source:sub(pos,pos))
+                    local field=kind(value)
+                    assert(not named or not first or field=="meter","Expected a meter such as 3/4")
+                    assert(inside==0 or field=="tempo","Meter, swing and key changes must precede a measure")
+                    out[#out+1]=" ="..value.." "
+                    first=false;i=k;pos=k
+                until source:sub(k,k)~=","
+            else
+                if c=="[" then inside=inside+1 elseif c=="]" then inside=inside-1 end
+                out[#out+1]=c;i=i+1
+            end
+        end
+    end
+    return table.concat(out)
+end
+
+-- Keep written durations through rhythm engraving. Project QN counts pulses.
+local function compound(n,d) return d==8 and (n==6 or n==12) end
+function M.mapRecords(records,top,den,header,variation)
+    local q,section,within=0,"",0
+    local bpm=tonumber(header:match("BPM:%s*([%d.]+)"))
+    local swing=tonumber(header:match("Swing:%s*([%d.]+)"))
+    local key=header:match("Key:%s*([A-G][#b]?)") or "C"
+    local map,seen={},{}
+    local previous
+    assert(top>0 and den>0,"Invalid meter")
+    for _,rec in ipairs(records) do
+        local token=rec[4]
+        if token:sub(1,1)=="{" then
+            rec.sectionTick=q*960
+            local k=token:match("[Kk]ey:%s*([A-G][#b]?)")
+            local tempo=token:match("BPM:%s*([%d.]+)")
+            if k then key=k elseif tempo then bpm=tonumber(tempo)
+            else section=token:gsub('[{}$"]','');within=0 end
+        elseif rec[1]==0 and token:sub(1,1)=="=" then
+            local field,value=kind(token:sub(2))
+            rec.commandQN=q
+            assert(not seen[field] or seen[field]==value,"Conflicting "..field.." directives before measure "..(#map+1))
+            seen[field]=value
+            if field=="meter" then
+                local a,b=value:match("(%d+)/(%d+)")
+                top,den=tonumber(a),tonumber(b)
+            elseif field=="tempo" then bpm=value
+            elseif field=="swing" then swing=value
+            elseif field=="key" then key=value end
+        else
+            local span=tonumber(rec[2])
+            assert(span and span>=1 and span<=512 and span%1==0,"Invalid measure count")
+            local len=compound(top,den) and top//3 or top*4/den
+            rec[3]=top*4/den*960*span
+            for j=1,span do
+                within=within+1
+                local sig=top.."/"..den
+                local m={number=#map+1,startQN=q,endQN=q+len,top=top,den=den,section=section,
+                    sectionBar=within,key=key,bpm=bpm,swing=swing,signature=sig~=previous or nil}
+                map[#map+1]=m
+                if j==1 then rec._bar=m end
+                previous=sig;q=q+len
+            end
+            seen={}
+        end
+    end
+    assert(not next(seen),"Add a measure after the last directive")
+    -- Keep the existing A-D stretch rule, counting measures instead of
+    -- dividing elapsed quarter notes by sixteen. Repeated titles restart.
+    if variation then
+        local first=1
+        while first<=#map do
+            local last=first
+            while map[last+1] and map[last+1].sectionBar~=1 do last=last+1 end
+            local count=math.ceil((last-first+1)/4)
+            for i=first,last do
+                local phrase=math.floor((i-first)/4)
+                map[i].phrase=phrase+1
+                map[i].variation=string.char(65+variation(phrase,count))
+            end
+            first=last+1
+        end
+    end
+    return map
+end
+function M.markMapped(events)
+    local group,last={},nil
+    local function flush()
+        if last then
+            M.markRhythm(group,last.top,last.den,false)
+            if compound(last.top,last.den) then
+                -- Each written eighth occupies one third of a project quarter.
+                for _,e in ipairs(group) do
+                    e[3]=e[3]*2/3
+                    e.pushScale=2/3
+                end
+            end
+            for _,e in ipairs(group) do
+                if e.rh then
+                    if last.signature then e.signature=last end
+                    break
+                end
+            end
+        end
+    end
+    for _,e in ipairs(events) do
+        if e._bar~=last then flush();last=e._bar;group={} end
+        if last then group[#group+1]=e end
+        e._bar=nil
+    end
+    flush()
+end
+-- Written durations are measured in quarter notes. Keep the identity of
+-- every non-binary division until its last child is known.
+local function symbol(q)
+    for n=0,5 do
+        local d=4/2^n
+        if math.abs(q-d)<1e-7 then return n,0 end
+        if math.abs(q-d*1.5)<1e-7 then return n,1 end
+    end
+    return -1,0
+end
+function M.splitRhythm(parent,parts,total,span)
+    if total<=0 or span<=0 then return end
+    local outer=parent._written
+    local written=outer and outer.q or span
+    local chain=outer and outer.chain or {}
+    local unit=written/total
+    -- An ordinary division in 6/8, for example, needs no triplet.
+    if symbol(unit)<0 and total>=2 and total<=63 and total%1==0 then
+        local base=written
+        while base>=1/16 and math.abs(base-math.floor(base+.5))>1e-7 do base=base*2;if base>256 then break end end
+        base=math.floor(base+.5)
+        while base>0 and base%2==0 do base=base/2 end
+        if base>0 and base<total then
+            while base*2<=total do base=base*2 end
+            if symbol(written/base)>=0 and base~=total then
+                unit=written/base
+                chain={table.unpack(chain)}
+                chain[#chain+1]={count=math.floor(total)}
+            end
+        end
+    end
+    for _,p in ipairs(parts) do
+        p._written={q=unit*tonumber(p[2]),chain=chain}
+    end
+end
+-- Shared payload for SVG and native rendering:
+-- symbol, flags (dot, rest, beam from left, divided bar, tie),
+-- up to three nested bracket levels (count*4 + start/end), fallback ratio.
+function M.markRhythm(events,top,den,chart)
+    local bar=top*4/den
+    if bar<=0 then return end
+    local unit=(den==8 and top>=6 and top%3==0) and 1.5 or math.min(1,4/den)
+    local cursor,prev,beat,last=0,nil,nil,nil
+    local list={}
+    for _,e in ipairs(events) do
+        local q=chart and e.length*bar or e[3]/960
+        if q>0 then
+            local w=e._written
+            local chain=w and w.chain or {}
+            local n,dot=symbol(w and w.q or q)
+            if #chain>3 then n=-1;chain={} end
+            local token=chart and e.num or e[4]
+            local rest=token=="-" or token=="r" or token=="R" or token=="Rest"
+            local pos=cursor%bar
+            local b=math.floor((cursor+1e-7)/bar)*1024+math.floor(((cursor+1e-7)%bar)/unit)
+            local flags=dot+(rest and 2 or 0)+((q<bar-1e-7 or (pos>1e-7 and bar-pos>1e-7)) and 8 or 0)+(e.tie and 16 or 0)
+            if n>=3 and not rest and prev and prev[1]>=3 and prev[2]&2==0 and
+                last==chain[#chain] and (beat==b or last~=nil) then flags=flags|4 end
+            local a,d=0,0
+            if n<0 then
+                for k=1,1024 do
+                    local x=q/bar*k
+                    if math.abs(x-math.floor(x+.5))<1e-6 then a,d=math.floor(x+.5),k;break end
+                end
+            end
+            e.rh={n,flags,0,0,0,a,d}
+            list[#list+1]={e.rh,chain}
+            prev,beat,last=e.rh,b,chain[#chain]
+            cursor=cursor+q
+        end
+        e._written=nil
+    end
+    for i,v in ipairs(list) do
+        for j,g in ipairs(v[2]) do
+            local start=not list[i-1] or list[i-1][2][j]~=g
+            local finish=not list[i+1] or list[i+1][2][j]~=g
+            v[1][2+j]=g.count*4+(start and 1 or 0)+(finish and 2 or 0)
+        end
+    end
+end
+
 local function json(x)
     if type(x)=="string" then
         return '"'..x:gsub('[%z\1-\31"\\<>&]',function(c) return ("\\u%04x"):format(c:byte()) end)..'"'
@@ -26,6 +255,7 @@ local template=[====[<!doctype html>
 aside{position:fixed;width:270px;inset:0 auto 0 0;overflow:auto;background:white;padding:22px}
 h1{font:700 21px Nunito;margin:0 0 16px}h2{font-size:11px;letter-spacing:1.5px;text-transform:uppercase;color:#346963;margin:20px 0 10px}
 label{display:flex;align-items:center;justify-content:space-between;margin:8px 0;gap:4px}
+#chordMode{display:block}#mode{display:block;box-sizing:border-box;width:100%;min-width:0;margin-top:5px}#playerSetting{min-width:0;max-width:75%}
 select,input,button{font:inherit;border:1px solid #bccbc9;border-radius:6px;padding:5px;background:white;color:inherit;accent-color:#10675d}
 input[type=number]{width:66px}button{cursor:pointer;padding:8px;width:100%;margin-top:6px}
 button:hover{background:#edf6f4}button.primary{background:#11685d;color:white;border:0}
@@ -41,7 +271,10 @@ svg{width:100%;height:auto;display:block}small,#info{line-height:1.45;display:bl
 <div id="info"></div><div id="notice"></div>
 <form id="settings" onsubmit="return false">
 <h2>Notation</h2>
-<label>Chords<select id="mode"><option value="num">Numbers</option><option value="letter">Letters</option></select></label>
+<label id="chordMode">Chords<select id="mode"><option value="num">Numbers</option><option value="letter">Letters · Absolute</option><option value="relative">Letters · Relative (C)</option><option value="preferred">Letters · Specific key</option></select></label>
+<label id="playerRow">Setting<select id="playerSetting"></select></label>
+<label>Bass notes only<input id="bassOnly" type="checkbox"></label>
+<label id="keyRow">Preferred key<select id="preferredKey"></select></label>
 <label>Minor<select id="minor"><option value="-">6-</option><option value="m">6m</option></select></label>
 <label>Row guides<select id="guide"><option>Dotted</option><option>Solid</option><option>None</option></select></label>
 <label>Include Chart Notes<input id="showNotes" type="checkbox"></label>
@@ -83,12 +316,73 @@ if(song.link){
   const url=new URL(location.href);url.hash='n2n-check';url.searchParams.set('n2n',Date.now());
   probe.started=Date.now();probe.src=url.href;document.body.append(probe);
  }
- setInterval(checkPage,5000);
+ setInterval(checkPage,2000);
+ window.addEventListener("focus",checkPage);
  document.addEventListener('visibilitychange',checkPage);
 }
 document.title=song.title+' | N2N';
 $('mode').value=song.letters?'letter':'num';
 $('minor').value=song.letters?'m':'-';
+const sharpNames='C C# D D# E F F# G G# A A# B'.split(' ');
+const flatNames='C Db D Eb E F Gb G Ab A Bb B'.split(' ');
+for(const k of 'C C# Db D D# Eb E F F# Gb G G# Ab A A# Bb B'.split(' ')){
+ $('preferredKey').add(new Option(accidental(k),k))
+}
+$('preferredKey').value=song.preferredKey||'G';
+const players=song.players||[],groups=new Map(),byId=new Map(),manual=new Map();
+const modeEl=$('mode'),setting=$('playerSetting'),bassOnly=$('bassOnly');
+for(const p of players){
+ const variable=p.group!=='Project'&&['gCap','uCap','uGC','delta'].includes(p.player);
+ const id='player-'+(variable?p.player:p.uid);
+ if(variable){
+  if(!manual.has(id))manual.set(id,[]);
+  manual.get(id).push(p)
+ }
+ if(byId.has(id))continue;
+ byId.set(id,p);
+ if(!groups.has(p.group)){
+  const opt=document.createElement('optgroup');opt.label=p.group;modeEl.append(opt);groups.set(p.group,opt)
+ }
+ const name=variable?({gCap:'Guitar · Specify capo',uCap:'Ukulele · Specify capo',uGC:'Ukulele · Guitar shapes with capo',delta:'Transpose by semitones'})[p.player]:p.name+' — '+accidental(p.selection_label)+(p.bass?' · Bass only':'');
+ groups.get(p.group).append(new Option(name,id))
+}
+function setPlayer(value){
+ const options=manual.get(modeEl.value);
+ setting.replaceChildren();
+ if(options){
+  for(const p of options)setting.add(new Option((p.player==='delta'?'Shift ':'Capo ')+p.arg+' · '+accidental(p.selection_label),p.arg));
+  setting.value=value||'0';if(!setting.value)setting.selectedIndex=0
+ }
+ $('playerRow').style.display=options?'':'none'
+}
+function player(){
+ const list=manual.get(modeEl.value);
+ return list?list.find(v=>String(v.arg)===setting.value):byId.get(modeEl.value)
+}
+modeEl.addEventListener('change',()=>{setPlayer();bassOnly.checked=!!player()?.bass});
+function displayKey(){
+ return player()?.selection_label||(modeEl.value==='relative'?'C':modeEl.value==='preferred'?$('preferredKey').value:song.key)
+}
+function pc(k){return Math.max(sharpNames.indexOf(k),flatNames.indexOf(k),0)}
+function writtenKey(k){
+ if(modeEl.value==='relative')return 'C';
+ if(!k||k===song.key)return displayKey();
+ if(modeEl.value==='letter'||modeEl.value==='num')return k;
+ const n=(pc(displayKey())+pc(k)-pc(song.key)+12)%12;
+ return ([1,3,8,10].includes(n)||n===6&&displayKey().includes('b')?flatNames:sharpNames)[n]
+}
+function chordLabel(e){
+ let raw=e.num;
+ if(bassOnly.checked)raw=raw.match(/\/([b#]?[1-7])$/)?.[1]||raw.match(/^[b#]?[1-7]/)?.[0]||raw;
+ if(modeEl.value==='num')return raw;
+ if(modeEl.value==='letter'&&!bassOnly.checked)return e.letter;
+ const key=writtenKey(e.key),shift=pc(key);
+ return raw.replace(/(^|\/)([b#]?)([1-7])/g,(_,lead,acc,d)=>{
+  const n=(shift+[0,0,2,4,5,7,9,11][d]+(acc==='b'?-1:acc==='#'?1:0)+12)%12;
+  const names=acc==='b'||(!acc&&(key.endsWith('b')||key==='F'))?flatNames:sharpNames;
+  return lead+names[n]
+ })
+}
 const ns='http://www.w3.org/2000/svg',ctx=document.createElement('canvas').getContext('2d');
 const width=(s,p)=>{ctx.font='700 '+p+'px Nunito, sans-serif';return ctx.measureText(s).width};
 function el(parent,name,attrs={},value){
@@ -110,38 +404,36 @@ function glyph(i,x,y,h=18){
  const ax=a+((i>=1&&i<=5)?6.15:w/2),ay=b+(center?v/2:v-5.32);
  el(svg,'path',{d,transform:'translate('+x+' '+y+') scale('+scale+') translate('+(-ax)+' '+(-ay)+') '+tr})
 }
+function depthOf(bar){
+ let d=0;
+ for(const e of bar)if(e.rh)for(let j=2;j<5;j++)if(e.rh[j])d=Math.max(d,j-1)
+ return d
+}
 function rhythm(notes,xs,y,p){
  const scale=Math.min(1,p/18),height=18*scale;
- let beat=0;
- // For an equal division, derive the note value from the nearest lower power of two.
- const count=notes.length,normal=2**Math.floor(Math.log2(count));
- const tuplet=normal!==count&&song.top===4&&song.den===4&&count<=15&&notes.every(e=>Math.abs(e.length-1/count)<1e-7);
  const spec=notes.map((e,i)=>{
-  const q=tuplet?4/normal:e.length*song.top*4/song.den;
-  let n=-1,dot=false;
-  for(let j=0;j<=5;j++){
-   const len=4/(2**j);
-   if(Math.abs(q-len)<1e-6){n=j;break}
-   if(Math.abs(q-len*1.5)<1e-6){n=j;dot=true;break}
-  }
-  const a={n,dot,x:xs[i],start:beat,rest:/^(-|r|R)$/.test(e.num)};beat+=q;return a
+  const [n,flags]=e.rh;
+  return {n,dot:flags&1,x:xs[i],rest:flags&2,join:flags&4}
  });
- if(spec.some(a=>a.n<0)){
-  warnings.add('Unusual divisions are labeled as fractions of a bar. Check tuplets before performance.');
-  notes.forEach((e,i)=>{
-   let label=(100*e.length).toFixed(1)+'%';
-   for(let d=2;d<=1024;d++)if(Math.abs(e.length*d-Math.round(e.length*d))<1e-6){label=Math.round(e.length*d)+'/'+d;break}
-   text(xs[i],y,label,9,'middle',16)
-  });return
+ const depth=depthOf(notes);
+ for(let level=0;level<depth;level++)for(let i=0;i<notes.length;i++){
+  const code=notes[i].rh[level+2];if(!(code&1))continue;
+  let j=i;while(j+1<notes.length&&!(notes[j].rh[level+2]&2))j++;
+  const a=xs[i]-2,b=xs[j]+3,c=(a+b)/2,t=y-16*scale-5-(depth-1-level)*10;
+  const mark=String(code>>2),pad=mark.length*3+2;
+  if(c-a>pad+1){
+   line(a,t,a,t+3,.75);line(a,t,c-pad,t,.75);line(c+pad,t,b,t,.75);line(b,t,b,t+3,.75)
+  }
+  text(c,t+3,mark,9,'middle').setAttribute('data-tuplet',mark)
  }
- if(tuplet){
-  const a=xs[0]-2,b=xs[count-1]+3,c=(a+b)/2,t=y-16*scale-4;
-  line(a,t,a,t+3,.75);line(a,t,c-6,t,.75);line(c+6,t,b,t,.75);line(b,t,b,t+3,.75);
-  text(c,t+3,String(count),9,'middle');
- }
- const unit=song.den===8&&song.top%3===0?1.5:1;
- const join=(i,j)=>spec[i]&&spec[j]&&[i,j].every(k=>spec[k].n>=3&&!spec[k].rest)&&Math.floor((spec[i].start+1e-6)/unit)===Math.floor((spec[j].start+1e-6)/unit);
+ const join=(i,j)=>!!(spec[i]&&spec[j]&&spec[j].join);
  spec.forEach(({n,x,dot,rest},i)=>{
+  if(n<0){
+   const a=notes[i].rh;
+   const label=a[6]?a[5]+'/'+a[6]:(100*notes[i].length).toFixed(1)+'%';
+   text(x,y,label,9,'middle',16);
+   warnings.add('Individual unsupported durations are shown as fractions of a bar.');return
+  }
   const left=join(i-1,i),right=join(i,i+1);
   if(left||right){
    glyph(13,x,y,height);const stem=x+2.05*scale,top=y-16*scale;
@@ -166,18 +458,37 @@ function chartPosition(map,t){
  const a=map[low],b=map[high];
  return a.x+(b.x-a.x)*Math.max(0,Math.min(1,(t-a.t)/(b.t-a.t)))
 }
+// Keep musical input and browser preference keys in their original spelling.
+function accidental(s){return String(s).replace(/b/g,'♭').replace(/#/g,'♯')}
+function chordParts(s){
+ const m=String(s).match(/^(~?(?:2?[tT]<|<\.|<<|<)?)([b#♭♯]?[1-7]|[A-G][b#♭♯]?)([^/]*)(\/.*)?$/);
+ if(!m)return [s,'',''];
+ const quality=m[3],at=quality.search(/[0-9b#♭♯⁷]/);
+ return [m[1]+accidental(m[2])+(at<0?quality:quality.slice(0,at)),
+   at<0?'':accidental(quality.slice(at)),accidental(m[4]||'')];
+}
+function chordWidth(parts,p){return width(parts[0],p)+width(parts[1],p*.72)+width(parts[2],p)}
+function drawChord(x,y,parts,p){
+ const node=el(svg,'text',{x,y,'font-size':p});
+ el(node,'tspan',{},parts[0]);
+ if(parts[1])el(node,'tspan',{'font-size':p*.72,dy:-.235*p},parts[1]);
+ if(parts[2])el(node,'tspan',{dy:parts[1] ? .235*p : 0},parts[2]);
+ return node
+}
 function drawBar(bar,x,y,w,pt,min,origin=x,scale=1){
+ const meter=bar[0].meter||song;
+ const pulseCount=meter.den===8&&(meter.top===6||meter.top===12)?meter.top/3:meter.top;
  const labels=bar.map(e=>{
-  let s=e[$('mode').value];
+  let s=chordLabel(e);
   if($('minor').value==='-')s=s.replace(/^([#b]?[1-7]|[A-G][b#]?)m(?!aj)/,'$1-');
-  return (e.tie?'~':'')+e.push+s
+  return chordParts((e.tie?'~':'')+e.push+s)
  });
  const even=bar.every(e=>Math.abs(e.length-1/bar.length)<1e-7);
- const bullets=!even&&bar.every(e=>Math.abs(e.length*song.top-Math.round(e.length*song.top))<1e-6)&&song.top<=6;
- const notes=bar.length>1&&!bullets&&(!even||bar.length>2);
- const sizes=p=>labels.map((s,i)=>Math.max(width(s,p),notes?13:0,bullets?Math.round(bar[i].length*song.top)*9:0));
+ const bullets=!depthOf(bar)&&!even&&bar.every(e=>Math.abs(e.length*meter.top-Math.round(e.length*meter.top))<1e-6)&&meter.top<=6;
+ const notes=depthOf(bar)>0||bar.length>1&&!bullets&&(!even||bar.length>2);
+ const sizes=p=>labels.map((s,i)=>Math.max(chordWidth(s,p),notes?12:0,bullets?Math.round(bar[i].length*meter.top)*9:0));
  const sum=a=>a.reduce((s,x)=>s+x,0);
- let p=pt,cell=sizes(p),gap=4;
+ let p=pt,cell=sizes(p),gap=bar.length>=6?3:4;
  while(p>min&&sum(cell)+(cell.length-1)*gap>w){p--;cell=sizes(p)}
  if(sum(cell)+(cell.length-1)*gap>w){
   warnings.add('A dense measure was compressed. Try fewer bars per line.');
@@ -199,10 +510,10 @@ function drawBar(bar,x,y,w,pt,min,origin=x,scale=1){
    prevEnd=start+cell[i]*scale;
    elapsed+=e.length
   }
-  const s=labels[i],cx=pos+width(s,p)/2;
-  centers.push(cx);e.node=text(pos,y,s,p);end=pos+width(s,p);
-  if(e.change)text(pos,y-(notes?pt+30:bullets?p+10:p+1),e.change,9,'start',cell[i]+free*e.length);
-  if(bullets)for(let d=0;d<Math.round(e.length*song.top);d++){
+  const s=labels[i],cx=pos+chordWidth(s,p)/2;
+  centers.push(cx);e.node=drawChord(pos,y,s,p);end=pos+chordWidth(s,p);
+  if(e.change)text(pos,y-(notes?pt+30+depthOf(bar)*10:bullets?p+10:p+1),e.change.replace(/(^|\s)([A-G][b#]?)(?=\s|$)/g,(_,space,k)=>space+accidental(writtenKey(k))),10,'start',bar.slice(i+1).some(v=>v.change)?cell[i]+free*e.length:x+w-pos);
+  if(bullets)for(let d=0;d<Math.round(e.length*meter.top);d++){
    const xx=pos+4+d*9;el(svg,'circle',{cx:xx,cy:y-p-1,r:1.5});end=Math.max(end,xx+1.5)
   }
   pos+=cell[i]+gap+free*e.length
@@ -210,7 +521,7 @@ function drawBar(bar,x,y,w,pt,min,origin=x,scale=1){
  if(map){
   map.push({t:1,x:box.x+box.w});
   box.positions=map;
-  box.edges=Array.from({length:song.top+1},(_,i)=>chartPosition(map,i/song.top))
+  box.edges=Array.from({length:pulseCount+1},(_,i)=>chartPosition(map,i/pulseCount))
  }
  if(notes)rhythm(bar,centers,y-pt-2,pt);
  if(bar.length>1)line(x-2,y+4,end+2,y+4,1.35)
@@ -272,6 +583,7 @@ function wrapNotes(source,available){
  return lines
 }
 function render(){
+ $('keyRow').style.display=$('mode').value==='preferred'?'':'none';
  warnings=new Set(song.warnings);
  const num=id=>{let e=$(id);return + (e.value=Math.max(+e.min,Math.min(+e.max,Math.round(+e.value))))};
  const bars=num('bars'),limit=num('lines'),min=Math.min(num('floor'),num('pt'));
@@ -290,6 +602,9 @@ function render(){
  });
  let pt=num('pt');
  const noteLines=hasNotes&&$('showNotes').checked?wrapNotes(song.chartNotes,W-86):[];
+ const instruction=player()?.note||(modeEl.value==='preferred'?'1 = '+accidental(displayKey()):'');
+ const playerNote=[instruction,bassOnly.checked?'Bass notes only':''].filter(Boolean).join(' · ');
+ if(playerNote)noteLines.unshift(...wrapNotes(playerNote,W-86));
  const chunks=[];
  // Keep room for at least one full music row after the last notes block.
  const maxNotes=Math.floor((H-150-90)/15);
@@ -297,7 +612,7 @@ function render(){
  const noteHeight=lines=>lines.length?15*lines.length+13:0;
  const space=H-150-noteHeight(noteLines);
  const height=r=>pt+(r.tall?29:15)+(r.bars.some(b=>b.some(e=>e.change))?10:0)
-   +(r.bars.some(b=>b.length>2&&(b.length&(b.length-1))!==0&&b.every(e=>Math.abs(e.length-1/b.length)<1e-7))?10:0);
+   +Math.max(0,...r.bars.map(depthOf))*10;
  const total=list=>list.reduce((n,r)=>n+height(r),0);
  const fit=$('fit').checked&&!rows.some(r=>r.br);
  if(fit&&!chunks.length){
@@ -327,7 +642,7 @@ function render(){
   if(!i)text(W/2,67,song.writer,11,'middle',W-84);
   const swing=(song.swing||'').trim();
   const swingLabel=/^\d+(?:\.\d+)?$/.test(swing)?swing+'%':swing||'—';
-  const columns=['Key:  '+song.key,'Time Sig:  '+song.top+'/'+song.den,
+  const columns=['Key:  '+accidental(displayKey()===song.key?song.key:song.key+' / chart '+displayKey()),'Time Sig:  '+song.top+'/'+song.den,
                  'Tempo:  '+(song.tempo?song.tempo+' BPM':'—'),'Swing:  '+swingLabel];
   const col=(W-74)/4;
   columns.forEach((s,j)=>text(37+col*(j+.5),header-11,s,11,'middle',col-8));
@@ -360,10 +675,25 @@ function render(){
    row.bars.forEach((bar,k)=>{
     const xx=97+k*bw;
     bar.box={svg,x:xx-6,y:y-(row.tall?pt+21:pt+3),w:bw-6,h:row.tall?pt+31:pt+13};
-    drawBar(bar,xx,y,bw-13,pt,min)
+    const m=bar[0].meter, pad=m?.signature?Math.min(22,bw*.18):0;
+    if(pad){
+     const size=Math.min(14,pad*.78,pt*.73);
+     const cy=y-pt*.4;
+     text(xx+pad*.38,cy-size*.16,String(m.top),size,'middle',pad*.82).setAttribute('data-meter',m.top+'/'+m.den);
+     text(xx+pad*.38,cy+size*.72,String(m.den),size,'middle',pad*.82)
+    }
+    // The signature is a prefix, outside musical time. Keep the full hit area,
+    // but give beat shading, interpolation and the progress line the same start.
+    const hitX=bar.box.x,hitWidth=bar.box.w;
+    if(pad&&song.studio){
+     bar.box.x=xx+pad;
+     bar.box.w=hitX+hitWidth-bar.box.x;
+     bar.box.hasSignature=true
+    }
+    drawBar(bar,xx+pad,y,bw-13-pad,pt,min)
     if(song.studio){
      const box=bar.box;
-     el(svg,'rect',{class:'liveMark barHit',x:box.x,y:box.y,width:box.w,height:box.h,
+     el(svg,'rect',{class:'liveMark barHit',x:hitX,y:box.y,width:hitWidth,height:box.h,
         fill:'none','data-bar':measureIndex,'aria-label':'Play bar '+(measureIndex+1)});
      measureIndex++
     }
@@ -376,11 +706,13 @@ function render(){
  $('notice').textContent=[...warnings].join(' ')
 }
 const prefs=['bars','lines','floor','pt','keep','balance','guide','abbr','paper'];
+if(song.studio)prefs.push('mode','preferredKey','playerSetting','bassOnly');
 function settings(write){
  try{
   const key='N2N.chart.preview.v1';
   const obj=write?{}:JSON.parse(localStorage.getItem(key)||'{}');
   for(const id of prefs){
+   if(!write&&id==='playerSetting')setPlayer(obj[id]);
    const el=$(id),field=el.type==='checkbox'?'checked':'value';
    if(write)obj[id]=el[field];else if(Object.hasOwn(obj,id))el[field]=obj[id]
   }
@@ -388,6 +720,9 @@ function settings(write){
  }catch(e){ /* Some browsers disable storage for local files. */ }
 }
 settings(false);
+if(!$('mode').value)$('mode').value='num';
+setPlayer(setting.value);
+if(!$('preferredKey').value)$('preferredKey').value='G';
 if(song.studio&&matchMedia('(max-width:520px)').matches)$('bars').value='2';
 let redrawLive;
 $('settings').onchange=()=>{render();settings(true);if(redrawLive)redrawLive()};
@@ -508,8 +843,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 </script></html>]====]
 local css=[====[
 @media screen{
-body.studio{--paper:#fff;--ink:#172629;--wash:#83c6bb;--beat:#ccefe9;--accent:#9c1425;--back:#e5ebed;--line:#00796e;--dock:#506070;background:var(--back);color:var(--ink);padding-bottom:155px}
-body.dark{--paper:#172329;--ink:#fff;--wash:#204843;--beat:#357269;--accent:#ffafac;--back:#0b1216;--line:#73ead5;--dock:#24353f}
+body.studio{--paper:#fff;--ink:#172629;--wash:#83c6bb;--beat:#ccefe9;--accent:N2N_WEB_accent;--back:#e5ebed;--line:N2N_WEB_line;--dock:N2N_WEB_dock;background:var(--back);color:var(--ink);padding-bottom:155px}
+body.dark{--paper:#172329;--ink:#fff;--wash:#204843;--beat:#357269;--accent:N2N_WEB_darkAccent;--back:#0b1216;--line:N2N_WEB_darkLine;--dock:#24353f}
 .studio main{margin:0 auto;padding:12px;max-width:1060px}
 .studio article{background:var(--paper);max-width:1010px}
 .studio article svg{fill:var(--ink)}
@@ -656,9 +991,14 @@ function studioView(){
  let visible=true,launchID=0,beatFill=null,lastBeat=-1;
  let active=-1,target=null,beatLine=null,barFill=null,activeDoc=null,prevSection=-1;
  const bars=[],events=[],jumps=[],buttons=[],sectionButtons=[];
- const barSeconds=60/Math.max(1,parseFloat(song.tempo)||100)*song.top*4/song.den;
+ let clock=0,bpm=parseFloat(song.tempo)||100;
  const pushes={'<':.5,'<<':.25,'t<':1/3,'2t<':2/3,'<.':.75};
- const colors={I:'#17625e',C:'#7d3733',V:'#314b71',B:'#6a507d',P:'#805116',O:'#375840','#':'#45464a'};
+ const colors=N2N_SECTION_PALETTE;
+ function sectionColor(name){
+  const key=name.trim().toLowerCase().replace(/[ _-]+/g,'');
+  const family=key.replace(/\d+$/,'');
+  return colors[key]||colors[family]||colors.else
+ }
  for(const [index,s] of sections.entries()){
   jumps.push(bars.length);
   const full=s.name||'Section '+(index+1),baseName=full.replace(/\s+\d+$/,'');
@@ -668,15 +1008,25 @@ function studioView(){
   const number=full.slice(baseName.length).trim()||suffix;
   const chip=button(chips,'sec'+index,(s.name||'Section '+(index+1))+' · Bar '+(bars.length+1),label+number,()=>launch(index,false));
   chip.dataset.name=full+(suffix?' '+suffix:'');
-  chip.style.background=colors[label[0]]||'#3f505d';sectionButtons.push(chip);
+  chip.style.background=sectionColor(full);sectionButtons.push(chip);
   for(const bar of s.bars){
-   const i=bars.length,beats=remote?song.times[i]:Array.from({length:song.top+1},(_,j)=>(i+j/song.top)*barSeconds);
-   bars.push({start:beats[0],beats,index,bar});
+   const m=bar[0].meter||song;
+   const i=bars.length;
+   const pulses=m.den===8&&(m.top===6||m.top===12)?m.top/3:m.top;
+   const qn=pulses===m.top?m.top*4/m.den:pulses;
+   const beats=remote?song.times[i]:[clock];
    let part=0;
    for(const e of bar){
-    const early=(pushes[e.push.toLowerCase()]||0)*barSeconds*song.den/(4*song.top);
-    events.push({start:remote?e.seconds:(i+part)*barSeconds-early,e});part+=e.length
+    if(e.tempo)bpm=e.tempo;
+    const pushScale=pulses===m.top?1:2/3;
+    const early=(pushes[e.push.toLowerCase()]||0)*pushScale*60/bpm;
+    events.push({start:remote?e.seconds:clock-early,e});
+    const stop=part+e.length;
+    while(!remote&&beats.length<=pulses&&beats.length/pulses<=stop+1e-8)
+     beats.push(clock+(beats.length/pulses-part)*qn*60/bpm);
+    clock+=e.length*qn*60/bpm;part=stop
    }
+   bars.push({start:beats[0],beats,index,bar});
   }
  }
  const end=bars.at(-1).beats.at(-1);
@@ -883,7 +1233,7 @@ function studioView(){
    beatFill.setAttribute('d',Number(shade.value)&&n>1?d:'');
    lastBeat=k;
   }
-  const x=box.x+3;
+  const x=box.x+(box.hasSignature?0:3);
   beatLine.setAttribute('x1',x);const progress=chartPosition(box.positions,(k+frac)/(cur.beats.length-1));
   beatLine.setAttribute('x2',Math.max(x,Math.min(box.x+box.w-3,progress)));
   if($('absolute').textContent!==String(i+1)){
@@ -1072,24 +1422,62 @@ function M.timeline(song,r)
     song.times={}
     for _,section in ipairs(song.sections) do
         for _,bar in ipairs(section.bars) do
+            local m=bar[1].meter or song
+            q=m.startQN or q
+            beat=compound(m.top,m.den) and 1/3 or 4/m.den
             local times={}
-            for b=0,song.top do times[#times+1]=r.TimeMap2_QNToTime(0,q+b*beat) end
+            local group=m.den==8 and (m.top==6 or m.top==12) and 3 or 1
+            for b=0,m.top,group do times[#times+1]=r.TimeMap2_QNToTime(0,q+b*beat) end
             song.times[#song.times+1]=times
             local part=0
             for _,e in ipairs(bar) do
-                local start=q+part*song.top*beat-(pushes[e.push:lower()] or 0)
+                local start=q+part*m.top*beat-(pushes[e.push:lower()] or 0)*(group==3 and 2/3 or 1)
                 e.seconds=r.TimeMap2_QNToTime(0,math.max(0,start))
                 part=part+e.length
             end
-            q=q+song.top*beat
+            q=q+m.top*beat
         end
     end
 end
+-- Export resolved colors so the webcast also works offline.
+local function webStyles()
+    local palette=require("numbers2notes_colors")
+    local sections={}
+    local function key(name) return (name:lower():gsub("[%s_-]","")) end
+    for name,rgb in pairs(palette.sections) do
+        sections[key(name)]=("#%02x%02x%02x"):format(table.unpack(rgb))
+    end
+    local aliases={i="Intro",["in"]="Intro",v="Verse",p="Pre-Chorus",pc="Pre-Chorus",
+        pre="Pre-Chorus",r="Ramp",c="Chorus",t="Turn",b="Bridge",m="Middle 8",
+        s="Solo",o="Outro",out="Outro",d="Drop",f="Fadeout",x="Breakdown",
+        ["1"]="User 1",["2"]="User 2",["3"]="User 3"}
+    for alias,name in pairs(aliases) do sections[alias]=sections[key(name)] end
+    local style=css:gsub("N2N_WEB_(%a+)",function(k)
+        return ("#%06x"):format(palette.webcast[k])
+    end)
+    return style, (studio:gsub("N2N_SECTION_PALETTE",function() return json(sections) end,1))
+end
 function M.html(song)
+    for _,section in ipairs(song.sections or {}) do
+        for _,bar in ipairs(section.bars or {}) do
+            if bar[1] and not bar[1].rh and song.top and song.den then
+                local even=true
+                for _,v in ipairs(bar) do if math.abs(v.length-1/#bar)>1e-7 then even=false end end
+                if even then
+                    local parts={}
+                    for i=1,#bar do parts[i]={0,1} end
+                    M.splitRhythm({},parts,#bar,song.top*4/song.den)
+                    for i,p in ipairs(parts) do bar[i]._written=p._written end
+                end
+                M.markRhythm(bar,song.top,song.den,true)
+            end
+        end
+    end
     local page=template
     if song.studio then
-        page=page:gsub("/%*STUDIO_STYLE%*/",function()return css end,1)
-        page=page:gsub("/%*STUDIO_VIEW%*/",function()return studio end,1)
+        local style,view=webStyles()
+        page=page:gsub("/%*STUDIO_STYLE%*/",function()return style end,1)
+        page=page:gsub("/%*STUDIO_VIEW%*/",function()return view end,1)
     end
     return (page:gsub('SONG_DATA',function() return json(song) end,1))
 end
@@ -1171,30 +1559,99 @@ local function reconnect(r,id)
         end
     end
 end
-function M.linked(r)
-    local id=session(r)
-    if id then reconnect(r,id) end
-    return not paused[id]
+-- Explicit opt-in also works before a page exists. Keep authorization on
+-- this machine, not in a project that might be opened on another computer.
+local requested,requestedPath={},{}
+local function requestKey(r)
+    local p=projectPath(r)
+    if p~="" then return "Auto_"..pageStamp(p),p end
 end
-function M.setLinked(r,enabled)
+local function selection(r,id)
+    if requested[id]==nil then
+        local k,p=requestKey(r)
+        local value=k and r.GetExtState and r.GetExtState(section,k) or ""
+        requested[id]=value:sub(3)==p and value:sub(1,1) or ""
+        requestedPath[id]=p
+    elseif requested[id]~="" and requestedPath[id]~=projectPath(r) then
+        local k,p=requestKey(r)
+        if k and r.SetExtState then
+            r.SetExtState(section,k,requested[id].."|"..p,true)
+            requestedPath[id]=p
+        end
+    end
+    return requested[id]
+end
+local function selectPage(r,id,value)
+    requested[id]=value
+    local k,p=requestKey(r)
+    requestedPath[id]=p
+    if k and r.SetExtState then r.SetExtState(section,k,value.."|"..p,true) end
+end
+local panelOptions={}
+function M.panelOption(r,field,value)
+    local id=session(r)
+    if not id then return false end
+    local path=projectPath(r)
+    local key="Option_"..field.."_"..pageStamp(path)
+    local state=panelOptions[id]
+    if not state then state={};panelOptions[id]=state end
+    local item=state[field]
+    if not item then
+        local saved=path~="" and r.GetExtState(section,key) or ""
+        local on=saved=="1|"..path
+        if field=="control" and saved=="" then
+            local mode=selection(r,id)
+            on=mode=="C" or (mode=="" and r.GetExtState("Numbers2Notes","AllowWebControl")=="1")
+        end
+        item={on=on,path=path}
+        state[field]=item
+    end
+    if value~=nil or item.path~=path then
+        if value~=nil then item.on=value end
+        item.path=path
+        if path~="" then r.SetExtState(section,key,(item.on and "1|" or "0|")..path,true) end
+    end
+    return item.on
+end
+function M.linked(r,control)
+    local id=session(r)
+    if not id then return false end
+    reconnect(r,id)
+    local mode=selection(r,id)
+    if paused[id] or mode=="0" then return false end
+    if control==nil then return true end
+    if mode=="C" or mode=="L" then return mode==(control and "C" or "L") end
+    return links[id..(control and "control" or "live")]~=nil
+end
+function M.setLinked(r,enabled,control)
     local id=session(r)
     if not id then return end
     reconnect(r,id)
     paused[id]=not enabled
+    if control~=nil then selectPage(r,id,enabled and (control and "C" or "L") or "0") end
     for _,v in pairs(links) do if v.id==id then remember(r,v) end end
 end
 function M.refresh(r,build)
     local id=session(r)
     if not id then return true end
     reconnect(r,id)
-    if paused[id] then return true end
-    local errors={}
+    local mode=selection(r,id)
+    if paused[id] or mode=="0" then return true end
+    local errors,count={},0
+    local selected=mode=="C" or mode=="L"
+    local operator=mode=="C"
+    local target=selected and id..(operator and "control" or "live")
+    local page=target and links[target]
+    if page and not read(page.path) then links[target]=nil;page=nil end
     for key,v in pairs(links) do
-        if id==v.id and (not v.project or v.project=="" or v.project==projectPath(r)) then
+        if id==v.id and (not v.remote or not selected or key==target) then
             local ok,err=pcall(function()
                 local song=build()
-                if v.shared and v.shared:match("%S") then
-                    song.chartNotes=(song.chartNotes:match("%S") and song.chartNotes.."\n\n" or "")..v.shared
+                local shared=song.sharedNotes
+                song.sharedNotes=nil
+                if shared==nil then shared=v.shared end
+                if shared and shared:match("%S") then
+                    song.chartNotes=(song.chartNotes:match("%S") and song.chartNotes.."\n\n" or "")..shared
                 end
                 song.remote,song.operator,song.studio=v.remote,v.operator,v.studio
                 song.link,song.revision,song.saveId=v.link,v.revision+1,v.saveId
@@ -1202,13 +1659,37 @@ function M.refresh(r,build)
                 local html=M.html(song)
                 assert(session(r)==id,"Project changed.")
                 write(v.path,html,v.bytes,r)
+                v.shared=shared
                 v.revision,v.bytes=song.revision,html
+                v.project=projectPath(r)
                 remember(r,v)
+                if v.remote then count=count+1 end
             end)
             if not ok then errors[#errors+1]=tostring(err) end
         end
     end
-    return #errors==0,table.concat(errors,"\n")
+    if target and not page then
+        local ok,err=pcall(function()
+            local path=M.webPath(r,operator)
+            local previous=read(path)
+            if previous then
+                local info=r.GetExtState(section,M.webName(operator))
+                local stamp=info:match("^[^|]+|%d+|%d+|[01]|(%d+)|")
+                assert(stamp==pageStamp(previous),"Webcast file changed externally. Use Save Webcast to confirm replacement.")
+            end
+            local song=build()
+            if song.sharedNotes and song.sharedNotes:match("%S") then
+                song.chartNotes=(song.chartNotes:match("%S") and song.chartNotes.."\n\n" or "")..song.sharedNotes
+            end
+            song.studio,song.remote,song.operator=true,true,operator
+            M.timeline(song,r)
+            assert(session(r)==id and read(path)==previous,"Webcast destination changed.")
+            M.export(song,r,true,true,false)
+            count=count+1
+        end)
+        if not ok then errors[#errors+1]=tostring(err) end
+    end
+    return #errors==0,table.concat(errors,"\n"),count
 end
 function M.webName(control)
     return control and "N2N-control.html" or "N2N-live.html"
@@ -1310,7 +1791,12 @@ function M.export(song,r,save,follow,backup)
     for k,v in pairs(links) do if v.path==path then links[k]=nil end end
     if id then
         local kind=song.remote and (song.operator and "control" or "live") or song.studio and "demo" or "print"
-        if song.remote then paused[id]=not follow end
+        if song.remote then
+            paused[id]=not follow
+            if selection(r,id)~="" then
+                selectPage(r,id,follow and (song.operator and "C" or "L") or "0")
+            end
+        end
         links[id..kind]={id=id,project=projectPath(r),shared=shared,path=path,bytes=html,link=song.link,revision=song.revision,saveId=song.saveId,
             remote=song.remote,operator=song.operator,studio=song.studio}
         remember(r,links[id..kind])

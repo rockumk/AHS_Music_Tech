@@ -1,12 +1,20 @@
 -- @description numbers2notes_gmem
--- @version 1.9.73
+-- @version 1.9.85
 -- @author Rock Kennedy
 -- @noindex
 -- @about
 --   # numbers2notes_gmem
 --   Numbers2Notes Support File.
 -- @changelog
---   + First version
+--   + Restore the rendered source tonic for Topline without an optional relative grid.
+--   + Preserve pattern meters in libraries and verified bank backups.
+--   + Include Cell FX inserts in pattern backups and publish separate guide intensities.
+--   + Publish section and pitch colors for sequencer displays.
+--   + Share section colors across Song and Sections views.
+--   + Fit track names and pattern grids to the resized Tracks panel.
+--   + Song view, occurrence highlighting and inventory recovery.
+--   + Route Cell FX and expansion sequencers separately from instrument banks.
+--   + Seek from the sequencer measure map and refresh guides on render.
 
 
 
@@ -23,6 +31,10 @@ do
 end
 
 local export = {}
+-- Core V2 derives the key from the JSFX basename and slider 5 (Instance ID).
+-- These are sequencer kinds, independent of the cue broadcast type numbers.
+local insertKinds={["cell-fx"]="CELLFX",["fx-5"]="FX5",["fx-6"]="FX6"}
+local songView={}
 local scan -- shared active-project inventory, assigned below
 local transfer_busy -- assigned after the two bulk transfer services are defined
 
@@ -83,6 +95,7 @@ end
 -- =========================================================
 -- 2. SEND CHORDS (Offset -0.0625 / 1/64th Note)
 -- =========================================================
+local guideSource
 function export.SendToGMEM(take, rel_tonic, modal_center, sink)
     local r = sink or reaper
     if not take or not r.ValidatePtr(take, "MediaItem_Take*") then return end
@@ -123,6 +136,12 @@ function export.SendToGMEM(take, rel_tonic, modal_center, sink)
     
     r.gmem_write(OFFSET, 1)
     r.gmem_write(OFFSET+4,(r.gmem_read(OFFSET+4)+1)%1000000)
+    if not r.guideCacheOnly and r.MIDI_GetHash then
+        local ok,hash=r.MIDI_GetHash(take,true,"")
+        if ok and hash~="" then
+            guideSource={take=take,project=r.EnumProjects(-1,""),hash=hash,rev=r.gmem_read(OFFSET+4),tonic=rel_tonic}
+        end
+    end
 end
 
 -- =========================================================
@@ -397,7 +416,37 @@ local function harmony_events(take,n,expanded)
     return events
 end
 
+-- Only F7/F8 knows the actual pitch space of the MIDI source. An absolute
+-- render uses the song tonic, a relative render uses C. The optional spectrum
+-- tracks and the user's currently open chart are not authoritative.
+local function source_tonic(take,writeTonic)
+    local r=reaper
+    if not (r.GetMediaItemTake_Item and r.GetSetMediaItemInfo_String and r.MIDI_GetHash) then return end
+    local item=r.GetMediaItemTake_Item(take)
+    if not item or r.GetActiveTake(item)~=take then return end
+    local info=r.GetSetMediaItemInfo_String
+    local ok,guid=info(item,"GUID","",false)
+    if not ok or not guid or guid=="" then return end
+    local _,owner=info(item,"P_EXT:N2N:RenderV1","",false)
+    if not owner or owner:match("^[^|]+")~=guid then return end
+    local valid,hash=r.MIDI_GetHash(take,true,"")
+    if not valid or not hash or hash=="" then return end
+    local tag="P_EXT:N2N:SourceTonicV1"
+    local prefix=guid.."|"..hash.."|"
+    local _,data=info(item,tag,"",false)
+    if writeTonic~=nil then
+        if not pc_names[writeTonic+1] then return end
+        local value=prefix..string.format("%d",writeTonic)
+        if data~=value then info(item,tag,value,true) end
+    elseif data and data:sub(1,#prefix)==prefix then
+        local pc=tonumber(data:sub(#prefix+1):match("^%d%d?$"))
+        if pc then return pc_names[pc+1] end
+    end
+end
+
 local function harmony_key(project,take,count)
+    local saved=source_tonic(take)
+    if saved then return saved end
     local r=reaper
     local grid=harmony_take(project,"15_1","N2N Rel. Bckgrd Grid")
     if grid then
@@ -544,16 +593,63 @@ do
         local delta=accidental=="#" and 1 or accidental=="b" and -1 or 0
         return (natural[tonumber(n)]+delta)%12,tonumber(n)+7*(delta+1)
     end
+    -- Read the rendered Numbers column of Harmony 0.18, independent of
+    -- the visible letter view. Use its original QN, never playback lookahead.
+    local function direct_chart(track)
+        if r.CountTrackMediaItems(track)~=1 then return end
+        local item=r.GetTrackMediaItem(track,0)
+        local take=r.GetActiveTake(item)
+        if not take or r.CountTakes(item)~=1 or
+           r.GetMediaSourceType(r.GetMediaItemTake_Source(take),"")~="N2NRULERDEMO" or
+           math.abs(r.GetMediaItemInfo_Value(item,"D_POSITION"))>1e-6 or
+           math.abs(r.GetMediaItemTakeInfo_Value(take,"D_STARTOFFS"))>1e-6 or
+           math.abs(r.GetMediaItemTakeInfo_Value(take,"D_PLAYRATE")-1)>1e-6 then return end
+        local ok,chunk=r.GetItemStateChunk(item,"",false)
+        if not ok then return end
+        local expected,rows,last=nil,0,0
+        local events={}
+        for line in chunk:gmatch("[^\r\n]+") do
+            if not expected then
+                expected=tonumber(line:match("^%s*CHART%s+(%d+)%s+1%s+1%s*$"))
+                if expected and (expected<1 or expected>8192) then return end
+            elseif line:match("^%s*ROW%s") then
+                local hex,a,b=line:match("^%s*ROW%s+%S+%s+%S+%s+(%x+)%s+(%S+)%s+(%S+)%s*$")
+                a,b=tonumber(a),tonumber(b)
+                if not hex or #hex~=384 or not a or not b or a<0 or a<last-1e-7 or b<=a or b>=1.1e7 then return end
+                rows,last=rows+1,b
+                local label=hex:sub(1,96):gsub("..",function(h)return string.char(tonumber(h,16)) end)
+                label=label:match("^[^%z]*"):gsub("♭","b"):gsub("♯","#")
+                if label~="Rest" and label~="-" then
+                    local root,ext,bass=label:match("^([#b]?[1-7])([^/%s]*)/?([#b]?[1-7]?)$")
+                    if not root then return end
+                    local pc,name=degree(root)
+                    local low=degree(bass=="" and root or bass)
+                    if not low then return end
+                    events[#events+1]={a,b,pc,low,name,suffix[alias[ext] or ext] or 0}
+                end
+            end
+        end
+        if rows==expected then return events end
+    end
     local function chart(project)
-        local track
+        local track,direct,duplicate
         for i=0,r.CountTracks(project)-1 do
             local t=r.GetTrack(project,i)
             local _,id=r.GetSetMediaTrackInfo_String(t,"P_EXT:N2N:ID","",false)
+            if select(2,r.GetSetMediaTrackInfo_String(t,"P_EXT:N2NDirectV1","",false))=="1" then
+                if direct then return {} end
+                direct=t
+            end
             if id=="1_1" or (id=="" and select(2,r.GetTrackName(t))=="N2N Nashville # Chart") then
-                if track then return {} end
+                if track then duplicate=true end
                 track=t
             end
         end
+        if direct then
+            local ok,rows=pcall(direct_chart,direct)
+            if ok and rows then return rows end
+        end
+        if duplicate then return {} end
         local events={}
         if track then
             for i=0,r.CountTrackMediaItems(track)-1 do
@@ -582,8 +678,17 @@ do
             if not take then return events end
             local ok,n=r.MIDI_CountEvts(take)
             if not ok or n<1 or n>24997 then return events end
-            local key=harmony_key(project,take,n)
-            local tonic=key and note_map[key]
+            local tonic
+            if guideSource and guideSource.project==project and guideSource.take==take and
+               r.gmem_read(3000000)==1 and r.gmem_read(3000004)==guideSource.rev and
+               r.gmem_read(3000002)==guideSource.tonic and r.gmem_read(3000001)==n then
+                local valid,hash=r.MIDI_GetHash(take,true,"")
+                if valid and hash==guideSource.hash then tonic=r.gmem_read(3000002) end
+            end
+            if not tonic then
+                local key=harmony_key(project,take,n)
+                tonic=key and note_map[key]
+            end
             if not tonic then return events end
             local groups={}
             for i=0,n-1 do
@@ -703,7 +808,7 @@ do
             return masks
         end
     end
-    local kinds={ARP=1,DRUM=2,STEP=3}
+    local kinds={ARP=1,DRUM=2,STEP=3,CELLFX=4,FX5=5,FX6=6}
     local function publish(project,inventory,keys,sig,now)
         local change=r.GetProjectStateChangeCount(project)
         local session=tonumber(r.GetExtState("N2N_CORE_DRAFT_V1","context"):match("^(%d+)/")) or 0
@@ -745,6 +850,10 @@ do
         write(BASE,rev)
         previous={project=project,change=change,sig=sig,session=session,rev=rev}
     end
+    function export.invalidateGuides()
+        previous={}
+        last_poll=-math.huge
+    end
     function export.PublishSequencerGuides(project,inventory,keys,sig,now)
         local ok,err=pcall(publish,project,inventory,keys,sig,now)
         if not ok then
@@ -761,8 +870,9 @@ function export.PublishSongForm(stretched_index, force, busy)
     if not force and now-last_poll < 0.25 then return end
     last_poll = now
     r.gmem_attach("N2N_Ecosystem_RSKennedy")
+    export.PublishDisplayColors(r)
     local project = r.EnumProjects(-1, "")
-    local regions, keys, spans = {}, {}, {}
+    local regions, keys, spans, gaps, labels = {}, {}, {}, {}, {}
     local _, markers, count = r.CountProjectMarkers(project)
     for i=0, markers+count-1 do
         local _, is_region, pos, finish, name = songRegionAt(project,i)
@@ -781,22 +891,36 @@ function export.PublishSongForm(stretched_index, force, busy)
         local a,b=region[1],region[2]
         if regions[i+1] then b=math.min(b,regions[i+1][1]) end
         local prior=spans[#spans]
-        if prior and a>prior[2]+1e-8 then add(prior[2],a,26,false) end
+        if prior and a>prior[2]+1e-8 then add(prior[2],a,26,false); gaps[#spans]=true end
+        local before=#spans
         local slot,variants=section_slot(region[3])
         if b>a+1e-8 then
             if variants then
-                local phrases=math.max(1,math.ceil((b-a-1e-8)/16))
+                -- A variation spans four real measures, including mixed meters.
+                -- Probe inside both edges to tolerate QN roundoff at bar lines.
+                local eps=math.min(1e-6,(b-a)/4)
+                local first=r.TimeMap_QNToMeasures(project,a+eps)
+                local last=r.TimeMap_QNToMeasures(project,b-eps)
+                local phrases=math.max(1,math.ceil((last-first+1)/4))
                 if phrases>FORM_MAX then return false,"Song form exceeds 4096 spans" end
+                local left=a
                 for p=0,phrases-1 do
-                    local v=stretched_index(p,phrases)
-                    add(a+p*16,math.min(b,a+(p+1)*16),slot+v,p>0)
+                    local right=b
+                    if p+1<phrases then
+                        right=select(2,r.TimeMap_GetMeasureInfo(project,first+4*(p+1)))
+                        if not right or right<=left or right>=b then return false,"Invalid measure boundary" end
+                    end
+                    add(left,right,slot+stretched_index(p,phrases),p>0)
+                    left=right
                 end
             else add(a,b,slot,false) end
         end
+        for j=before+1,#spans do labels[j]=region[3] end
         if #spans>FORM_MAX then return false,"Song form exceeds 4096 spans" end
     end
-    local inventory,counts=scan(project,force)
+    local inventory,counts=scan(project,force,true)
     if not inventory then return false,export.InventoryError end
+    songView={project=project,spans=spans,gaps=gaps,labels=labels}
     export.PlaybackInventory={project=project,tracks=inventory,counts=counts}
     for _,client in ipairs(inventory) do
         local id=client.id
@@ -810,7 +934,7 @@ function export.PublishSongForm(stretched_index, force, busy)
     for i=1,512 do if keys[i] then sig[#sig+1]=i..":"..keys[i] end end
     sig=table.concat(sig,"|")
     if not force and not busy then export.PublishSequencerGuides(project,inventory,keys,sig,now) end
-    if not force and sig==last_sig and project==last_project then return true,nil,spans end
+    if sig==last_sig and project==last_project and r.gmem_read(FORM_BASE)==0x4E324631 and r.gmem_read(FORM_BASE+1)==export.lastFormRevision then return true,nil,spans end
     local rev=math.floor(r.gmem_read(FORM_BASE+1)/2)*2+2
     r.gmem_write(FORM_BASE+1,rev-1)
     r.gmem_write(FORM_BASE,0x4E324631)
@@ -821,6 +945,7 @@ function export.PublishSongForm(stretched_index, force, busy)
         for j=1,3 do r.gmem_write(p+j-1,v[j]) end
     end
     r.gmem_write(FORM_BASE+1,rev)
+    export.lastFormRevision=rev
     last_sig,last_project=sig,project
     return true, nil, spans
 end
@@ -844,11 +969,13 @@ function export.RenderHarmony(take, tonic, center, cacheOnly)
     end
     if cacheOnly then
         if not sink then return end
+        sink.guideCacheOnly=true
         sink.gmem_attach=function()end
         sink.gmem_read=function(i)return frame.cells[i] or 0 end
     end
     export.SendToGMEM(take, tonic, center, sink)
     export.SendScaleToGMEM(take, tonic, sink)
+    if not cacheOnly then source_tonic(take,tonic) end
     return frame
 end
 
@@ -1014,6 +1141,18 @@ local DRUM_LIB, ARP_LIB, STEP_LIB=6200000,6400000,6800000
 local function valid_number(n,a,b)
     return type(n)=="number" and n==n and n>=a and n<=b
 end
+-- Low three bits are the old bar count. Eight base-six digits above
+-- them encode either unassigned or meters 2,3,4,6,12. Legacy counts work.
+local function pattern_bars(v,lo)
+    if not valid_number(v,0,13436927) or v%1~=0 or v%8<lo or v%8>4 then return false end
+    local tag=v//8
+    if tag==0 then return true end
+    for i=1,8 do
+        if tag%6==0 then return false end
+        tag=tag//6
+    end
+    return tag==0
+end
 local ARP_MODES = {[0]="Chords", [1]="Split", [2]="Bass"}
 -- Catalogues occupy the space after the sparse payload, inside each mailbox.
 -- Each mode: revision, count, then up to 100 records of 100 bytes (length + text).
@@ -1128,6 +1267,7 @@ local function service_pattern_library(LIB,is_arp)
             file:write(signature,"\n")
             local header={}
             for i=3,7 do header[#header+1]=r.gmem_read(LIB+i) end
+            header[1]=header[1]%16777216
             header[#header+1]=r.gmem_read(LIB+10)
             local n=math.max(0,math.min(16384,math.floor(r.gmem_read(LIB+9))))
             header[#header+1]=n
@@ -1171,8 +1311,9 @@ local function service_pattern_library(LIB,is_arp)
                 return out
             end
             local h=fields(lines[2],7)
+            if h[1]>=8 and r.gmem_read(LIB+3)<16777216 then error("Update this sequencer before loading a meter-aware library file.") end
             local n=h[7]
-            if not(valid_number(h[1],1,4) and h[1]%1==0 and ({[8]=true,[12]=true,[16]=true,[24]=true,[32]=true})[h[2]]
+            if not(pattern_bars(h[1],1) and ({[8]=true,[12]=true,[16]=true,[24]=true,[32]=true})[h[2]]
                 and valid_number(h[3],0,25) and valid_number(h[4],0,100) and (h[5]==0 or h[5]==1)
                 and (h[6]==0 or h[6]==2) and valid_number(n,0,16384) and n%1==0 and #lines==n+2) then error("Invalid pattern header") end
             local rows={}
@@ -1284,6 +1425,9 @@ end
 -- presentation and musical roles. Unknown clients reserve slots but do
 -- not receive sequencer commands or transfers.
 local native_cache={}
+local refresh={nextTry=0}
+local view={song=true,page=1}
+
 local function invalidate_inventory()
     native_cache={}
 end
@@ -1301,7 +1445,7 @@ do
         local token,activation,generation,change,body=raw:match("^V2\t(%d+)\t(%d+)\t(%d+)\t(%-?%d+)\n(.*)END\n$")
         if not token or token=="0" or generation~=gen or tonumber(change)~=rev
             or (body~="" and (body:sub(-1)~="\n" or body:sub(1,1)=="\n" or body:find("\n\n",1,true))) then return end
-        local result,counts,components,seen={},{},{},{}
+        local result,counts,components,seen,inserts={},{},{},{},{}
         local t,n=nil,0
         local function add(kind,guid,fx,id)
             result[#result+1]={track=t.track,number=n,name=t.name,r=t.r,g=t.g,b=t.b,
@@ -1348,12 +1492,24 @@ do
                 components[#components+1]={number=n,track=t.track,fx=fx,guid=actual,id=id,
                     key=key,build=build,capabilities=caps,kind=kind}
                 counts[id]=(counts[id] or 0)+1
-                if kind then add(kind,actual,fx,id) end
+                if kind then add(kind,actual,fx,id)
+                elseif insertKinds[key] then
+                    -- Keep inserts out of the instrument mixer and Arp/Drum/Step
+                    -- bank transfers, even when hosted on the same track.
+                    inserts[#inserts+1]={number=n,track=t.track,fx=fx,guid=actual,id=id,
+                        kind=insertKinds[key],insert=true,name=t.name,r=t.r,g=t.g,b=t.b}
+                end
             end
         end
         finish()
         if n~=r.CountTracks(p) then return end
-        return {project=p,generation=gen,revision=rev,session=token,activation=activation,
+        local runtime=result
+        if #inserts>0 then
+            runtime={}
+            for _,v in ipairs(result) do runtime[#runtime+1]=v end
+            for _,v in ipairs(inserts) do runtime[#runtime+1]=v end
+        end
+        return {project=p,generation=gen,revision=rev,session=token,activation=activation,runtime=runtime,
             tracks=result,counts=counts,components=components,size=n}
     end
     local function matches(c)
@@ -1382,21 +1538,28 @@ do
             or rev~=r.GetProjectStateChangeCount(p) or gen~=get("generation") then return end
         return c
     end
-    scan=function(p,force)
+    scan=function(p,force,includeInserts)
         local c=read(p,force)
-        if not c and not force and p and p==reaper.EnumProjects(-1,"") and (reaper.GetPlayStateEx(p)&5)==0 then
-            c=read(p,true)
+        if not c and not force and p and p==reaper.EnumProjects(-1,"") then
+            -- Core skips automatic scans while playing. Only retry a stale
+            -- snapshot with Tracks visible, never force a scan while recording.
+            local now=reaper.time_precise()
+            local transport=reaper.GetPlayStateEx(p)
+            if (transport&5)==0 or ((transport&4)==0 and now<(refresh.visible or 0) and now>=refresh.nextTry) then
+                refresh.nextTry=now+1
+                c=read(p,true)
+            end
         end
         if not c then
             invalidate_inventory()
             export.PlaybackInventory=nil
             tracks,duplicate,identity_generation={},{},nil
-            export.InventoryError="Core inventory unavailable. Refresh or restart REAPER."
+            export.InventoryError="Waiting for Core"
             return
         end
         native_cache=c
         export.InventoryError=nil
-        return c.tracks,c.counts,c.generation
+        return includeInserts and c.runtime or c.tracks,c.counts,c.generation,c.runtime
     end
     function export.CheckInventory(project)
         return scan(project,false)~=nil
@@ -1455,23 +1618,34 @@ local function service_pending_arranger_play(project,now)
 end
 local function play_arranger_section(project, id, key, stamp, payload, stretched_index, seek_only)
     local r=reaper
-    if type(stretched_index)~="function" or payload~=math.floor(payload) or payload<3 or (payload>=237 and payload<240) or payload>251 then return end
+    -- Old clients send an integer. Song buttons include a one-based measure
+    -- in the fractional bits, preserving the tab and preroll in the integer.
+    local code=math.floor(payload)
+    local requested=(payload-code)*16384
+    if type(stretched_index)~="function" or requested%1~=0 or requested>8192 or code<3 or (code>=237 and code<240) or code>251 then return end
     if (r.GetPlayStateEx(project)&4)~=0 then arranger_play_failed(id,key,stamp,payload); return end
     if seek_only and r.GetPlayStateEx(project)~=0 then arranger_play_failed(id,key,stamp,payload); return end
-    local tab,preroll=math.floor(payload/3),payload%3
+    local tab,preroll=math.floor(code/3),code%3
     -- Rebuild from the active project's rendered regions before resolving the request.
-    if not export.PublishSongForm(stretched_index,true) or r.gmem_read(FORM_BASE+10+id)~=key then
+    local published,_,spans=export.PublishSongForm(stretched_index,true)
+    if not published or r.gmem_read(FORM_BASE+10+id)~=key then
         arranger_play_failed(id,key,stamp,payload)
         return
     end
     local pos=(r.GetPlayStateEx(project)&1)~=0 and r.GetPlayPositionEx(project) or r.GetCursorPositionEx(project)
     local q=r.TimeMap2_timeToQN(project,pos)
     local first,upcoming,current
-    local count=math.min(FORM_MAX,math.max(0,math.floor(r.gmem_read(FORM_BASE+2))))
-    for i=0,count-1 do
-        local p=FORM_BASE+1024+i*3
-        local a,b,t=r.gmem_read(p),r.gmem_read(p+1),r.gmem_read(p+2)
-        if t==tab then
+    -- Look up the same four-measure spans that drive the editor and audio.
+    -- A forced refresh may have changed the form owner since the last GUI tick.
+    if export.arrangerMeterMap then spans=export.arrangerMeterMap(spans,true) end
+    local requestedQN
+    if requested>0 then
+        requestedQN=select(2,r.TimeMap_GetMeasureInfo(project,requested-1))
+        if not requestedQN then arranger_play_failed(id,key,stamp,payload);return end
+    end
+    for _,span in ipairs(spans) do
+        local a,b,t=span[1],span[2],span[3]
+        if t==tab and (not requestedQN or math.abs(a-requestedQN)<1e-5) then
             first=first or a
             if q>=a-1e-8 and q<b-1e-8 then current=a;break end
             if a>=q-1e-8 and not upcoming then upcoming=a end
@@ -1483,9 +1657,12 @@ local function play_arranger_section(project, id, key, stamp, payload, stretched
         return
     end
     local target=r.TimeMap2_QNToTime(project,start)
+    -- Read the native downbeat in seconds, avoiding round trips at tempo changes.
+    local measure=requested>0 and requested-1 or r.TimeMap_QNToMeasures(project,start+1e-6)
+    local downbeat,qn=r.TimeMap_GetMeasureInfo(project,measure)
+    if downbeat and qn and math.abs(qn-start)<1e-5 then target=downbeat end
     if preroll>0 then
-        local _,measure=r.TimeMap2_timeToBeats(project,target)
-        target=r.TimeMap2_beatsToTime(project,0,math.max(0,measure-preroll))
+        target=r.TimeMap_GetMeasureInfo(project,math.max(0,measure-preroll))
     end
     target=math.max(0,target)
     if seek_only then
@@ -1521,10 +1698,10 @@ function export.ServiceArrangerUIRequests(stretched_index,panic)
             local key,stamp,payload=r.gmem_read(base),r.gmem_read(base+2),r.gmem_read(base+3)
             r.gmem_write(base+1,0)
             if (cmd==1 or cmd==2 or cmd==3 or cmd==4 or cmd==5 or cmd==6 or cmd==7 or cmd==8) and key>0 and key==r.gmem_read(REG_BASE+id) and math.abs(now-stamp)<2 then
-                local inventory,counts=scan(project,true)
+                local inventory,counts=scan(project,true,true)
                 if inventory and counts[id]==1 then
                     for _,t in ipairs(inventory) do
-                        if t.id==id and locate(t) then
+                        if t.id==id and not (cmd==1 and t.insert) and locate(t) then
                             if cmd==2 then raise=true
                             elseif cmd==3 then mix=true
                             elseif cmd==4 then play_arranger_section(project,id,key,stamp,payload,stretched_index)
@@ -1743,18 +1920,22 @@ function export.PublishTrackIdentity(force)
     local now=r.time_precise()
     local project=r.EnumProjects(-1,"")
     if not force and project==last_project_tracks then
-        if (r.GetPlayStateEx(project)&5)~=0 or now-identity_last_poll<1 then return end
+        if now-identity_last_poll<.35 then return end
+        if (r.GetPlayStateEx(project)&5)~=0 and now>=(refresh.visible or 0) then return end
     end
     local project_changed=project~=last_project_tracks
     identity_last_poll,last_project_tracks=now,project
     r.gmem_attach("N2N_Ecosystem_RSKennedy")
-    local inventory,counts,generation=scan(project,force)
+    local inventory,counts,generation,runtime=scan(project,force)
     if not inventory then return end
     if project and r.GetPlayStateEx(project)==0 then maintain_claims(now,inventory,counts,project) end
-    if not force and not project_changed and generation and generation==identity_generation then return end
+    -- Revisions can change names, colors or mixer visibility without
+    -- changing the registry generation.
+    if not force and not project_changed and generation and generation==identity_generation and refresh.snapshot==inventory then return end
+    refresh.snapshot=inventory
     tracks,duplicate,identity_generation=inventory,counts,generation
     local slots={}
-    for _,t in ipairs(tracks) do
+    for _,t in ipairs(runtime) do
         if t.id and t.id>=1 and t.id<=512 and duplicate[t.id]==1 then slots[t.id]=t end
     end
     -- Clear stale identities on the first scan and on project/track changes.
@@ -1768,11 +1949,49 @@ function export.PublishTrackIdentity(force)
     end
 end
 local groups={
-    {{1,4,"I",.2,1,1,11},{5,4,"V",.5,.7,1,36},{9,4,"P",.8,.5,1,48},{13,4,"C",1,.4,.4,60},{80,4,"T",1,.64,.25,15},{27,1,"U1",.55,.55,.55,27},{75,1,"D",.55,.55,.55,84},{77,1,"#",.7,.7,.7,86}},
-    {{26,1,"Def",.7,.7,.9,25},{32,4,"V",.5,.7,1,40},{36,4,"P",.8,.5,1,52},{40,4,"C",1,.4,.4,64},{17,4,"B",1,.9,.2,72},{28,1,"U2",.55,.55,.55,28},{76,1,"X",.55,.55,.55,85}},
-    {{44,4,"S",.2,.8,.3,76},{59,4,"V",.5,.7,1,44},{63,4,"P",.8,.5,1,56},{67,4,"C",1,.4,.4,68},{71,4,"O",.5,.8,.7,80},{29,1,"U3",.55,.55,.55,29},{78,1,"F",.55,.55,.55,87}}
+    {{1,4,"I",0,0,0,11},{5,4,"V",0,0,0,36},{9,4,"P",0,0,0,48},{13,4,"C",0,0,0,60},{80,4,"T",0,0,0,15},{27,1,"U1",0,0,0,27},{75,1,"D",0,0,0,84},{77,1,"#",0,0,0,86}},
+    {{26,1,"Def",0,0,0,25},{32,4,"V",0,0,0,40},{36,4,"P",0,0,0,52},{40,4,"C",0,0,0,64},{17,4,"B",0,0,0,72},{28,1,"U2",0,0,0,28},{76,1,"X",0,0,0,85}},
+    {{44,4,"S",0,0,0,76},{59,4,"V",0,0,0,44},{63,4,"P",0,0,0,56},{67,4,"C",0,0,0,68},{71,4,"O",0,0,0,80},{29,1,"U3",0,0,0,29},{78,1,"F",0,0,0,87}}
 }
 local names={{"Intro","Verse 1","Pre-Chorus 1","Chorus 1","Turn","User 1","Drop","Count-In"},{"Default","Verse 2","Pre-Chorus 2","Chorus 2","Bridge","User 2","Breakdown"},{"Solo","Verse 3","Pre-Chorus 3","Chorus 3","Outro","User 3","Fadeout"}}
+-- The empty slot matches its region. Populated patterns keep the bright treatment.
+do
+    local sections=require("numbers2notes_colors").sections
+    for row,list in ipairs(groups) do
+        for col,g in ipairs(list) do
+            local name=names[row][col]
+            local rgb=sections[name] or sections[name:gsub(" %d+$","")]
+            for i=1,3 do g[3+i]=rgb[i]/102 end
+        end
+    end
+end
+-- Display palette V1 between the last guide owner (6024102) and events (6025000).
+-- 1..12 are Harmony ink colors. 16+slot is the normal region fill, in 0xRRGGBB.
+do
+    local base,magic=6024200,0x4E324331
+    local palette=require("numbers2notes_colors")
+    local data={}
+    for i,key in ipairs({"1","b2","2","b3","3","4","b5","5","b6","6","b7","7"}) do
+        data[i]=palette.harmony.ink[key] or palette.reference[key]
+    end
+    local guides=palette.guides or {}
+    data[13],data[14]=guides.diatonic or 375,guides.chromatic or 575
+    for _,list in ipairs(groups) do
+        for _,g in ipairs(list) do
+            local packed=0
+            for channel=4,6 do packed=(packed<<8)|math.floor(g[channel]*102+.5) end
+            for v=0,g[2]-1 do data[16+g[1]+v]=packed end
+        end
+    end
+    local sent=false
+    function export.PublishDisplayColors(r)
+        if sent and r.gmem_read(base)==magic then return end
+        r.gmem_write(base,0)
+        for offset,rgb in pairs(data) do r.gmem_write(base+offset,rgb) end
+        r.gmem_write(base,magic)
+        sent=true
+    end
+end
 local function color(r,g,b,a)
     return reaper.ImGui_ColorConvertDouble4ToU32(r,g,b,a or 1)
 end
@@ -2042,6 +2261,83 @@ function export.InitTrackFonts(ctx, family, normal_size, small_size)
     track_fonts[percent]=font_at(normal_size*text_scale)
     track_small_fonts[percent]=font_at(math.min(12,small_size*(1+(percent-100)*.003)))
 end
+-- Preserve original region names and skip synthetic gaps when the meter
+-- publisher repositions A/B/C/D boundaries in a mixed-meter project.
+function export.SetTrackSongSpans(project,mapped)
+    if not mapped or songView.project~=project or songView.spans==mapped then return end
+    local old=songView
+    local i=1
+    local labels,gaps={},{}
+    for j,span in ipairs(mapped) do
+        while old.spans[i] and old.spans[i][2]<=span[1]+1e-7 do i=i+1 end
+        labels[j]=old.labels[i] or "MAIN"
+        gaps[j]=old.gaps[i]
+    end
+    songView={project=project,spans=mapped,gaps=gaps,labels=labels}
+end
+local function prepareSong(r)
+    local p=r.EnumProjects(-1,"")
+    local q=(r.GetPlayState()&5)~=0 and r.TimeMap2_timeToQN(p,r.GetPlayPosition())
+    if view.project~=p then view.page,view.lastLive,view.project=1,nil,p end
+    local list,live={}
+    if songView.project==p then
+        for i,span in ipairs(songView.spans) do
+            if not songView.gaps[i] then
+                list[#list+1]={tab=span[3],name=songView.labels[i]}
+                if q and q>=span[1] and q<span[2] then live=#list end
+            end
+        end
+    end
+    view.pages=math.max(1,math.ceil(#list/24))
+    if live and live~=view.lastLive then view.page=(live-1)//24+1 end
+    view.list,view.live,view.lastLive=list,live,live
+    view.page=math.min(view.page,view.pages)
+end
+local function songGrid(ctx,t,x,y,w,height,gap,known,bits,mx,my)
+    local r=reaper
+    local dl=r.ImGui_GetWindowDrawList(ctx)
+    local list=view.list
+    if #list==0 then
+        r.ImGui_DrawList_AddText(dl,x,y+3,0xAAAAAAFF,"No song sections. Render the chart or choose Sections.")
+        return
+    end
+    local start=(view.page-1)*24
+    local count=math.min(24,#list-start)
+    local rows=math.ceil(count/12)
+    local cols=math.ceil(count/rows)
+    local h=math.floor((height+gap)/rows)-gap
+    for i=0,count-1 do
+        local index=start+i+1
+        local slot=list[index].tab
+        local col=i%cols
+        local left=x+math.floor(col*(w+gap)/cols)
+        local right=x+math.floor((col+1)*(w+gap)/cols)-gap
+        local top=y+(i//cols)*(h+gap)
+        for row,gs in ipairs(groups) do
+            for gi,g in ipairs(gs) do
+                local v=slot-g[1]
+                if v>=0 and v<g[2] then
+                    local bit=(t.kind=="ARP" and g[1] or g[7])+v
+                    local filled=known and ((bits[bit//32] or 0)&(1<<(bit%32)))~=0
+                    local shade=filled and 1 or .4
+                    local key=g[3]
+                    if gi>=2 and gi<=4 then key=key..row end
+                    if slot==26 then key=list[index].name~="" and list[index].name or "MAIN" end
+                    local label=key..(g[2]==4 and " "..string.char(65+v) or "")
+                    local tw,th=r.ImGui_CalcTextSize(ctx,label)
+                    if tw>right-left-2 then label=slot==26 and "MAIN" or label:gsub(" ","");tw,th=r.ImGui_CalcTextSize(ctx,label) end
+                    r.ImGui_DrawList_AddRectFilled(dl,left,top,right,top+h,color(g[4]*shade,g[5]*shade,g[6]*shade))
+                    local ink=(g[4]*.299+g[5]*.587+g[6]*.114)*shade>.57 and 0x101010FF or 0xFFFFFFFF
+                    if tw<=right-left then r.ImGui_DrawList_AddText(dl,math.floor((left+right-tw)/2),math.floor(top+(h-th)/2),ink,label) end
+                    if index==view.live then playback_glow(ctx,left,top,right-left,h) end
+                    if mx>=left and mx<right and my>=top and my<top+h then
+                        view.hover={tab=slot,label=(slot==26 and list[index].name or names[row][gi])..(g[2]==4 and " "..string.char(65+v) or ""),populated=filled}
+                    end
+                end
+            end
+        end
+    end
+end
 local function pattern_grid(ctx,t,width,scale,gap)
     local r=reaper
     local dl=r.ImGui_GetWindowDrawList(ctx)
@@ -2051,11 +2347,20 @@ local function pattern_grid(ctx,t,width,scale,gap)
     local groupw=(width-6*gap)/6
     local lastw=groupw/2
     local h=math.floor(math.floor(10*scale+.5)*.75+.5)
+    r.gmem_attach("N2N_Ecosystem_RSKennedy")
     local known=t.id>=1 and t.id<=512 and duplicate[t.id]==1 and r.gmem_read(REG_BASE+t.id)>0 and r.TrackFX_GetEnabled(t.track,t.fx) and not r.TrackFX_GetOffline(t.track,t.fx)
     local bits={}
     if known then for i=0,3 do bits[i]=math.floor(r.gmem_read(INV_BASE+(t.id-1)*4+i)) end end
     local mx,my=r.ImGui_GetMousePos(ctx)
     local hovered
+    local grid_height=3*h+2*gap
+    if view.song then
+        local rows=math.max(1,math.ceil(math.min(24,#view.list-(view.page-1)*24)/12))
+        grid_height=rows*h+(rows-1)*gap
+        view.hover=nil
+        songGrid(ctx,t,x,y,width,grid_height,gap,known,bits,mx,my)
+        hovered=view.hover
+    else
     -- Read the shared requested song-form location for every track, even
     -- when its pattern is empty or inherited. Attach explicitly because other
     -- UI services may have changed the Lua script's current GMEM namespace.
@@ -2105,7 +2410,8 @@ local function pattern_grid(ctx,t,width,scale,gap)
             end
         end
     end
-    r.ImGui_InvisibleButton(ctx,"##pattern_grid",width,3*h+2*gap+math.max(0,math.floor(2*scale+.5)+2*math.floor(scale+.5)-2*gap))
+    end
+    r.ImGui_InvisibleButton(ctx,"##pattern_grid",width,grid_height+math.max(0,math.floor(2*scale+.5)+2*math.floor(scale+.5)-2*gap))
     if hovered and r.ImGui_IsItemHovered(ctx) then
         r.ImGui_SetTooltip(ctx,hovered.label..(not known and " (inventory unavailable)" or hovered.populated and " (populated)" or " (empty / inherited)").."\nClick to open pattern for editing")
         if r.ImGui_IsItemClicked(ctx,0) then
@@ -2219,7 +2525,7 @@ local function draw_synth_patch_menu(ctx,track,fx,family)
         r.ImGui_EndPopup(ctx)
     end
 end
-function export.DrawTracks(ctx,font,open_topline,ui_font)
+function export.DrawTracks(ctx,font,open_topline,ui_font,panel_bottom,requested_width)
     local r=reaper
     local percent=TRACK_SCALE_DEFAULT
     local main_x,main_y=r.ImGui_GetWindowPos(ctx)
@@ -2228,32 +2534,46 @@ function export.DrawTracks(ctx,font,open_topline,ui_font)
     local normal_font=ui_font or track_fonts[percent]
     local small_font=track_small_fonts[percent] or font
     local function px(n) return math.max(1,math.floor(n*scale+.5)) end
+    refresh.visible=r.time_precise()+.75
     export.PublishTrackIdentity(false)
     -- Match the Render Feedback tab's heading and 592 x 598 content area.
-    local panel_width,panel_height=592,598
+    --ZZ EDIT HERE  Tracks tab content width and total height, including footer.
+    local panel_width,panel_height=requested_width or 588,593
     local footer_height,footer_gap=22,5
     -- The original Render box is the TOTAL vertical budget, including footer.
     local list_height=panel_height-footer_height-footer_gap-4
     r.ImGui_Dummy(ctx,0,0)
-    r.ImGui_TextColored(ctx,0xE6E6E6FF,"Tracks:")
-    r.ImGui_SameLine(ctx)
-    local conflict_count=0
-    for id,n in pairs(duplicate) do if n>1 or id<1 or id>512 then conflict_count=conflict_count+1 end end
-    if export.InventoryError then
-        r.ImGui_TextColored(ctx,0xFF7777FF,export.InventoryError)
-    elseif conflict_count>0 then
-        r.ImGui_TextColored(ctx,0xFF7777FF,("%d ID conflict(s)"):format(conflict_count))
-    else
-        local visible_count=0
-        for _,t in ipairs(tracks) do if t.kind~="Other" or show_other_mixer_tracks then visible_count=visible_count+1 end end
-        r.ImGui_TextColored(ctx,0xA0E0A0FF,("%d tracks / instances | IDs OK"):format(visible_count))
+    r.ImGui_PushStyleVar(ctx,r.ImGui_StyleVar_FramePadding(),3,0)
+    r.ImGui_PushStyleVar(ctx,r.ImGui_StyleVar_ItemSpacing(),5,2)
+    for _,title in ipairs({"Song","Sections"}) do
+        local active=view.song==(title=="Song")
+        if active then r.ImGui_PushStyleColor(ctx,r.ImGui_Col_Button(),0x286650FF) end
+        if r.ImGui_SmallButton(ctx,title) then view.song=title=="Song";view.lastLive=nil end
+        if active then r.ImGui_PopStyleColor(ctx) end
+        r.ImGui_SameLine(ctx)
+    end
+    if view.song then
+        prepareSong(r)
+        if view.pages>1 then
+            if r.ImGui_SmallButton(ctx,"<##song") then view.page=math.max(1,view.page-1) end
+            r.ImGui_SameLine(ctx);r.ImGui_Text(ctx,view.page.."/"..view.pages);r.ImGui_SameLine(ctx)
+            if r.ImGui_SmallButton(ctx,">##song") then view.page=math.min(view.pages,view.page+1) end
+            r.ImGui_SameLine(ctx)
+        end
+    end
+    if r.ImGui_SmallButton(ctx,"Refresh") then
+        export.PublishTrackIdentity(true)
+        export.invalidateGuides()
     end
     r.ImGui_SameLine(ctx)
-    r.ImGui_PushStyleVar(ctx,r.ImGui_StyleVar_FramePadding(),2,0)
-    if r.ImGui_SmallButton(ctx,"Refresh") then export.PublishTrackIdentity(true) end
-    r.ImGui_PopStyleVar(ctx)
-    r.ImGui_SameLine(ctx)
     local changed,show=r.ImGui_Checkbox(ctx,"Other mixer tracks",show_other_mixer_tracks)
+    r.ImGui_SameLine(ctx)
+    local conflicts,count=0,0
+    for id,n in pairs(duplicate) do if n>1 or id<1 or id>512 then conflicts=conflicts+1 end end
+    for _,t in ipairs(tracks) do if t.kind~="Other" or show then count=count+1 end end
+    local warn=export.InventoryError or (conflicts>0 and conflicts.." ID conflict(s)")
+    r.ImGui_TextColored(ctx,warn and 0xFF8888FF or 0xA0E0A0FF,warn or (count.." rows"))
+    r.ImGui_PopStyleVar(ctx,2)
     if changed then
         show_other_mixer_tracks=show
         r.SetExtState("Numbers2Notes","TracksShowOtherMixerTracks",show and "1" or "0",true)
@@ -2277,6 +2597,9 @@ function export.DrawTracks(ctx,font,open_topline,ui_font)
     local max_header_width=0
     local border_flag=r.ImGui_ChildFlags_Borders and r.ImGui_ChildFlags_Borders()
         or r.ImGui_ChildFlags_Border and r.ImGui_ChildFlags_Border() or true
+    if panel_bottom then
+        list_height=math.max(60,panel_bottom-select(2,r.ImGui_GetCursorScreenPos(ctx))-footer_height-footer_gap-track_gap)
+    end
     local visible=r.ImGui_BeginChild(ctx,"##N2NTrackScroll",panel_width,list_height,border_flag,r.ImGui_WindowFlags_AlwaysVerticalScrollbar())
     if visible then
         -- Measure once at the child's starting cursor, not after the previous
@@ -2287,7 +2610,9 @@ function export.DrawTracks(ctx,font,open_topline,ui_font)
         local total=0
         for i,v in ipairs(header_widths) do actual_widths[i]=px(v); total=total+actual_widths[i] end
         -- Fit a narrower host viewport without letting the header overflow.
-        if total>max_header_width then
+        if total<max_header_width then
+            actual_widths[1]=actual_widths[1]+max_header_width-total
+        elseif total>max_header_width then
             local overflow=total-max_header_width
             for i=1,5 do
                 local reduction=math.min(overflow,math.max(0,actual_widths[i]-px(10)))
@@ -2313,11 +2638,11 @@ function export.DrawTracks(ctx,font,open_topline,ui_font)
                 r.ImGui_PushID(ctx,t.guid)
                 local label=("%d. %s"):format(t.number,t.name)
                 if r.ImGui_CalcTextSize(ctx,label)>namew-px(4) then
-                    while #label>0 and r.ImGui_CalcTextSize(ctx,label.."â€¦")>namew-px(4) do
+                    while #label>0 and r.ImGui_CalcTextSize(ctx,label.."…")>namew-px(4) do
                         local pos=utf8.offset(label,-1)
                         label=label:sub(1,(pos or #label)-1)
                     end
-                    label=label.."â€¦"
+                    label=label.."…"
                 end
                 local lum=t.r*.299+t.g*.587+t.b*.114
                 -- Entire header uses the track's color, including hover/press.
@@ -2394,8 +2719,8 @@ function export.DrawTracks(ctx,font,open_topline,ui_font)
                 r.ImGui_PopID(ctx)
             end
         end
-        r.ImGui_EndChild(ctx)
     end
+    r.ImGui_EndChild(ctx)
     r.ImGui_PopStyleColor(ctx)
     r.ImGui_PopStyleVar(ctx,4)
     if normal_font then r.ImGui_PopFont(ctx) end
@@ -2721,6 +3046,7 @@ function DB.safe_id(value)
     return v
 end
 function DB.kit(t)
+    if t.kind=="CELLFX" then return "Cell FX" end
     local fx=locate(t)
     if fx==nil then error("Drum Arranger no longer exists",0) end
     local _,name=reaper.TrackFX_GetFormattedParamValue(t.track,fx,9,"")
@@ -2784,15 +3110,50 @@ function DB.write_manual(path,data)
     if not ok then os.rename(old,path);error(why,0) end
     os.remove(old)
 end
-function DB.values(data,record)
+-- Cell FX banks contain one global/row record, then 84 sparse tab records.
+-- Every tab has six overrides, count, 128 modulation levels and sorted
+-- (index, effect value, probability, duration) tuples.
+function DB.cellValues(a,record,integer)
+    local function check(ok) if not ok then error("Invalid Cell FX pattern record "..record,0) end end
+    local function ranges(offset,limits)
+        for i,r in ipairs(limits) do check((offset==0 and record==-1 and i==5 and valid_number(a[5],0,100)) or integer(a[offset+i],r[1],r[2])) end
+    end
+    if record==-1 then
+        check(#a==167)
+        ranges(0,{{1,127},{0,25},{0,4},{1,4},{0,100},{0,1},{-50,60}})
+        local seen={}
+        for i=0,19 do
+            local off=7+i*8
+            ranges(off,{{0,1},{0,1},{0,19},{0,100},{-1,100},{0,256},{-50,60},{0,17}})
+            local id=a[off+3]
+            check(not seen[id] and (i>=7 or id==i))
+            seen[id]=true
+        end
+    else
+        check(integer(record,0,83) and #a>=135)
+        check(pattern_bars(a[1],0))
+        ranges(0,{{0,13436927},{-1,4},{-1,100},{-1,100},{0,1},{0,3},{0,2560}})
+        check(#a==135+4*a[7])
+        for i=8,135 do check(a[i]>=0 and a[i]<=1) end
+        local last=-1
+        for j=136,#a,4 do
+            check(integer(a[j],last+1,2559) and integer(a[j+1],0,127)
+                and integer(a[j+2],0,127) and integer(a[j+3],0,256))
+            last=a[j]
+        end
+    end
+    return a
+end
+function DB.values(data,record,cell)
     if type(data)~="string" or #data%8~=0 or #data>DB.maxvalues*8 then error("Invalid drum record size",0) end
     local a={}
     for i=1,#data,8 do
         local v=string.unpack("<d",data,i)
-        if not valid_number(v,-1000000,1000000) then error("Invalid number in drum record",0) end
+        if not valid_number(v,-1000000,(record>=0 and i==1) and 13436927 or 1000000) then error("Invalid number in drum record",0) end
         a[#a+1]=v
     end
     local function integer(v,lo,hi) return valid_number(v,lo,hi) and v%1==0 end
+    if cell then return DB.cellValues(a,record,integer) end
     if record==-1 then
         if #a<1417 or #a>35000 then error("Invalid drum settings record",0) end
         local ranges={{1,127},{0,25},{0,4},{1,4},{0,100},{1,128},{0,128},{0,1},{10,30}}
@@ -2810,7 +3171,7 @@ function DB.values(data,record)
         if pos~=#a+1 then error("Invalid trailing row settings",0) end
     else
         if #a<7 or not integer(a[7],0,16384) or #a~=7+a[7]*4 then error("Invalid drum section record",0) end
-        if not integer(a[1],0,4) or not integer(a[2],-1,4) or not valid_number(a[3],-1,25)
+        if not pattern_bars(a[1],0) or not integer(a[2],-1,4) or not valid_number(a[3],-1,25)
             or not valid_number(a[4],-1,100) or not integer(a[5],0,1) or not integer(a[6],0,3) then error("Invalid section settings",0) end
         local last=-1
         for i=8,#a,4 do
@@ -2822,7 +3183,7 @@ function DB.values(data,record)
     return a
 end
 function DB.pack_set(snapshot)
-    local sig=snapshot.t and snapshot.t.kind=="STEP" and "N2N_STEP_SET 1\n" or DB.setsig
+    local sig=snapshot.t and snapshot.t.kind=="CELLFX" and "N2N_CELL_SET 1\n" or snapshot.t and snapshot.t.kind=="STEP" and "N2N_STEP_SET 1\n" or DB.setsig
     local count=#snapshot.records
     if count==85 then sig=sig:gsub("1\n$","2\n")
     elseif count~=81 then error("Incomplete section bank",0) end
@@ -2830,18 +3191,19 @@ function DB.pack_set(snapshot)
     for i=1,count do out[#out+1]=string.pack("<s4",snapshot.records[i]) end
     return table.concat(out)
 end
-function DB.unpack_set(data,is_step)
-    local sig=is_step and "N2N_STEP_SET 1\n" or DB.setsig
+function DB.unpack_set(data,is_step,cell)
+    local sig=cell and "N2N_CELL_SET 1\n" or is_step and "N2N_STEP_SET 1\n" or DB.setsig
     local count=81
     local extended=sig:gsub("1\n$","2\n")
     if data:sub(1,#extended)==extended then sig,count=extended,85 end
     if data:sub(1,#sig)~=sig then error("Incorrect arranger pattern set format",0) end
     local kit,pos=string.unpack("<s4",data,#sig+1)
+    if cell and (count~=85 or kit~="Cell FX") then error("Invalid Cell FX bank",0) end
     if #kit>4096 then error("Invalid kit name",0) end
     local snapshot={kit=kit,records={}}
     for i=1,count do
         local blob;blob,pos=string.unpack("<s4",data,pos)
-        DB.values(blob,i-2)
+        DB.values(blob,i-2,cell)
         snapshot.records[i]=blob
     end
     if pos~=#data+1 then error("Unexpected data in drum pattern set",0) end
@@ -2935,7 +3297,11 @@ end
 function DB.send(session,op,record,blob)
     local r=reaper
     if r.gmem_read(DB.base)~=0 then error("Drum-set transfer mailbox is occupied",0) end
-    local values=blob and DB.values(blob,record) or nil
+    local values=blob and DB.values(blob,record,session.t.kind=="CELLFX") or nil
+    if op==1 then r.gmem_write(DB.base+11,0) end
+    if values and record>=0 and values[1]>=8 and not session.meterCapable then
+        error("Update this sequencer before restoring a meter-aware bank.",0)
+    end
     if values then for i,v in ipairs(values) do r.gmem_write(DB.data+i-1,v) end end
     r.gmem_write(DB.base+1,session.id);r.gmem_write(DB.base+2,session.key)
     r.gmem_write(DB.base+10,0) -- old JSFX reply without a capacity
@@ -3025,16 +3391,16 @@ function DB.begin(project,t,cmd,key)
 end
 function DB.advance(session)
     local r=reaper
-    if not DB.live(session) then error("Drum Arranger became unavailable during transfer.",0) end
+    if not DB.live(session) then error("Sequencer became unavailable during transfer.",0) end
     local op=r.gmem_read(DB.base)
-    if r.gmem_read(DB.base+6)~=session.token then error("Drum-set transfer ownership changed.",0) end
-    if op==-1 then error("Drum Arranger rejected the pattern-set operation; no staged load was committed.",0) end
+    if r.gmem_read(DB.base+6)~=session.token then error("Pattern transfer ownership changed.",0) end
+    if op==-1 then error("Sequencer rejected the pattern-set operation; no staged load was committed.",0) end
     local expected=session.pending==1 and 2 or session.pending==6 and 7 or 5
     if op~=expected then
-        if r.time_precise()>session.deadline then error("Drum-set transfer timed out. Enable FX processing while stopped and retry.",0) end
+        if r.time_precise()>session.deadline then error("Pattern transfer timed out. Enable FX processing while stopped and retry.",0) end
         return
     end
-    if session.pending~=6 and r.GetPlayStateEx(session.project)~=0 then error("Transport started during drum transfer; operation cancelled.",0) end
+    if session.pending~=6 and r.GetPlayStateEx(session.project)~=0 then error("Transport started during pattern transfer; operation cancelled.",0) end
     if session.pending==1 or session.pending==3 then
         local capacity=r.gmem_read(DB.base+10)==84 and 84 or 80
         if session.capacity and session.capacity~=capacity then error("Pattern bank changed during transfer",0) end
@@ -3045,15 +3411,16 @@ function DB.advance(session)
     end
     local count=session.capacity+1
     if session.phase=="capture" then
+        session.meterCapable=r.gmem_read(DB.base+11)==71542
         local n=r.gmem_read(DB.base+4)
         local epoch=r.gmem_read(DB.base+5)
-        if not valid_number(n,1,DB.maxvalues) or n%1~=0 then error("Invalid drum transfer size",0) end
-        if session.epoch~=nil and session.epoch~=epoch then error("Drum state changed during transfer; retry manually.",0) end
+        if not valid_number(n,1,DB.maxvalues) or n%1~=0 then error("Invalid pattern transfer size",0) end
+        if session.epoch~=nil and session.epoch~=epoch then error("Pattern state changed during transfer; retry manually.",0) end
         session.epoch=epoch
         local parts={}
         for i=0,n-1 do parts[i+1]=string.pack("<d",r.gmem_read(DB.data+i)) end
         local blob=table.concat(parts)
-        DB.values(blob,session.record)
+        DB.values(blob,session.record,session.t.kind=="CELLFX")
         session.records[session.record+2]=blob
         bank_session_ui(DB,session,2,(session.record+2)/(session.target and 2*count or count))
         r.gmem_write(DB.base,0)
@@ -3083,7 +3450,7 @@ function DB.advance(session)
         return
     end
     if session.pending==3 then
-        if r.gmem_read(DB.base+5)~=session.epoch then error("Drum state changed before load; no patterns were changed.",0) end
+        if r.gmem_read(DB.base+5)~=session.epoch then error("Pattern state changed before load; no patterns were changed.",0) end
         session.record=-1
     else session.record=session.record+1 end
     if r.GetPlayStateEx(session.project)~=0 or DB.kit(session.t)~=session.kit then error("Transport or kit changed during load; no staged load was committed.",0) end
@@ -3190,6 +3557,10 @@ function AB.send(s,op,record,blob)
     local r=reaper
     if r.gmem_read(AB.base)~=0 then error("Arp-set transfer mailbox is occupied",0) end
     local a=blob and AB.values(blob,record)
+    if op==1 then r.gmem_write(AB.base+11,0) end
+    if a and record>=0 and a[1]>=8 and not s.meterCapable then
+        error("Update this sequencer before restoring a meter-aware bank.",0)
+    end
     if a then for i,v in ipairs(a) do r.gmem_write(AB.data+i-1,v) end end
     r.gmem_write(AB.base+1,s.id);r.gmem_write(AB.base+2,s.key)
     r.gmem_write(AB.base+3,record);r.gmem_write(AB.base+4,a and #a or 0)
@@ -3265,6 +3636,7 @@ function AB.advance(s)
     end
     if r.GetPlayStateEx(s.project)~=0 or AB.mode(s.t)~=s.mode then error("Transport or mode changed during Arp transfer; operation cancelled.",0) end
     if s.phase=="capture" then
+        s.meterCapable=r.gmem_read(AB.base+11)==71542
         local n,epoch=r.gmem_read(AB.base+4),r.gmem_read(AB.base+5)
         if not valid_number(n,1,65543) or n%1~=0 then error("Invalid Arp transfer size",0) end
         if s.epoch and epoch~=s.epoch then error("Arp state changed during capture; operation cancelled.",0) end
@@ -3342,7 +3714,7 @@ end
 -- Capture a verified recovery copy before any restore staging or commits.
 do
     local r=reaper
-    local extensions={ARP=".n2arpset",DRUM=".n2drumset",STEP=".n2stepset"}
+    local extensions={ARP=".n2arpset",DRUM=".n2drumset",STEP=".n2stepset",CELLFX=".n2cellset"}
     local function check(ok,msg) if not ok then error(msg,0) end end
     local function clean(s) return (tostring(s):gsub("[%c]"," ")) end
     local function write(job,name,data)
@@ -3364,7 +3736,7 @@ do
             and math.abs(r.time_precise()-r.gmem_read(a+1))<4,
             "Enable processing for "..t.name.." and retry.")
     end
-    local emptyProject="No N2N sequencer tracks found. Use Setup & Render (F7) to create Arp, Drum or Step tracks first."
+    local emptyProject="No N2N sequencer tracks found. Add Arp, Drum Arranger, Step or Cell FX first."
     local function sources(path)
         path=path:gsub("\\","/")
         local dir=path:match("^(.*)/Manifest%.tsv$")
@@ -3392,7 +3764,7 @@ do
     end
     local function destinations()
         local p=r.EnumProjects(-1,"")
-        local inventory,counts=scan(p,true)
+        local inventory,counts=scan(p,true,true)
         check(inventory,export.InventoryError)
         local targets={}
         for _,t in ipairs(inventory) do
@@ -3462,7 +3834,7 @@ do
                     check(mode==to.mode and t.name==to.name,"A destination changed. Review the tracks again.")
                 end
                 local bytes=DB.read(dir.."/"..v.file,arp and 70000000 or 45000000)
-                s.target=arp and AB.unpack(bytes) or DB.unpack_set(bytes,t.kind=="STEP")
+                s.target=arp and AB.unpack(bytes) or DB.unpack_set(bytes,t.kind=="STEP",t.kind=="CELLFX")
                 local records=arp and s.target or s.target.records
                 local n=0
                 for j=2,#records do n=n+string.unpack("<d",records[j],49) end
@@ -3518,7 +3890,7 @@ do
         job.stamp=r.GetExtState("N2N_CORE_DRAFT_V1","context")
         job.revision=r.GetProjectStateChangeCount(p)
         identity(job)
-        local list,counts=scan(p,true)
+        local list,counts=scan(p,true,true)
         check(list,export.InventoryError)
         local wanted,total=nil,0
         if restore and restore.plan then
@@ -3578,7 +3950,7 @@ do
         local arp=s.bank==AB
         local raw=arp and AB.pack(s.records) or DB.pack_set(s)
         local bytes=write(job,file,raw)
-        local records=arp and AB.unpack(bytes) or DB.unpack_set(bytes,t.kind=="STEP").records
+        local records=arp and AB.unpack(bytes) or DB.unpack_set(bytes,t.kind=="STEP",t.kind=="CELLFX").records
         local steps=0
         for i=2,#records do steps=steps+string.unpack("<d",records[i],49) end
         job.lines[#job.lines+1]=table.concat({file,t.number,clean(t.name),r.GetTrackGUID(t.track),t.guid,t.id,
@@ -3595,7 +3967,7 @@ do
         export.BackupFraction=job.restore and ((job.restoring and 1 or 0)+f)/2 or f
         bank_ui(DB,0,0,2,export.BackupFraction,1)
         if not s then
-            local list,counts=scan(job.project,true)
+            local list,counts=scan(job.project,true,true)
             check(list,export.InventoryError)
             local n=0
             for _,t in ipairs(list) do if extensions[t.kind] then n=n+1 end end

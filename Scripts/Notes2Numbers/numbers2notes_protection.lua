@@ -21,9 +21,11 @@ function M.validate(events,theory,errors)
         if prefix=="{" or prefix=="=" then
             local value=prefix=="=" and token:sub(2) or token:match("BPM:%s*(%d+)")
             local bpm=tonumber(value)
-            if bpm then
+            if event.commandQN and (value:match("^%d+/%d+$") or value:match("%%$")) then
+                -- Validated by mapRecords. A meter boundary can precede a pushed note.
+            elseif bpm then
                 if bpm<2 or bpm>960 then return nil,"Tempo outside 2–960 BPM at "..token end
-                changes[#changes+1]={qn=ticks/960,bpm=bpm}
+                changes[#changes+1]={qn=event.commandQN or ticks/960,bpm=bpm}
             elseif prefix=="=" and not theory.key_table[value] then
                 return nil,"Unrecognized command "..token
             end
@@ -484,6 +486,45 @@ function M.setupCheckpoint(p,rows)
     end
 end
 
+-- Resolve simultaneous tempo and meter changes to one REAPER marker.
+-- Preserve the pulse: the host sees one quarter for each N2N beat.
+function M.mapTiming(plan)
+    local changes,byQN={},{}
+    local function at(q)
+        local key=("%.8f"):format(q)
+        if not byQN[key] then
+            local c={qn=q}; byQN[key]=c;changes[#changes+1]=c
+        end
+        return byQN[key]
+    end
+    for _,c in ipairs(plan.changes) do at(c.qn).bpm=c.bpm end
+    for _,m in ipairs(plan.measures) do
+        if m.signature then
+            local c=at(m.startQN)
+            if m.den==8 and (m.top==6 or m.top==12) then
+                c.num,c.den=m.top//3,4
+            else c.num,c.den=m.top,m.den end
+        end
+    end
+    table.sort(changes,function(a,b)return a.qn<b.qn end)
+    local bpm=plan.bpm
+    local index=1
+    for _,c in ipairs(changes) do
+        bpm=c.bpm or bpm;c.bpm=bpm
+        if c.qn==0 and c.num then plan.num,plan.den=c.num,c.den end
+        while plan.measures[index+1] and plan.measures[index+1].startQN<=c.qn+1e-8 do index=index+1 end
+        local m=plan.measures[index]
+        if m then c.bar=index;c.offset=(c.qn-m.startQN)*(m.top/(m.endQN-m.startQN))*(m.den==8 and (m.top==6 or m.top==12) and 1/3 or 1) end
+    end
+    local j=1
+    bpm=plan.bpm
+    for _,m in ipairs(plan.measures) do
+        while changes[j] and changes[j].qn<=m.startQN+1e-8 do bpm=changes[j].bpm;j=j+1 end
+        m.bpm=bpm
+    end
+    plan.changes=changes
+end
+
 local function normalizeTempo(plan)
     local changes={}
     for _,c in ipairs(plan.changes) do
@@ -501,7 +542,7 @@ end
 local function requestedTempo(plan)
     local out={("%.10f %d/%d"):format(plan.bpm,plan.num,plan.den)}
     for _,c in ipairs(plan.changes) do
-        out[#out+1]=("%.10f %.10f"):format(c.qn,c.bpm)
+        out[#out+1]=("%.10f %.10f"):format(c.qn,c.bpm)..(c.num and (" %d/%d"):format(c.num,c.den) or "")
     end
     return table.concat(out,"|")
 end
@@ -543,13 +584,13 @@ function M.planTempo(p,plan)
             current[#current+1]=("Bar %d + %g  %g BPM  %s%s"):format(bar+1,beat,t,
                 num>0 and num.."/"..den or "unchanged meter",ramp and " · ramp" or "")
             local target=plan.changes[i+(base and 0 or 1)]
-            local sameMeter=num<=0 or (num==plan.num and den==plan.den)
+            local sameMeter=target and ((target.num and num==target.num and den==target.den) or (not target.num and num<=0))
             same=same and not ramp and sameMeter and target~=nil and math.abs(t-target.bpm)<1e-7
                and math.abs(r.TimeMap2_timeToQN(p,pos)-target.qn)<1e-7
         end
     end
     for _,c in ipairs(plan.changes) do
-        proposed[#proposed+1]=("Bar %d + %g  %g BPM"):format(1+math.floor(c.qn/plan.num),c.qn%plan.num,c.bpm)
+        proposed[#proposed+1]=("Bar %d + %g  %g BPM"):format(c.bar or 1,c.offset or c.qn,c.bpm)..(c.num and ("  %d/%d"):format(c.num,c.den) or "")
     end
     plan.keep=same and #current==#proposed
     if plan.keep then return true end
@@ -582,7 +623,7 @@ function M.applyTempo(p,plan)
     for _,c in ipairs(plan.changes) do
         local pos=r.TimeMap2_QNToTime(p,c.qn)
         assert(r.SetTempoTimeSigMarker(p,c.qn==0 and 0 or -1,pos,-1,-1,c.bpm,
-            c.qn==0 and plan.num or 0,c.qn==0 and plan.den or 0,false),"Cannot set tempo event")
+            c.num or 0,c.den or 0,false),"Cannot set tempo event")
     end
     r.UpdateTimeline()
 end

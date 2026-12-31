@@ -1,11 +1,12 @@
 -- @description numbers2notes_config
--- @version 1.7.13
+-- @version 1.7.14
 -- @noindex
 -- @author Rock Kennedy
 -- @about
 --   Configuration file for Numbers2Notes.
 --   Contains Plugin Source URLs and the Master Track Layout.
 -- @changelog
+--   + Use the shared track palette, including pure red for Chord tracks.
 --   + Default N2N Step Sequencer track, appended for saved recipe compatibility.
 --   + Added N2N Topline Output Option
 
@@ -329,12 +330,14 @@ config.track_table = {
 	[21] = {
 		[1] = {"Black Key Live", true, true, 0, {
             {"JS: Mood2Mode", true, nil, 0},
+            {"JS: Back2Key_N2N.jsfx", false, nil, 3},
             {"REPLACEFX", true, "N2N Vital Default", 0}
         }, {}, 0, {207, 179, 160}, 0.75}
     },	
     [22] = {
 		[1] = {"White Key Live", true, true, 0, {
             {"JS: Mood2Mode", true, nil, 0},
+            {"JS: Back2Key_N2N.jsfx", false, nil, 3},
             {"REPLACEFX", true, "N2N Vital Default", 0}
         }, {}, 0, {207, 179, 160}, 0.75}
     },
@@ -494,25 +497,26 @@ for id,modes in pairs(config.track_table) do
         config.legacyTracks[id.."_"..mode]={name=row[1],color=row[8]}
     end
 end
+local tracks=require("numbers2notes_colors").tracks
 local palette={
-    [1]={"Numbers",0x969696},[6]={"Letters",0x969696},[5]={"C Letters",0x969696},
-    [4]={"Letters",0x969696},[7]={"BG Grid",0x969696},[15]={"C BG Grid",0x969696},
-    [16]={"Chord",0xCF9696},[17]={"Split",0xC48BD2},[20]={"Bass",0xA0B3CF},
-    [42]={"Step",0xA0C6CF},[31]={"Drums",0x909090},[41]={"Topline",0xA2C5A5},
-    [21]={"Black Key Jam",0x494B50},[22]={"White Key Jam",0xE6E6E6},
-    [30]={"Reverb",0xADAED4}
+    [1]={"Numbers",tracks.chart},[6]={"Letters",tracks.chart},[5]={"C Letters",tracks.chart},
+    [4]={"Letters",tracks.chart},[7]={"BG Grid",tracks.chart},[15]={"C BG Grid",tracks.chart},
+    [16]={"Chord",tracks.chord},[17]={"Split",tracks.split},[20]={"Bass",tracks.bass},
+    [42]={"Step",tracks.step},[31]={"Drums",tracks.drums},[41]={"Topline",tracks.topline},
+    [21]={"Black Key Jam",tracks.black},[22]={"White Key Jam",tracks.white},
+    [30]={"Reverb",tracks.reverb}
 }
 local function rgb(hex) return {hex>>16,(hex>>8)&255,hex&255} end
 local modes={"Arp","Pad","Drum","LibreArp","Saike Arp","Blue Arp"}
 for id,info in pairs(palette) do
     for mode,row in pairs(config.track_table[id]) do
         local role,color=info[1],info[2]
-        if mode==0 then role,color="MIDI",0xE4C36A
+        if mode==0 then role,color="MIDI",tracks.midi
         elseif id==16 or id==17 or id==20 then role=role.." "..modes[mode] end
         row[1],row[8]="#♫ "..role,rgb(color)
     end
 end
-for _,row in pairs(config.track_table[99]) do row[8]=rgb(0xD6AD88) end
+for _,row in pairs(config.track_table[99]) do row[8]=rgb(tracks.audio) end
 
 local function keyName(key) return (key:gsub("b","♭"):gsub("#","♯")) end
 function config.trackLabel(row,id,mode,choice,song)
@@ -525,17 +529,94 @@ function config.trackLabel(row,id,mode,choice,song)
     end
     if not choice then return label end
     local name=choice.selection_label or ""
+    if id==4 and choice.player then return "#♫ "..keyName(name).." "..(choice.bass and "Bass" or "Letters").." · "..choice.name end
     if id==4 then
         return "#♫ "..keyName(name)..((name==song or name=="C") and " Pref" or "").." Letters"
     end
     if id==30 then
         local role=config.returnRole(name)
         label="#♫ "..role
-        if role=="Delay" then row[8]=rgb(0x86B5AF) end
+        if role=="Delay" then row[8]=rgb(tracks.delay) end
     end
     if id==31 then name=choice.family or name end
     if choice.patch_label then name=choice.patch_label end
     if name=="" or name=="Select Other..." then return label end
     return label.." · "..name
 end
+-- Player charts store an instruction. The key and capo are resolved for each song.
+config.playerTypes={
+ {"gG","Guitar","G shapes",shape=7},{"gD","Guitar","D shapes",shape=2},
+ {"gC","Guitar","C shapes",shape=0},{"gA","Guitar","A shapes",shape=9},{"gE","Guitar","E shapes",shape=4},
+ {"gCap","Guitar","Specify capo",cap=true},{"gHalf","Guitar","Tune down ½ step",shift=1},
+ {"gWhole","Guitar","Tune down a whole step",shift=2},
+ {"u","Ukulele","Standard",shift=0},{"uCap","Ukulele","Specify capo",cap=true},
+ {"uG","Ukulele","Guitar shapes",shift=-5},{"uGC","Ukulele","Guitar shapes with capo",cap=true,shift=-5},
+ {"bass","Bass","Standard",shift=0},{"bHalf","Bass","Tune down ½ step",shift=1},
+ {"bWhole","Bass","Tune down a whole step",shift=2},
+ {"bb","Band","B♭ instruments",shift=2},{"eb","Band","E♭ instruments",shift=9},
+ {"f","Band","F instruments",shift=7},{"key","Custom","Specific key"},{"delta","Custom","Transpose"}
+}
+function config.playerKey(name)
+    for _,k in ipairs(config.letter_render_key) do if k.selection_label==name then return k end end
+end
+function config.playerName(pc,flat)
+    local names=flat and {"C","Db","D","Eb","E","F","Gb","G","Ab","A","Bb","B"}
+        or {"C","C#","D","D#","E","F","F#","G","G#","A","A#","B"}
+    return names[pc%12+1]
+end
+function config.playerResolve(input,song)
+    local src=config.playerKey(song) or config.playerKey("C")
+    local id=input.player or "key"
+    local spec=config.playerTypes[#config.playerTypes-1]
+    for _,v in ipairs(config.playerTypes) do if v[1]==id then spec=v;break end end
+    id=spec[1]
+    local arg=input.arg or input.selection_label or "G"
+    local capo=spec.shape and (src.transpose-spec.shape)%12 or spec.cap and math.min(12,math.max(0,math.floor(tonumber(arg) or 0)))
+    local shift=spec.shift or 0
+    if id=="delta" then shift=math.max(-11,math.min(11,math.floor(tonumber(arg) or 0)));arg=shift end
+    if spec.cap then arg=capo elseif id~="delta" and id~="key" then arg=0 end
+    local pc=(src.transpose+shift-(capo or 0))%12
+    local key=id=="key" and (config.playerKey(arg) or config.playerKey("G")).selection_label or
+        (pc==src.transpose and src.selection_label or config.playerName(pc,pc==1 or pc==3 or pc==8 or pc==10 or (pc==6 and src.flat)))
+    if id=="key" then arg=key end
+    local k=config.playerKey(key)
+    local function sign(s)return (s:gsub("b","♭"):gsub("#","♯")) end
+    local group,title=spec[2],spec[3]
+    local shapes=group=="Guitar" or id=="uG" or id=="uGC"
+    local name=group.." · "..title
+    if capo then name=group..(shapes and " · "..sign(key).." shapes" or "").." · Capo "..capo end
+    if id=="uG" or id=="uGC" then name="Ukulele · Guitar shapes"..(capo and " · Capo "..capo or "") end
+    if group=="Band" then name=title end
+    if id=="key" then name="Specific key · "..sign(key) end
+    if id=="delta" then name=("Transpose · %+d semitones"):format(shift) end
+    local note=name
+    if spec.shape or id=="gCap" then note="Guitar · Capo "..capo end
+    if group=="Band" then note=title.." · Concert "..sign(src.selection_label).." · Written "..sign(key) end
+    note=note.." · 1 = "..sign(key)..(shapes and " shape" or "")
+    local bass=input.bass==true
+    return {player=id,arg=arg,bass=bass,selection_label=key,transpose=k.transpose,flat=k.flat,
+        name=name,note=note,capo=capo or false,uid=id.."-"..arg..(bass and "-bass" or "")}
+end
+function config.resolvePlayers(rows,song)
+    for _,t in ipairs(rows) do if t.type==4 then t.vst_choice=config.playerResolve(t.vst_choice or {},song) end end
+end
+function config.playerOptions(rows,song)
+    local out,seen={},{}
+    local function add(input,group)
+        local v=config.playerResolve(input,song)
+        local id=(group=="Project" and "project/" or "")..v.uid
+        if not seen[id] then v.group=group;out[#out+1]=v;seen[id]=true end
+    end
+    for _,t in ipairs(rows) do if t.type==4 and t.active then add(t.vst_choice,"Project") end end
+    for _,v in ipairs(config.playerTypes) do
+        if v[1]~="key" then
+            for n=v[1]=="delta" and -11 or 0,v.cap and 12 or v[1]=="delta" and 11 or 0 do
+                add({player=v[1],arg=n,bass=v[2]=="Bass"},v[2])
+            end
+        end
+    end
+    return out
+end
+-- Back2Key belongs immediately before the instrument on pitched receivers.
+config.backToKeyTypes={[16]=true,[17]=true,[20]=true,[21]=true,[22]=true}
 return config

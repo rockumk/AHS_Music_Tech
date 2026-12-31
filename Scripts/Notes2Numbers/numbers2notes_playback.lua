@@ -54,7 +54,7 @@ local function publish(stamp,ticket)
 end
 
 local projects={}
-local kinds={ARP=1,DRUM=2,STEP=3}
+local kinds={ARP=1,DRUM=2,STEP=3,CELLFX=4,FX5=5,FX6=6}
 local serial=math.floor(r.time_precise()*1000000)%1000000000+100
 local function valid(s)
     return s and r.ValidatePtr(s.p,"ReaProject*") and projects[s.id]==s
@@ -76,7 +76,7 @@ local function bind(s,inventory,counts,now)
             count=count+1
             if key>0 then
                 local b=s.bindings[slot]
-                if not b or b.key~=key or b.guid~=t.guid or b.track~=t.number or b.fx~=t.fx
+                if not b or read(box+3)~=kind or b.key~=key or b.guid~=t.guid or b.track~=t.number or b.fx~=t.fx
                     or read(box)~=b.seq or (now>b.deadline and read(box+10)~=tonumber(s.id)) then
                     serial=serial+1
                     b={key=key,guid=t.guid,track=t.number,fx=t.fx,seq=serial,deadline=now+1}
@@ -98,10 +98,10 @@ local ask=get("ask")=="1"
 local notify=get("notify")~="0"
 local view,ctx,font
 function M.menu(context)
-    if not r.ImGui_BeginMenu(context,"Playback") then return end
-    if r.ImGui_MenuItem(context,"Switch automatically",nil,not ask) then ask=false;r.SetExtState(ns,"ask","0",true) end
-    if r.ImGui_MenuItem(context,"Ask before switching",nil,ask) then ask=true;r.SetExtState(ns,"ask","1",true) end
-    if r.ImGui_MenuItem(context,"Show switch notification",nil,notify) then notify=not notify;r.SetExtState(ns,"notify",notify and "1" or "0",true) end
+    if not r.ImGui_BeginMenu(context,"Playback between projects") then return end
+    if r.ImGui_MenuItem(context,"Switch playback to the selected project",nil,not ask) then ask=false;r.SetExtState(ns,"ask","0",true) end
+    if r.ImGui_MenuItem(context,"Ask before stopping the other project",nil,ask) then ask=true;r.SetExtState(ns,"ask","1",true) end
+    if r.ImGui_MenuItem(context,"Show a notice after switching",nil,notify) then notify=not notify;r.SetExtState(ns,"notify",notify and "1" or "0",true) end
     r.ImGui_EndMenu(context)
 end
 local function draw(now)
