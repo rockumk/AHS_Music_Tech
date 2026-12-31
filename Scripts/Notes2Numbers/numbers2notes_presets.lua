@@ -15,15 +15,39 @@ local function named(t,i,key)
     local ok,value=reaper.TrackFX_GetNamedConfigParm(t,i,key)
     if ok and value and value~="" then return value end
 end
+-- Vital VST3 class from the original N2N capture. Ignore the host-specific path.
+local vitalID="56535456697461766974616C00000000"
+local function classID(id)
+    local hex=(id or ""):match("{(%x+)}?$") or (id or ""):match("^(%x+)$")
+    if hex and #hex==32 then return hex:upper() end
+end
+local function compatible(p,saved,live)
+    if p==vital and classID(saved) then
+        return classID(saved)==vitalID and classID(live)==vitalID
+    end
+    return saved==live
+end
 local function identify(t,i,p)
     local name=named(t,i,"fx_name")
-    if not name then
-        local ok,label=reaper.TrackFX_GetFXName(t,i,"")
-        if ok then name=label end
-    end
+    local ok,label=reaper.TrackFX_GetFXName(t,i,"")
+    name=name or (ok and label) or ""
     local kind=named(t,i,"fx_type")
-    if kind and clean(kind):gsub("i$","")~=p.format then return false end
-    return name and matches(name,p)
+    local fmt=kind and clean(kind):gsub("i$","")
+    local id=named(t,i,"fx_ident")
+    local prefix=clean(name):match("^(%w+)%s*:")
+    prefix=prefix and prefix:gsub("i$","")
+    if p==vital and classID(id) then
+        -- A generic VST label alone cannot identify VST3.
+        if classID(id)==vitalID and (not fmt or fmt=="vst3" or fmt=="vst")
+           and (not prefix or prefix=="vst3" or prefix=="vst")
+           and (fmt=="vst3" or prefix=="vst3" or id:lower():find(".vst3<",1,true)) then
+            return true
+        end
+    elseif (not fmt or fmt==p.format) and matches(name,p) then
+        return true
+    end
+    return false,("Expected %s. Found %s (type %s, ID %s)"):format(
+        p.name,name,kind or "unknown",classID(id) or "unrecognized")
 end
 
 -- Accept only a flat object with string values. Never execute a preset.
@@ -110,18 +134,20 @@ function M.apply(t,i,search,alias)
         return false,"Preset not found or rejected"
     end
     if not safe(alias) then return false,"Invalid snapshot filename" end
-    if not identify(t,i,p) then return false,"Expected "..p.name end
-    local file,_,errno=io.open(directory(p).."/"..alias..".json","rb")
+    local identified,reason=identify(t,i,p)
+    if not identified then return false,reason end
+    local path=directory(p).."/"..alias..".json"
+    local file,err,errno=io.open(path,"rb")
     if not file then
         if errno==2 and reaper.TrackFX_SetPreset(t,i,alias) then return true end
-        return false,"Snapshot unavailable for "..alias
+        return false,"Snapshot unavailable: "..(err or path)
     end
     local data=file:read(16*1024*1024+1)
     file:close()
     if not data or #data>16*1024*1024 then return false,"Empty or oversized snapshot" end
     local chunk,d=unpack_snapshot(data,p)
     if not chunk then return false,"Invalid or incompatible snapshot for "..alias end
-    if d.fx_ident and d.fx_ident~=named(t,i,"fx_ident") then return false,"Different plug-in identifier" end
+    if d.fx_ident and not compatible(p,d.fx_ident,named(t,i,"fx_ident")) then return false,"Different plug-in identifier" end
     if d.fx_version or d.plugin_version then return false,"Cannot verify plug-in version" end
     local previous=named(t,i,p.key)
     if not previous then return false,"Cannot read "..p.key end
@@ -137,3 +163,4 @@ function M.apply(t,i,search,alias)
     return true
 end
 return M
+
