@@ -1,7 +1,8 @@
 -- @description N2N Mix
 -- @author Rock Kennedy
--- @version 0.2.43
+-- @version 0.2.44
 -- @changelog
+--   + Read the song region lane, keep track names visible during rebuilds, and use shared colors.
 --   + Unified continuous dynamics: ALT edits the same musical level, with nearest icon, fill, performance and gain.
 --   + Visible independent measure fold controls; fine fader overlay window; compact corner values.
 --   + Measure-to-beat unfolding; ALT-drag fine gain and pan; persistent fine gain offsets.
@@ -165,11 +166,21 @@ local function perf_index(t)
     end
   end
 end
+-- Match the region ownership rules used by Topline and the hub. Standalone
+-- projects without a manifest still use the native regions.
+do
+  local dir=debug.getinfo(1,"S").source:match("^@(.+[\\/])")
+  local regions=dir and loadfile(dir.."Notes2Numbers/numbers2notes_regions.lua")
+  local colors=dir and loadfile(dir.."Notes2Numbers/numbers2notes_colors.lua")
+  ui.songRegionAt=regions and regions().enum or r.EnumProjectMarkers3
+  ui.palette=colors and colors() or {}
+  ui.ink=ui.palette.ui or {}
+end
 local function read_sections()
   local a={}
   local i=0
   while true do
-    local ok,region,x,y,name,id,col=r.EnumProjectMarkers3(proj,i)
+    local ok,region,x,y,name,id,col=ui.songRegionAt(proj,i)
     if ok==0 then break end
     if region and y>x then a[#a+1]={a=x,b=y,name=name~="" and name or ("Region "..id),id=id,color=col} end
     i=i+1
@@ -305,8 +316,9 @@ function ui.level_perf(db)
 end
 local function role_guess(t,name,bus)
   local n=name:lower()
+  local plain=n:gsub("^#♫%s*",""):gsub("^n2n%s+","")
   if n:find("lexikan",1,true) or n:find("reverb",1,true) or n:find("delay return",1,true) or n:find("fx return",1,true) or n:find("effects",1,true) then return 10 end
-  if n:find("topline",1,true) or n:find("black key live",1,true) or n:find("white key live",1,true) or n:match("^audio%s*%d*$") then return 2 end
+  if n:find("topline",1,true) or n:find("black key live",1,true) or n:find("white key live",1,true) or plain:match("^audio%s*%d*$") then return 2 end
   if n:find("background vocal",1,true) or n:find("backing vocal",1,true) or n:find("bg vocal",1,true) then return 6 end
   if n:find("vocal",1,true) then return 1 end
   if n:find("drum",1,true) then return 3 end
@@ -340,7 +352,7 @@ local function project_layout_signature()
   end
   local i=0
   while true do
-    local ok,region,a,b,name,id,col=r.EnumProjectMarkers3(proj,i)
+    local ok,region,a,b,name,id,col=ui.songRegionAt(proj,i)
     if ok==0 then break end
     if region then add(id,a,b,name,col,r.TimeMap2_timeToQN(proj,a),r.TimeMap2_timeToQN(proj,b)) end
     i=i+1
@@ -356,18 +368,20 @@ local function refresh()
     ui.layout_waiting=true
     pan_scan_pending=false
     status="Waiting for valid song regions: "..tostring(err)
-    if ui.last_region_error~=status then
-      ui.last_region_error=status
-      if r.CF_SetClipboard then
-        r.CF_SetClipboard(status)
-      elseif r.ImGui_SetClipboardText and ctx then
-        pcall(r.ImGui_SetClipboardText,ctx,status)
+    -- Never overwrite the user's clipboard. Keep this list separate from
+    -- the editable rows until the region and routing checks succeed.
+    ui.waitingTracks={}
+    for i=0,r.CountTracks(proj)-1 do
+      local t=r.GetTrack(proj,i)
+      if r.GetMediaTrackInfo_Value(t,"B_SHOWINMIXER")>0 then
+        local _,name=r.GetTrackName(t)
+        ui.waitingTracks[#ui.waitingTracks+1]=name
       end
     end
     return false
   end
   ui.layout_waiting=false
-  ui.last_region_error=nil
+  if ui.waitingTracks then status="Ready.";ui.waitingTracks=nil end
   layout_sig=next_sig
   pan_scan_pending=true;pan_dirty={};pan_drag=nil;ui.pan_start=nil;ui.pan_stroke=nil
   sections=a; rows={}; groups={}; dirty={}; master_dirty=false; transition_start=nil
@@ -2281,9 +2295,9 @@ local function set_intensity(j,b,v,ramp)
   master_dirty=true
 end
 local function draw_section_tile(dl,x,y,w,h,f0,f1,label,selected,hover,segments)
-  local light=selected and 0xE5D6A3FF or 0xDADADAFF
-  local dark=selected and 0xB89B4EFF or 0x858585FF
-  local rim=selected and 0xD3B86DFF or hover and 0xEEEEEEFF or 0x303030FF
+  local light=selected and (ui.ink.hover or 0xE5D6A3FF) or 0xDADADAFF
+  local dark=selected and (ui.ink.pressed or 0xB89B4EFF) or 0x858585FF
+  local rim=selected and (ui.ink.selected or 0xD3B86DFF) or hover and 0xEEEEEEFF or 0x303030FF
   local rad=4
   r.ImGui_DrawList_AddRectFilled(dl,x,y,x+w,y+h,light,rad)
   -- Keep the sloped interior inside the rounded silhouette. Fill the central
@@ -2406,9 +2420,9 @@ local function play_section(s,bars_early,go_only)
   if not go_only then r.Main_OnCommand(1007,0) end
 end
 function ui.playback_glow(dl,x,y,w,h)
-  r.ImGui_DrawList_AddRect(dl,x+1,y+1,x+w-1,y+h-1,0xFFFF4055,3,0,5)
-  r.ImGui_DrawList_AddRect(dl,x+1,y+1,x+w-1,y+h-1,0xFFFF40AA,3,0,2.5)
-  r.ImGui_DrawList_AddRect(dl,x+1,y+1,x+w-1,y+h-1,0xFFFFA0FF,3,0,1)
+  r.ImGui_DrawList_AddRect(dl,x+1,y+1,x+w-1,y+h-1,(((ui.ink.progress or 0xFFFF40FF) & 0xFFFFFF00) | 0x55),3,0,5)
+  r.ImGui_DrawList_AddRect(dl,x+1,y+1,x+w-1,y+h-1,(((ui.ink.progress or 0xFFFF40FF) & 0xFFFFFF00) | 0xAA),3,0,2.5)
+  r.ImGui_DrawList_AddRect(dl,x+1,y+1,x+w-1,y+h-1,(((ui.ink.progress or 0xFFFF40FF) & 0xFFFFFF00) | 0xFF),3,0,1)
 end
 function ui.toggle_measure(s,m)
   if job or pending_start or not stopped() or ui.fine then return end
@@ -2424,6 +2438,8 @@ local function color_header(c)
   local dl=r.ImGui_GetWindowDrawList(ctx)
   local x,y=r.ImGui_GetCursorScreenPos(ctx)
   local rr,gg,bb=rgb(s.color)
+  local section=ui.palette.sectionRGB and ui.palette.sectionRGB(s.name)
+  if section then rr,gg,bb=table.unpack(section) end
   local col=contrast(rr,gg,bb)
   local measure=c.b and s.measures[s.bars[c.b].measure]
   local section_fold=not c.b or c.b==1
@@ -2538,8 +2554,8 @@ function ui.track_switch(t,label,param)
   local value=r.GetMediaTrackInfo_Value(t.track,param)
   local active=value~=0
   r.ImGui_SameLine(ctx,0,3)
-  r.ImGui_PushStyleColor(ctx,r.ImGui_Col_Button(),active and 0x8A8A8AFF or 0x303030FF)
-  r.ImGui_PushStyleColor(ctx,r.ImGui_Col_ButtonHovered(),0x555555FF)
+  r.ImGui_PushStyleColor(ctx,r.ImGui_Col_Button(),active and (ui.ink.selected or 0x8A8A8AFF) or (ui.ink.panel or 0x303030FF))
+  r.ImGui_PushStyleColor(ctx,r.ImGui_Col_ButtonHovered(),active and (ui.ink.hover or 0xAAAAAAFF) or (ui.ink.panelHover or 0x555555FF))
   r.ImGui_PushStyleColor(ctx,r.ImGui_Col_ButtonActive(),0x707070FF)
   r.ImGui_PushStyleColor(ctx,r.ImGui_Col_Text(),active and 0x151515FF or 0xD0D0D0FF)
   if r.ImGui_Button(ctx,label.."##"..param..t.key,22,CELL_H) and not job and not pending_start then
@@ -2555,7 +2571,7 @@ local function tool_button(i)
   local w=i==9 and 82 or 32
   local clicked=r.ImGui_InvisibleButton(ctx,"##tool"..i,w,CELL_H)
   local hover=r.ImGui_IsItemHovered(ctx)
-  r.ImGui_DrawList_AddRectFilled(dl,x,y,x+w,y+CELL_H,tool==i and 0xD3B86DFF or hover and 0xB5BEC8FF or 0x8F9BA7FF,0)
+  r.ImGui_DrawList_AddRectFilled(dl,x,y,x+w,y+CELL_H,tool==i and (ui.ink.selected or 0xD3B86DFF) or hover and (ui.ink.hover or 0xB5BEC8FF) or (ui.ink.button or 0x8F9BA7FF),0)
   r.ImGui_DrawList_AddRect(dl,x,y,x+w,y+CELL_H,tool==i and 0xFFFFFFFF or 0x11111180,0,0,tool==i and 2.5 or 1)
   if i==9 then centered(dl,x,y,w,CELL_H,"Transition",0x101010FF,0xFFFFFFFF)
   else symbol(dl,x,y,w,CELL_H,i) end
@@ -2876,19 +2892,19 @@ local function button(s,fn)
   if r.ImGui_Button(ctx,s) then fn() end
 end
 mono_push=function(gray)
-  local base=gray and 0xC4C4C4FF or 0xEAEAEAFF
+  local base=gray and (ui.ink.tab or 0xC4C4C4FF) or (ui.ink.utility or 0xEAEAEAFF)
   local colors={
     {r.ImGui_Col_Text(),0x111111FF},
     {r.ImGui_Col_Button(),base},
-    {r.ImGui_Col_ButtonHovered(),0xE0E0E0FF},
-    {r.ImGui_Col_ButtonActive(),0xABABABFF},
+    {r.ImGui_Col_ButtonHovered(),ui.ink.hover or 0xE0E0E0FF},
+    {r.ImGui_Col_ButtonActive(),ui.ink.pressed or 0xABABABFF},
     {r.ImGui_Col_FrameBg(),base},
-    {r.ImGui_Col_FrameBgHovered(),0xE5E5E5FF},
-    {r.ImGui_Col_FrameBgActive(),0xD4D4D4FF},
+    {r.ImGui_Col_FrameBgHovered(),ui.ink.hover or 0xE5E5E5FF},
+    {r.ImGui_Col_FrameBgActive(),ui.ink.pressed or 0xD4D4D4FF},
     {r.ImGui_Col_PopupBg(),base},
-    {r.ImGui_Col_Header(),0xB8B8B8FF},
-    {r.ImGui_Col_HeaderHovered(),0xD4D4D4FF},
-    {r.ImGui_Col_HeaderActive(),0xA0A0A0FF},
+    {r.ImGui_Col_Header(),ui.ink.selected or 0xB8B8B8FF},
+    {r.ImGui_Col_HeaderHovered(),ui.ink.hover or 0xD4D4D4FF},
+    {r.ImGui_Col_HeaderActive(),ui.ink.pressed or 0xA0A0A0FF},
     {r.ImGui_Col_Border(),0x202020FF},
     {r.ImGui_Col_TextSelectedBg(),0xAAAAAAFF},
   }
@@ -3102,7 +3118,7 @@ local function transport()
     if i>1 then r.ImGui_SameLine(ctx,0,(i==2 or i==7) and 6 or 3) end
     local x,y=r.ImGui_GetCursorScreenPos(ctx)
     local active=(i==2 and recording) or (i==3 and playing) or (i==5 and paused) or (i==6 and repeat_on)
-    local accent=i==2 and 0xCF7777FF or i==3 and 0x9DC6A7FF or 0xD3B86DFF
+    local accent=i==2 and (ui.ink.record or 0xCF7777FF) or i==3 and (ui.ink.play or 0x9DC6A7FF) or (ui.ink.gold or 0xD3B86DFF)
     local icon=active and accent or (i==2 and 0xBA8585FF or 0xCCCCCCFF)
     if v[1]~="" then
       local tw,th=r.ImGui_CalcTextSize(ctx,v[1])
@@ -3298,10 +3314,10 @@ function ui.squash_button(id,label,x,y,w,h,selected,accent)
   local clicked=r.ImGui_InvisibleButton(ctx,"##"..id,w,h)
   local hovered=r.ImGui_IsItemHovered(ctx)
   local dl=r.ImGui_GetWindowDrawList(ctx)
-  local fill=selected and (accent or 0xD3B86DFF) or hovered and 0x3B4149FF or 0x282E35FF
+  local fill=selected and (accent or (ui.ink.selected or 0xD3B86DFF)) or hovered and (ui.ink.panelHover or 0x3B4149FF) or (ui.ink.panel or 0x282E35FF)
   r.ImGui_DrawList_AddRectFilled(dl,x,y,x+w,y+h,fill,5)
   if not selected then r.ImGui_DrawList_AddRect(dl,x,y,x+w,y+h,0x414952FF,5,0,1) end
-  centered(dl,x,y,w,h,label,selected and 0x171C22FF or 0xE5E9EEFF)
+  centered(dl,x,y,w,h,label,selected and (ui.ink.panel or 0x171C22FF) or 0xE5E9EEFF)
   return clicked,hovered
 end
 function ui.enh_controls()
@@ -3320,7 +3336,7 @@ function ui.enh_controls()
   local endx=sx+5*buttonw+4*gap
   local infox=endx+20
   local cardh=102
-  r.ImGui_DrawList_AddRectFilled(dl,x,y,x+w,y+cardh,0x171C22FF,8)
+  r.ImGui_DrawList_AddRectFilled(dl,x,y,x+w,y+cardh,(ui.ink.panel or 0x171C22FF),8)
   r.ImGui_DrawList_AddRect(dl,x,y,x+w,y+cardh,0x363E47FF,8,0,1)
   local function draw_label(text,yy)
     local _,th=r.ImGui_CalcTextSize(ctx,text)
@@ -3331,7 +3347,7 @@ function ui.enh_controls()
     draw_label(row==1 and "Track Squash" or "Master Squash",yy)
     for m=0,4 do
       local selected=(row==1 and mix or mm)==m
-      local click,hover=ui.squash_button("squash_"..row.."_"..m,ui.mix_modes[m+1],sx+m*(buttonw+gap),yy,buttonw,h,selected,0xD3B86DFF)
+      local click,hover=ui.squash_button("squash_"..row.."_"..m,ui.mix_modes[m+1],sx+m*(buttonw+gap),yy,buttonw,h,selected,(ui.ink.selected or 0xD3B86DFF))
       if hover then r.ImGui_SetTooltip(ctx,ui.mix_descriptions[m+1]) end
       if click then
         if row==1 then ui.apply_enh_modes(m,mm) else ui.apply_enh_modes(mix,m) end
@@ -3343,7 +3359,7 @@ function ui.enh_controls()
   local result=measured and ui.unpack_enh(get("enh:measured",""),5)
   local warning=result and result[5]~=1
   local state=warning and "MEASURED / CHECK LEVELS" or measured and "MEASURED MIX" or "ESTIMATED PREVIEW"
-  r.ImGui_DrawList_AddText(dl,infox,y+13,measured and not warning and 0x9ED2A9FF or 0xD3B86DFF,state)
+  r.ImGui_DrawList_AddText(dl,infox,y+13,measured and not warning and (ui.ink.play or 0x9ED2A9FF) or (ui.ink.gold or 0xD3B86DFF),state)
   local bx=x+w-pad-126
   local targetclick,targethover=ui.squash_button("squash_delivery",string.format("%s  /  %.1f LUFS",presets[preset][1],master_target()),infox,y+31,math.max(180,math.min(250,bx-infox-10)),24,false)
   if targethover then r.ImGui_SetTooltip(ctx,"Choose delivery loudness for preview (no offline render).") end
@@ -3487,7 +3503,14 @@ local function draw()
     ui.raise_window("N2N Mix")
   end
   local visible,open=r.ImGui_Begin(ctx,"N2N Mix",true)
-  if visible then
+  if visible and ui.layout_waiting and not job then
+    r.ImGui_TextWrapped(ctx,status)
+    r.ImGui_TextWrapped(ctx,"Mixer tracks (read-only). Editing resumes when playback is stopped and the song regions are ready.")
+    r.ImGui_Separator(ctx)
+    for _,name in ipairs(ui.waitingTracks) do r.ImGui_Text(ctx,name) end
+    if #ui.waitingTracks==0 then r.ImGui_Text(ctx,"No tracks are visible in the REAPER mixer.") end
+    r.ImGui_End(ctx)
+  elseif visible then
     local wx,wy=r.ImGui_GetWindowPos(ctx)
     local ww,wh=r.ImGui_GetWindowSize(ctx)
     ui.fine_wx,ui.fine_wy,ui.fine_ww,ui.fine_wh=wx,wy,ww,wh
@@ -3496,11 +3519,11 @@ local function draw()
     local hw=r.ImGui_GetContentRegionAvail(ctx)
     local dl=r.ImGui_GetWindowDrawList(ctx)
     local bh=30
-    r.ImGui_DrawList_AddRectFilled(dl,hx,hy,hx+hw,hy+bh+12,0x171C22FF,7)
+    r.ImGui_DrawList_AddRectFilled(dl,hx,hy,hx+hw,hy+bh+12,(ui.ink.panel or 0x171C22FF),7)
     r.ImGui_DrawList_AddRect(dl,hx,hy,hx+hw,hy+bh+12,0x363E47FF,7,0,1)
     ui.target_x,ui.target_y=hx+6,hy+6
     local action=job and "Cancel" or pending_start and "Preparing..." or "Auto Mix"
-    if ui.squash_button("mix_action",action,hx+6,hy+6,110,bh,true,0xD3B86DFF) then
+    if ui.squash_button("mix_action",action,hx+6,hy+6,110,bh,true,(ui.ink.selected or 0xD3B86DFF)) then
       if job then finish("Cancelled. Undo to revert partial changes.") elseif not pending_start then ui.target_preview_only=false;show_target_popup() end
     end
     local textx=hx+130
@@ -3533,7 +3556,7 @@ local function draw()
       r.ImGui_PushStyleVar(ctx,r.ImGui_StyleVar_FrameRounding(),4)
       local function mode_button(label,mode,w)
         local selected=edit_mode==mode
-        if selected then r.ImGui_PushStyleColor(ctx,r.ImGui_Col_Button(),0xD3B86DFF) end
+        if selected then r.ImGui_PushStyleColor(ctx,r.ImGui_Col_Button(),(ui.ink.selected or 0xD3B86DFF)) end
         if r.ImGui_Button(ctx,label.."##editmode",w,CELL_H) then ui.select_mode(mode) end
         if selected then r.ImGui_PopStyleColor(ctx) end
       end
@@ -3623,8 +3646,8 @@ local function draw()
         local hx,hy=r.ImGui_GetCursorScreenPos(ctx)
         r.ImGui_Dummy(ctx,236,CELL_H)
         r.ImGui_DrawList_AddText(dl,hx+5,hy+(CELL_H-UI_SIZE)/2,r.ImGui_GetStyleColor(ctx,r.ImGui_Col_Text()),"Track")
-        r.ImGui_PushStyleColor(ctx,r.ImGui_Col_Button(),0x303030FF)
-        r.ImGui_PushStyleColor(ctx,r.ImGui_Col_ButtonHovered(),0x505050FF)
+        r.ImGui_PushStyleColor(ctx,r.ImGui_Col_Button(),ui.ink.panel or 0x303030FF)
+        r.ImGui_PushStyleColor(ctx,r.ImGui_Col_ButtonHovered(),ui.ink.panelHover or 0x505050FF)
         r.ImGui_PushStyleColor(ctx,r.ImGui_Col_ButtonActive(),0x707070FF)
         r.ImGui_PushStyleColor(ctx,r.ImGui_Col_Text(),0xD0D0D0FF)
         r.ImGui_SameLine(ctx,0,GAP)
@@ -3743,15 +3766,20 @@ local function draw()
       elseif edit_mode=="pan" then
         r.ImGui_SameLine(ctx,song_palette_x(x,avail,180))
         local n=mono_push(true)
-        r.ImGui_PushStyleColor(ctx,r.ImGui_Col_Button(),not ui.pan_transition and 0xD3B86DFF or 0xC4C4C4FF)
+        r.ImGui_PushStyleColor(ctx,r.ImGui_Col_Button(),not ui.pan_transition and (ui.ink.selected or 0xD3B86DFF) or 0xC4C4C4FF)
         if r.ImGui_Button(ctx,"Position",86,CELL_H) then ui.pan_transition=false;ui.pan_start=nil end
         r.ImGui_PopStyleColor(ctx);same()
-        r.ImGui_PushStyleColor(ctx,r.ImGui_Col_Button(),ui.pan_transition and 0xD3B86DFF or 0xC4C4C4FF)
+        r.ImGui_PushStyleColor(ctx,r.ImGui_Col_Button(),ui.pan_transition and (ui.ink.selected or 0xD3B86DFF) or 0xC4C4C4FF)
         if r.ImGui_Button(ctx,"Transition",90,CELL_H) then ui.pan_transition=true;ui.pan_start=nil end
         r.ImGui_PopStyleColor(ctx);r.ImGui_PopStyleColor(ctx,n)
       end
     end
     r.ImGui_End(ctx)
+  end
+  if ui.layout_waiting and not job then
+    if ui_font then r.ImGui_PopFont(ctx) end
+    r.ImGui_PopStyleColor(ctx,5);r.ImGui_PopStyleVar(ctx,4)
+    return open
   end
   if target_popup then ui.section_hover=nil;master_options() else ui.section_play_strip() end
   alert_window()
@@ -3820,7 +3848,8 @@ local function loop()
   end
   if stale then
     if job then fail("Track layout changed");return end
-    if not stopped() or not refresh() then r.defer(loop);return end
+    if not stopped() then r.defer(loop);return end
+    if not refresh() and not ui.layout_waiting then r.defer(loop);return end
   end
   r.SetExtState("N2N_EDITOR_WINDOWS","n2nmix:heartbeat",tostring(r.time_precise()),false)
   ui.service_panic()

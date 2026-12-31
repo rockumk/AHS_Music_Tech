@@ -1,7 +1,9 @@
 -- @description N2N Topline
--- @version 6.2
+-- @version 6.2.2
 -- @author Rock Kennedy and Gemini 4 Hydrogen (which did an absolutely fabulous job of transforming the vision into solid Lua code)
 -- @changelog
+--   + Read chord symbols and display choices directly from the N2N Harmony item.
+--   + Share pitch, section, transport and selection colors with Numbers2Notes.
 --   + Drag the full middle of wide notes to move. Narrow notes keep the upper/lower split.
 --   + Fix MIDI import calling the section overflow helper before its local declaration.
 --   + Faster note-link lookups, controller lanes, harmony guides and snapped drags.
@@ -19,6 +21,14 @@
 --------------------------------------------------------------------------------
 -- 1. UTILITIES & SERIALIZATION
 --------------------------------------------------------------------------------
+-- Standalone installations without the Hub still use the host timeline.
+local songRegionAt
+do
+    local dir=debug.getinfo(1,"S").source:match("^@(.+[\\/])")
+    local loadRegions=dir and loadfile(dir.."Notes2Numbers/numbers2notes_regions.lua")
+    songRegionAt=loadRegions and loadRegions().enum or reaper.EnumProjectMarkers3
+end
+
 local OS_STR = reaper.GetOS()
 local IS_MAC = (OS_STR:match("OSX") ~= nil) or (OS_STR:match("macOS") ~= nil)
 
@@ -134,6 +144,23 @@ local CONFIG = {
   },
 }
 
+-- Retain standalone defaults if the Numbers2Notes folder is absent.
+do
+  local dir=debug.getinfo(1,"S").source:match("^@(.+[\\/])")
+  local loadColors=dir and loadfile(dir.."Notes2Numbers/numbers2notes_colors.lua")
+  local palette=loadColors and loadColors()
+  CONFIG.accents={}
+  if palette then
+    CONFIG.sectionRGB=palette.sectionRGB
+    for _,def in pairs(CONFIG.step_definitions) do
+      local v=palette.reference[def.nns]
+      if v then def.hex=("#%06X"):format(v) end
+    end
+    for name,v in pairs(palette.ui) do
+      CONFIG.accents[name]={((v>>24)&255)/255,((v>>16)&255)/255,((v>>8)&255)/255}
+    end
+  end
+end
 local STEP_COLORS = {}
 for s = 0, 11 do STEP_COLORS[s] = { active = hex_to_rgb(CONFIG.step_definitions[s].hex) } end
 
@@ -242,8 +269,9 @@ local function save_global_prefs()
   s("note_h_frac", state.note_h_frac); s("note_pad_l", state.note_pad_l)
   s("note_pad_r", state.note_pad_r);   s("note_round_frac", state.note_round_frac)
   s("view_mode", state.view_mode); s("mpe_enabled", state.mpe_enabled and "1" or "0"); s("mpe_bend_range", state.mpe_bend_range)
-  s("win_x", state.win_x); s("win_y", state.win_y); s("win_w", state.win_w); s("win_h", state.win_h)
-  s("win_pos_v3", state.has_saved_win_pos and "1" or "0")
+  local window_prefix = IS_MAC and "mac_points_" or ""
+  s(window_prefix .. "win_x", state.win_x); s(window_prefix .. "win_y", state.win_y); s(window_prefix .. "win_w", state.win_w); s(window_prefix .. "win_h", state.win_h)
+  s(window_prefix .. "win_pos_v3", state.has_saved_win_pos and "1" or "0")
   s("px_per_qn",state.px_per_qn);s("v_scale",state.v_scale)
   state.save_session_view()
   s("mod_vscroll", state.wheel_mods.v_scroll); s("mod_hscroll", state.wheel_mods.h_scroll)
@@ -281,8 +309,9 @@ local function load_global_prefs()
   local vm=g("view_mode"); if vm=="diatonic" or vm=="chromatic" then state.view_mode=vm end
   if g("mpe_enabled")=="0" then state.mpe_enabled=false elseif g("mpe_enabled")=="1" then state.mpe_enabled=true end
   local mbr=tonumber(g("mpe_bend_range")); if mbr and (mbr==2 or mbr==12 or mbr==24 or mbr==48) then state.mpe_bend_range=mbr end
-  local wx, wy, ww, wh = tonumber(g("win_x")), tonumber(g("win_y")), tonumber(g("win_w")), tonumber(g("win_h"))
-  if g("win_pos_v3") == "1" and wx and wy then state.win_x, state.win_y = math.floor(wx), math.floor(wy); state.has_saved_win_pos = true end
+  local window_prefix = IS_MAC and "mac_points_" or ""
+  local wx, wy, ww, wh = tonumber(g(window_prefix .. "win_x")), tonumber(g(window_prefix .. "win_y")), tonumber(g(window_prefix .. "win_w")), tonumber(g(window_prefix .. "win_h"))
+  if g(window_prefix .. "win_pos_v3") == "1" and wx and wy then state.win_x, state.win_y = math.floor(wx), math.floor(wy); state.has_saved_win_pos = true end
   if ww and wh then state.win_w, state.win_h = math.max(MIN_WIN_W, math.floor(ww)), math.max(MIN_WIN_H, math.floor(wh)) end
   state.px_per_qn=clamp(tonumber(g("px_per_qn")) or state.px_per_qn,20,480)
   state.v_scale=clamp(tonumber(g("v_scale")) or state.v_scale,0.45,3.0)
@@ -1278,11 +1307,13 @@ end
 local function refresh_regions_and_sections()
   local reaper_regs, idx = {}, 0
   while true do
-    local retval, isrgn, pos_sec, rgnend_sec, name, markrgn_num, color = reaper.EnumProjectMarkers3(0, idx)
+    local retval, isrgn, pos_sec, rgnend_sec, name, markrgn_num, color = songRegionAt(0, idx)
     if retval == 0 then break end
     if isrgn and rgnend_sec > pos_sec then
       local _, _, cml = reaper.TimeMap2_timeToBeats(0, pos_sec); local rgb = { 0.20, 0.28, 0.40 }
       if color and color ~= 0 then local r, g, b = reaper.ColorFromNative(color); rgb = { r/255, g/255, b/255 } end
+      local c=CONFIG.sectionRGB and CONFIG.sectionRGB(name)
+      if c then rgb={c[1]/255,c[2]/255,c[3]/255} end
       table.insert(reaper_regs, { markrgn_num=markrgn_num, start_qn=reaper.TimeMap2_timeToQN(0, pos_sec), end_qn=reaper.TimeMap2_timeToQN(0, rgnend_sec), pos_sec=pos_sec, bar_qn=(cml and cml>0) and cml or 4.0, name=(name and name~="") and name or ("Region "..tostring(markrgn_num)), rgb=rgb })
     end
     idx = idx + 1
@@ -1340,12 +1371,87 @@ local function read_text_items_from_track(tr)
   table.sort(list, function(a, b) return a.start_qn < b.start_qn end); return list
 end
 
+-- The native Harmony source embeds four 48-byte UTF-8 labels per ROW.
+-- Read its saved spelling and musical positions independently of MIDI guides.
+do
+  local roots={0,2,4,5,7,9,11}
+  local function color(s)
+    local accidental,n=s:gsub("♭","b"):gsub("♯","#"):match("^%s*([b#]?)([1-7])")
+    if not n then return {0.34,0.36,0.39} end
+    return STEP_COLORS[(roots[tonumber(n)]+(accidental=="b" and -1 or accidental=="#" and 1 or 0))%12].active
+  end
+  local function label(hex,slot)
+    local offset=slot*96
+    local bytes=hex:sub(offset+1,offset+96):gsub("%x%x",function(pair) return string.char(tonumber(pair,16)) end)
+    return bytes:match("^[^%z]*")
+  end
+  local function read_source(chunk,mode,pref)
+    local src=chunk:match("<SOURCE%s+N2NRULERDEMO%s+([^>]+)")
+    if not src then return end
+    local expected=tonumber(src:match("^CHART%s+(%d+)"))
+    if not expected or expected<1 or expected>8192 then return end
+    local numbers,letters={},{}
+    for line in src:gmatch("[^\r\n]+") do
+      local a,b,hex,q1,q2=line:match("^%s*ROW%s+(%S+)%s+(%S+)%s+(%x+)%s*(%S*)%s*(%S*)")
+      if hex then
+        if #hex~=384 or not tonumber(a) or not tonumber(b) then return end
+        local start=tonumber(q1) or reaper.TimeMap2_timeToQN(0,tonumber(a))
+        local stop=tonumber(q2) or reaper.TimeMap2_timeToQN(0,tonumber(b))
+        if stop<=start then return end
+        local number=label(hex,0)
+        local rgb=color(number)
+        numbers[#numbers+1]={start_qn=start,end_qn=stop,text=number,rgb=rgb}
+        if mode>0 then
+          letters[#letters+1]={start_qn=start,end_qn=stop,text=label(hex,mode),rgb=rgb}
+        end
+      elseif mode==3 and pref>0 and #letters>0 then
+        local k,extra=line:match("^%s*PREF%s+(%d+)%s+(%x+)")
+        if tonumber(k)==3+pref and #extra==96 then letters[#letters].text=label(extra,0) end
+      end
+    end
+    if #numbers==expected then return numbers,letters end
+  end
+  local cache={}
+  function state.read_ruler(tr)
+    if reaper.CountTrackMediaItems(tr)~=1 then return false end
+    local item=reaper.GetTrackMediaItem(tr,0)
+    local display,pref=21,0
+    for fx=0,reaper.TrackFX_GetCount(tr)-1 do
+      local _,name=reaper.TrackFX_GetFXName(tr,fx,"")
+      if name:gsub("%s",""):find("N2NRulerDisplay",1,true) then
+        display=math.floor(reaper.TrackFX_GetParamNormalized(tr,fx,0)*31+.5)
+        pref=math.floor(reaper.TrackFX_GetParamNormalized(tr,fx,2)*16+.5)
+        break
+      end
+    end
+    local mode=(display>>1)&3
+    local project=reaper.EnumProjects(-1,"")
+    local revision=reaper.GetProjectStateChangeCount(0)
+    if cache.item~=item or cache.project~=project or cache.revision~=revision or cache.mode~=mode or cache.pref~=pref then
+      local ok,chunk=reaper.GetItemStateChunk(item,"",false)
+      if not ok then return false end
+      local nums,letters=read_source(chunk,mode,pref)
+      if not nums then return false end
+      cache={item=item,project=project,revision=revision,mode=mode,pref=pref,nums=nums,letters=letters}
+    end
+    state.nns_chart_items,state.letter_chart_items=cache.nums,cache.letters
+    state.has_nns_chart,state.has_letter_chart=display&1~=0 or mode==0,mode~=0
+    state.chart_swap=display&8~=0
+    state.chart_letter_title=({"REL (C)","ABS","PREF "..(pref+1)})[mode]
+    return true
+  end
+end
+
 local function refresh_chord_charts()
+  state.chart_swap,state.chart_letter_title=false,nil
   state.has_nns_chart, state.has_letter_chart, state.nns_chart_items, state.letter_chart_items = false, false, {}, {}
   for i = 0, reaper.CountTracks(0) - 1 do
     local tr = reaper.GetTrack(0, i); local _, name = reaper.GetTrackName(tr); local c = trim(name)
-    if c == "N2N Nashville # Chart" then state.has_nns_chart = true; state.nns_chart_items = read_text_items_from_track(tr)
-    elseif c == "N2N Letter Chart" then state.has_letter_chart = true; state.letter_chart_items = read_text_items_from_track(tr) end
+    local _,id=reaper.GetSetMediaTrackInfo_String(tr,"P_EXT:N2N:ID","",false)
+    local _,direct=reaper.GetSetMediaTrackInfo_String(tr,"P_EXT:N2NDirectV1","",false)
+    if (direct=="1" or c=="#♫ Harmony" or c=="N2N Harmony") and state.read_ruler(tr) then return end
+    if id=="1_1" or (id=="" and c=="N2N Nashville # Chart") then state.has_nns_chart = true; state.nns_chart_items = read_text_items_from_track(tr)
+    elseif id=="6_1" or (id=="" and c=="N2N Letter Chart") then state.has_letter_chart = true; state.letter_chart_items = read_text_items_from_track(tr) end
   end
 end
 
@@ -2025,12 +2131,12 @@ local function register_btn(id, x, y, w, h, label, active, on_click, custom_acti
   local bx, by, bw, bh = x, y, w, h
   table.insert(state.ui_controls, { id=id, x=bx, y=by, w=bw, h=bh, on_click=on_click and function() on_click(bx,by,bw,bh) end or nil, on_right_click=on_right_click and function() on_right_click(bx,by,bw,bh) end or nil })
   local hov = gfx.mouse_x >= bx and gfx.mouse_x <= bx + bw and gfx.mouse_y >= by and gfx.mouse_y <= by + bh
-  local act_col = custom_active_bg or {0.22, 0.45, 0.78}
+  local act_col = custom_active_bg or CONFIG.accents.selected or {0.22, 0.45, 0.78}
   local rest_col = custom_rest_bg or (CONFIG.dark_mode and {0.20, 0.22, 0.26} or {0.93, 0.94, 0.96})
-  local hov_col = custom_rest_bg and mix_rgb(custom_rest_bg, {1,1,1}, 0.14) or (CONFIG.dark_mode and {0.25, 0.27, 0.32} or {0.88, 0.90, 0.94})
+  local hov_col = custom_rest_bg and mix_rgb(custom_rest_bg, {1,1,1}, 0.14) or CONFIG.accents.hover or (CONFIG.dark_mode and {0.25, 0.27, 0.32} or {0.88, 0.90, 0.94})
   local bg = active and act_col or (hov and hov_col or rest_col)
   set_col(bg); draw_filled_roundrect(bx, by, bw, bh, 6)
-  set_col((active or custom_rest_bg) and contrast_text_col(bg) or (CONFIG.dark_mode and {0.88,0.90,0.94} or {0.18,0.21,0.26}))
+  set_col((active or hov or custom_rest_bg) and contrast_text_col(bg) or (CONFIG.dark_mode and {0.88,0.90,0.94} or {0.18,0.21,0.26}))
   gfx.setfont(1, "Segoe UI", 14); draw_text_centered(label, bx, by, bw, bh)
   local marks=({tool_draw={1},tool_select={1},tool_harmony={1},tool_mpe={3},autoscroll_btn={1},clear_sel_btn={1},open_instrument={6},drawer_btn={1},zoom_toggle={1}})[id]
   if marks then
@@ -2149,7 +2255,7 @@ function state.menu_track_picker(title)
   local tracks,labels={},{}
   for i=0,reaper.CountTracks(owner_project)-1 do
     local tr=reaper.GetTrack(owner_project,i); local _,tn=reaper.GetTrackName(tr)
-    if tn~=HIDDEN_TRACK_NAME then tracks[#tracks+1]=tr; labels[#labels+1]=string.format("%d: %s",i+1,(tn or ""):gsub("|","/")) end
+    if tn~=HIDDEN_TRACK_NAME then tracks[#tracks+1]=tr; labels[#labels+1]=(title=="output" and tr==state.output_track and "!" or "")..string.format("%d: %s",i+1,(tn or ""):gsub("|","/")) end
   end
   if #tracks==0 then state.status_msg="No eligible tracks."; return nil end
   local choice=gfx.showmenu(table.concat(labels,"|"))
@@ -2232,7 +2338,7 @@ function state.open_outputs_menu(bx,by,bw,bh)
   local name="None"
   if state.output_track and reaper.ValidatePtr2(owner_project,state.output_track,"MediaTrack*") then local _,tn=reaper.GetTrackName(state.output_track); name=(tn or ""):gsub("|","/") end
   local c=gfx.showmenu("Select Output Track ("..name..")...|"..(state.auto_arm_preview and "!" or "").."Auto-Arm Output Track for Click Preview|Clear Output Send||Export Topline (.mid)...")
-  if c==1 then local tr=state.menu_track_picker(); if tr then select_output_track(tr) end
+  if c==1 then local tr=state.menu_track_picker("output"); if tr then select_output_track(tr) end
   elseif c==2 then state.auto_arm_preview=not state.auto_arm_preview; apply_auto_arm_if_enabled(state.output_track); save_project_state()
   elseif c==3 then select_output_track(nil)
   elseif c==4 then export_topline_mid() end
@@ -2396,7 +2502,7 @@ local function draw_regions_bar(canvas_w)
           })
 
           local fill_col = hov and mix_rgb(sec.rgb, {1,1,1}, 0.16) or sec.rgb
-          draw_bordered_roundrect(cx + 1, btn_y, cw - 2, btn_h, 7, is_sel and 2.5 or 1.0, is_sel and {0.3,0.9,0.7} or mix_rgb(sec.rgb,{0,0,0},0.25), fill_col, is_sel and 1.0 or 0.86)
+          draw_bordered_roundrect(cx + 1, btn_y, cw - 2, btn_h, 7, is_sel and 2.5 or 1.0, is_sel and (CONFIG.accents.selected or {0.3,0.9,0.7}) or mix_rgb(sec.rgb,{0,0,0},0.25), fill_col, is_sel and 1.0 or 0.86)
           if cw > 26 then
             local tc = contrast_text_col(fill_col); set_col(tc); gfx.setfont(1, "Segoe UI", is_sel and 14 or 13)
             local cnt = count_section_notes(sec.uid); local warn = (sec.overflow_cnt and sec.overflow_cnt > 0) and " [!]" or ""
@@ -2437,7 +2543,7 @@ local function draw_regions_bar(canvas_w)
                   end
                 })
                 local sfill = is_ps and mix_rgb(sec.rgb,{1,1,1},0.35) or (p_hov and mix_rgb(sec.rgb,{1,1,1},0.22) or mix_rgb(sec.rgb,{0,0,0},0.14))
-                draw_bordered_roundrect(pcx, sub_y, pcw, sub_h, 4, is_ps and 2.0 or 1.0, is_ps and {1,0.90,0.25} or mix_rgb(sec.rgb,{1,1,1},0.35), sfill, 0.95)
+                draw_bordered_roundrect(pcx, sub_y, pcw, sub_h, 4, is_ps and 2.0 or 1.0, is_ps and (CONFIG.accents.gold or {1,0.90,0.25}) or mix_rgb(sec.rgb,{1,1,1},0.35), sfill, 0.95)
                 if pcw > 20 then set_col(contrast_text_col(sfill)); gfx.setfont(1, "Segoe UI", 11); draw_text_centered(p_lbl, pcx+2, sub_y, pcw-4, sub_h) end
               end
             end
@@ -2466,8 +2572,10 @@ local function draw_chord_lanes_and_reserved(canvas_w)
     end
     set_col(border, 0.7); gfx.line(0, y + state.chord_lane_h - 1, canvas_w, y + state.chord_lane_h - 1); y = y + state.chord_lane_h
   end
+  local function letters() if state.has_letter_chart then draw_chart(state.chart_letter_title or "N2N Letters",state.letter_chart_items) end end
+  if state.chart_swap then letters() end
   if state.has_nns_chart then draw_chart("N2N # Chart", state.nns_chart_items) end
-  if state.has_letter_chart then draw_chart("N2N Letters", state.letter_chart_items) end
+  if not state.chart_swap then letters() end
   set_col(CONFIG.dark_mode and {0.12,0.13,0.16} or {0.97,0.97,0.99}); gfx.rect(0, y, canvas_w, state.reserved_h, 1)
   set_col(border, 0.7); gfx.line(0, y + state.reserved_h - 1, canvas_w, y + state.reserved_h - 1)
 end
@@ -2867,13 +2975,13 @@ end
 
 
 local function draw_zoom_loupe(canvas_w, grid_bottom_y)
-  if not is_z_zoom_held() then return end
+  local zoom_x = state.note_view_scale(canvas_w,grid_bottom_y)
+  if zoom_x == 1 then return end
   local mx, my = gfx.mouse_x, gfx.mouse_y
   local left_x, right_x, top_area = state.keyboard_w, get_grid_right_x(canvas_w), get_top_area_y()
   local d = state.drag
   local is_grid_drag = d and (d.type == "create_batch" or d.type == "resize" or d.type == "resize_left" or d.type == "resize_division" or d.type == "move" or d.type == "node4_drag" or d.type == "h_paint")
   if not is_grid_drag and (mx < left_x or mx >= right_x or my < top_area or my >= grid_bottom_y) then return end
-  if (right_x - left_x) < 120 or (grid_bottom_y - top_area) < 80 then return end
 
   local size = state.loupe_size_pct / 100
   local lw = math.floor(math.min(532 * size, right_x - left_x - 8))
@@ -2882,7 +2990,6 @@ local function draw_zoom_loupe(canvas_w, grid_bottom_y)
   -- The loupe must cover the very first and last editable pixel rows.
   local ly = math.floor(clamp(my - lh * 0.5, top_area, grid_bottom_y - lh))
 
-  local zoom_x = 3.0
   local z_px_per_qn = state.px_per_qn * zoom_x
   local q_cursor = screen_x_to_qn(mx)
   local cx_buf = mx - lx
@@ -3558,7 +3665,7 @@ local function draw_transport_bar(canvas_w)
   local labels={"!","F9","F10","F11","F12","","Home","Pg ↓","Pg ↑","End"}
   for i=1,10 do
     local active=(i==2 and ((ps&4)~=0 or state.live_record~=nil)) or (i==3 and (ps&1)~=0 and (ps&2)==0) or (i==5 and (ps&2)~=0) or (i==6 and reaper.GetSetRepeat(-1)==1)
-    local accent=i==2 and {.81,.47,.47} or i==3 and {.62,.78,.65} or {.83,.72,.43}
+    local accent=i==2 and (CONFIG.accents.record or {.81,.47,.47}) or i==3 and (CONFIG.accents.play or {.62,.78,.65}) or CONFIG.accents.gold or {.83,.72,.43}
     gfx.setfont(1,"Segoe UI",11);set_col({.88,.88,.88});draw_text_centered(labels[i],tx,trans_y+1,30,14)
     state.transport_button("tr_"..i,tx,ty,30,th,"",active,accent,function() state.transport_action(i) end,function(x,y) state.transport_icon(i,x,y) end)
     tx=tx+((i==1 or i==6) and 36 or 33)
@@ -3746,7 +3853,14 @@ end
 
 -- At 20 visible pixels the two 5px handles leave 10px for moving.
 state.split_note_width = 20
-local function find_note_at(sx, sy)
+function state.note_view_scale(canvas_w,grid_bottom_y)
+  if not is_z_zoom_held() or get_grid_right_x(canvas_w)-state.keyboard_w<120
+      or grid_bottom_y-get_top_area_y()<80 then return 1 end
+  return 3
+end
+
+local function find_note_at(sx, sy, project_x)
+  project_x=project_x or qn_to_screen_x
   local hh = get_note_visual_h() * 0.5 + 2
   -- Prefer the visible note over the small horizontal hit slop of neighbors.
   -- This matters for adjacent notes and minimum-width notes.
@@ -3756,8 +3870,8 @@ local function find_note_at(sx, sy)
       local n = state.notes[i]
       local cy = pitch_center_screen_y(n.pitch)
       if sy >= cy - hh and sy <= cy + hh then
-        local x1 = qn_to_screen_x(n.start_qn) + (state.note_pad_l or 0)
-        local x2 = math.max(x1+4, qn_to_screen_x(n.end_qn) - (state.note_pad_r or 0))
+        local x1 = project_x(n.start_qn) + (state.note_pad_l or 0)
+        local x2 = math.max(x1+4, project_x(n.end_qn) - (state.note_pad_r or 0))
         if sx >= x1-slop and sx <= x2+slop then
           local width=x2-x1
           local narrow=width<state.split_note_width
@@ -3775,18 +3889,25 @@ end
 
 -- The common hit test for hover feedback and note editing. A genuine shared
 -- boundary has priority over the two individual resize handles.
-function state.find_note_edit_at(sx,sy)
-  local n,edge=find_note_at(sx,sy)
+function state.find_note_edit_at(sx,sy,canvas_w,grid_bottom_y)
+  -- Magnify time around the pointer. Padding and handles stay in screen pixels.
+  local px=state.px_per_qn*state.note_view_scale(canvas_w,grid_bottom_y)
+  local project_x=qn_to_screen_x
+  if px~=state.px_per_qn then
+    local cursor_qn=screen_x_to_qn(sx)
+    project_x=function(qn) return sx+(qn-cursor_qn)*px end
+  end
+  local n,edge=find_note_at(sx,sy,project_x)
   if not n or edge=="body" or edge=="none" then return n,edge end
   local q=edge=="left" and n.start_qn or n.end_qn
-  local tol=math.min(5,math.max(1.5,(n.end_qn-n.start_qn)*state.px_per_qn*0.25))
-  if math.abs(sx-qn_to_screen_x(q))<=tol then
+  local tol=math.min(5,math.max(1.5,(n.end_qn-n.start_qn)*px*0.25))
+  if math.abs(sx-project_x(q))<=tol then
     for i=#state.notes,1,-1 do
       local other=state.notes[i]
       if other~=n and other.pitch==n.pitch then
         local oq=edge=="left" and other.end_qn or other.start_qn
-        local otol=math.min(5,math.max(1.5,(other.end_qn-other.start_qn)*state.px_per_qn*0.25))
-        if math.abs(oq-q)<=1e-5 and math.abs(sx-qn_to_screen_x(oq))<=otol then
+        local otol=math.min(5,math.max(1.5,(other.end_qn-other.start_qn)*px*0.25))
+        if math.abs(oq-q)<=1e-5 and math.abs(sx-project_x(oq))<=otol then
           if edge=="left" then return other,"division",n end
           return n,"division",other
         end
@@ -3820,7 +3941,7 @@ function state.update_note_edit_hover(canvas_w,grid_bottom_y)
   local mx,my=gfx.mouse_x,gfx.mouse_y
   if mx<state.keyboard_w or mx>=get_grid_right_x(canvas_w) or my<get_top_area_y() or my>=grid_bottom_y then return end
   if find_curve_handle_at(mx,my) then return end
-  local n,edge,other=state.find_note_edit_at(mx,my)
+  local n,edge,other=state.find_note_edit_at(mx,my,canvas_w,grid_bottom_y)
   if n and edge~="none" then state.note_edit_hover={note=n,edge=edge,other=other} end
 end
 
@@ -3875,31 +3996,28 @@ function state.draw_note_edit_hover(left_x,right_x,top_y,bot_y,qn_to_x,pitch_cy)
     end
     return
   end
-  local function bottom_tab(x)
-    if x2-x1>=state.split_note_width then return end
-    -- Narrow notes have lower-half resize handles.
-    -- Keep its full shape inside the grid when a row is clipped.
+  local function bottom_tab(x,dir)
     if x<left_x or x>=right_x then return end
-    local a,b=math.max(left_x,x-4),math.min(right_x-1,x+4)
-    if b-a<2 then return end
-    local base=math.min(y2-1,bot_y-7)
-    if base<top_y then return end
-    local tip=math.min(bot_y-1,base+6)
-    set_col({0.08,0.09,0.11}); gfx.triangle(math.max(left_x,a-1),base-1,math.min(right_x-1,b+1),base-1,x,math.min(bot_y-1,tip+1))
-    set_col(col); gfx.triangle(a,base,b,base,x,tip)
+    local reach=math.min(7,dir<0 and x-left_x or right_x-1-x)
+    local h=math.min(4,math.floor((y2-y1-1)/2))
+    if reach<3 or h<1 then return end
+    local mid=y2-1-h
+    set_col(col)
+    gfx.triangle(x,mid-h,x,mid+h,x+dir*reach,mid)
   end
-  local ax,ay
-  if edge=="division" and hov.other then
-    local ox1=bounds(hov.other)
-    lit_edge(x2-1); lit_edge(ox1)
-    ax=qn_to_x(n.end_qn); bottom_tab(ax)
-    ay=y1-9
-    if ay<top_y+8 then ay=y2+10 end
-  elseif edge=="left" then
-    lit_edge(x1); bottom_tab(x1); ax=x1-13; ay=(y1+y2)/2
-  else
-    lit_edge(x2-1); bottom_tab(x2-1); ax=x2+12; ay=(y1+y2)/2
+  if edge=="left" then
+    lit_edge(x1); bottom_tab(x1,-1)
+    return
+  elseif edge=="right" then
+    lit_edge(x2-1); bottom_tab(x2-1,1)
+    return
   end
+  -- Keep the two-way arrow for a shared boundary.
+  if edge~="division" or not hov.other then return end
+  local ox1=bounds(hov.other)
+  lit_edge(x2-1); lit_edge(ox1)
+  local ax,ay=qn_to_x(n.end_qn),y1-9
+  if ay<top_y+8 then ay=y2+10 end
   if right_x-left_x<24 or bot_y-top_y<16 then return end
   if ax<left_x+10 or ax>right_x-10 then ay=y1-9 end
   ax=clamp(ax,left_x+10,right_x-10); ay=clamp(ay,top_y+7,bot_y-8)
@@ -4266,7 +4384,7 @@ local function handle_mouse()
           state.drag=d; state.paint_harmony_range(d,q,q+snap_step); state.status_msg="Harmonic planning: paint"
         end
       else
-        local hit_note, hit_edge, joint_note = state.find_note_edit_at(mx, my)
+        local hit_note, hit_edge, joint_note = state.find_note_edit_at(mx,my,canvas_w,grid_bottom_y)
         if hit_note and hit_edge=="division" and joint_note then
           push_undo(); if not shift then deselect_all() end
           hit_note.selected=true; joint_note.selected=true
@@ -4806,7 +4924,10 @@ local function read_hub_request()
 end
 -- One draft per project remains the storage model, but a saved output
 -- assignment is not a reason to deny access to the editor.
-function state.resolve_hub_output(tr)
+function state.resolve_hub_output(tr,region)
+  -- A launcher explicitly selects the output. Keep the saved assignment
+  -- for region navigation when a draft already exists.
+  if region==-1 then return tr end
   local guid=reaper.GetTrackGUID(tr)
   if state.output_track_guid==guid then return tr end
   local hidden=find_track_by_name(HIDDEN_TRACK_NAME) or find_track_by_name(LEGACY_HIDDEN_NAME)
@@ -4830,7 +4951,11 @@ function state.resolve_hub_output(tr)
 end
 local function apply_hub_request(tr,region)
   if not tr or not reaper.ValidatePtr2(owner_project,tr,"MediaTrack*") then return end
-  local target=state.resolve_hub_output(tr)
+  local target=state.resolve_hub_output(tr,region)
+  if region==-1 and state.output_track_guid~=reaper.GetTrackGUID(tr) and state.commit_state~="none" then
+    -- Audition the draft without moving the former output's committed clips.
+    state.audition_mode="draft"
+  end
   if target and state.output_track~=target then select_output_track(target) end
   if target==tr then reaper.GetSetMediaTrackInfo_String(tr,"P_EXT:N2N:TOPLINE","1",true) end
   if region and region>=0 then
@@ -4984,6 +5109,11 @@ local function restore_output_track_by_guid_or_default()
       end
     end
   end
+  for i=0,reaper.CountTracks(0)-1 do
+    local tr=reaper.GetTrack(0,i)
+    local _,id=reaper.GetSetMediaTrackInfo_String(tr,"P_EXT:N2N:ID","",false)
+    if id=="41_1" then select_output_track(tr);return end
+  end
   local def_tr = find_track_by_name(DEFAULT_OUT_TRACK)
   if def_tr then select_output_track(def_tr); return end
   local sel_tr = reaper.GetSelectedTrack(0, 0)
@@ -5020,8 +5150,7 @@ local function init()
   rebuild_row_layout()
 
   ensure_hidden_track()
-  -- For a fresh empty editor, bind the requested track before any default
-  -- selection. For an existing draft, restore its owner and validate request.
+  -- Resolve launcher requests before restoring the previous output.
   if requested then
     apply_hub_request(requested,region)
   else
@@ -5032,7 +5161,8 @@ local function init()
   sync_section_clips()
 
   if not state.has_saved_view then state.scroll_y_px = math.max(0, (state.row_y[72] or 450)) end
-  gfx.ext_retina = 1.0
+  -- Fixed-size controls and pointer coordinates share logical units on Mac.
+  gfx.ext_retina = IS_MAC and 0 or 1.0
   if state.has_saved_win_pos then
     gfx.init(WIN_TITLE, math.max(MIN_WIN_W,state.win_w),math.max(MIN_WIN_H,state.win_h),0,state.win_x,state.win_y)
   else gfx.init(WIN_TITLE,math.max(MIN_WIN_W,state.win_w),math.max(MIN_WIN_H,state.win_h),0) end
