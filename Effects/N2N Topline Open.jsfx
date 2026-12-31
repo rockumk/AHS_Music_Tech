@@ -1,4 +1,5 @@
 desc:N2N Topline Open
+version:1.0.0
 // Core handles the window. No MIDI, audio or shared-memory processing.
 @block
 0;

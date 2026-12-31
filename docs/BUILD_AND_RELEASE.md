@@ -7,7 +7,7 @@ Numbers2Notes 2.0.43 bundles the playback service under `@provides`. Internal mo
 
 The Harmony builder and compact Spectrum layout supersede the one-off installer, comparison and Spectrum test scripts. Keep the Harmony Colors utility for manual adjustments.
 
-Windows and repository checks covered the saved SoundGrid archive, all 19 local entries in Numbers2Notes' package manifest and references to retired scripts. The previous manifest omitted the playback module. Before release, test a clean ReaPack installation and an upgrade in isolated REAPER profiles on Windows and macOS. Check playback with and without Core, the drum mapper and SoundGrid directory loading. This branch does not publish a new index.
+Windows and repository checks covered the saved SoundGrid archive, all 19 local entries in Numbers2Notes' package manifest and references to retired scripts. The previous manifest omitted the playback module. The prior GitHub check also flagged the unversioned Topline Open JSFX and nine test files. The launcher now has a version and the test directory is excluded from ReaPack discovery. Before release, test a clean ReaPack installation and an upgrade in isolated REAPER profiles on Windows and macOS. Check playback with and without Core, the drum mapper and SoundGrid directory loading. This branch does not publish a new index.
 
 ## Phase 1 consolidation
 
