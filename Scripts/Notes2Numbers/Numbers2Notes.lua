@@ -1,8 +1,8 @@
 -- @description Numbers2Notes
--- @version 2.0.50
+-- @version 2.0.51
 -- @author Rock Kennedy
 -- @about
---   # Numbers2Notes 2.0.50
+--   # Numbers2Notes 2.0.51
 --   Nashville Number System Style Chord Charting for Reaper.
 --   Now includes automated setup wizard and non-destructive track handling.
 --   On Windows x64, includes N2N Core 0.3.0 with the integrated Harmony ruler.
@@ -37,6 +37,7 @@
 --   [darwin-arm64 extension] reaper_n2n_core.dylib https://raw.githubusercontent.com/rockumk/AHS_Music_Tech/b146afe455be9f061366bec9bd7af68bcf1db871/Extensions/N2NCore/releases/0.4.0-rc.1/mac-universal/reaper_n2n_core.dylib
 
 -- @changelog
+--   + Verify new Surge XT snapshots after setup without blocking the audio thread.
 --   + Include Surge XT CLAP and Vital VST3 factory snapshots. Personal snapshots take precedence.
 --   + Retry TCP embedding by FX GUID when Core cannot embed a new Harmony controller.
 --   + Update Mac Core to universal 0.4.0-rc.1 with the matched API client, chart edits and query telemetry.
@@ -4739,6 +4740,10 @@ function IM_GUI_Loop()
     N2N_Service_MIDI_Panic()
     local window_sec = "N2N_EDITOR_WINDOWS"
     local now=reaper.time_precise()
+    if not render_co and config.snapshots.poll then
+        local msg=config.snapshots.poll(now)
+        if msg then render_feedback=(render_feedback or "")..msg.."\n" end
+    end
     -- Keep a one-second margin against consumers' two/three-second expiry.
     if now-N2N_Lifecycle.last_heartbeat>=1 then
         reaper.SetExtState(window_sec,"numbers2notes:heartbeat",tostring(now),false)
@@ -7143,7 +7148,7 @@ local function Safe_Add_FX(track, fx_search_name, preset_name, source_id)
         local loaded = true
         if preset_name and preset_name ~= "" then
             local why
-            loaded,why = config.snapshots.apply(track,fx_idx,fx_search_name,preset_name)
+            loaded,why = config.snapshots.apply(track,fx_idx,fx_search_name,preset_name,true)
             if not loaded and (fx_search_name=="CLAP: Surge XT" or fx_search_name=="VST3i: Vital") then
                 render_feedback=(render_feedback or "")..preset_name.." skipped. "..why.."\n"
             end
@@ -9957,6 +9962,7 @@ function Start_Render_Coroutine(mode)
     -- A legacy song can have generated tracks but no embedded chart. Check
     -- the actual expanded form before undo, autosave or clearing any items.
     if render_co then return end
+    if config.snapshots.resetChecks then config.snapshots.resetChecks() end
     config.guard.checkReview=nil
     config.buildProgress=nil
     local input={chart=inital_swaps(chord_charting_area or "")}
