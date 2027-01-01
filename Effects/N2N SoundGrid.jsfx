@@ -1,6 +1,6 @@
 desc: N2N SoundGrid
-version: 1.1.0
-changelog: Experimental standalone identity, isolated sample loader, shared N2N colors, row varispeed synchronization, safer reload and state.
+version: 1.1.1
+changelog: Add global Push/Pull timing in milliseconds beside the directory control.
 author: Rock Kennedy
 tags: instrument
 
@@ -28,11 +28,12 @@ slider15:0<0,9,1>-N2N Mix Prominence
 slider16:0<-100,100,0.01>-N2N Mix Position
 slider17:0<-100,100,0.01>-N2N Mix Intensity
 slider18:250<-500,500,1>-Visual Sync (ms)
+slider19:0<-100,100,1>-Global Push/Pull (ms)
 
 @init
 nb_kind=5; // Available to the guide reader before the first audio block.
 boost_ticket=0; // Never restore an audition on reinitialization.
-version_display = "v1.1.0";
+version_display = "v1.1.1";
 init_gate = 0;
 
 fontsize = 12; // use 16 for PC and 11 for Mac
@@ -1891,6 +1892,8 @@ file_avail(0) > 0 ? (
 );
 
 @block
+pp_start=(play_state&1) && !pp_running;
+pp_running=play_state&1;
 nb_kind=5;
 sg_meter_num=ts_num>0?ts_num:4;sg_meter_den=ts_denom>0?ts_denom:4;sg_clock_bpm=tempo>0?tempo:120;
 
@@ -2304,9 +2307,13 @@ span_scan=span_first;
                    row_offs_pct = mem[row_offs_base + r_p];
                    row_offset_beats = row_offs_pct / 100.0;
                    final_offset = (swing_offset_beats + groove_offset_beats + row_offset_beats) / scan_rate;
-                   total_time_beats = step_beat_time + final_offset;
+                   // Milliseconds stay fixed across tempo and half-speed changes.
+                   pp_ms = slider19;
+                   total_time_beats = step_beat_time + final_offset + pp_ms*0.001*mt_bpm/60;
                    diff_beats = total_time_beats - start_b;
                    diff_samples = floor(diff_beats * samps_per_beat+.00001);
+                   // There is no pre-roll before a transport start on the attack.
+                   pp_start && pp_ms<0 && diff_samples<0 && abs(step_beat_time-start_b)*samps_per_beat<1 ? diff_samples=0;
                    (diff_samples >= 0 && diff_samples < samplesblock && (!form_audio || (step_beat_time>=-0.0000001 && step_beat_time+span_begin<span_end-0.0000001))) ? (
                         v_p = mem[cur_vel_ptr+row_data_idx];
                         v_p <= 0 ? v_p = slider1;
@@ -2315,7 +2322,7 @@ span_scan=span_first;
                         v_p = clamp(v_p + (rand(h_p*2)-h_p), 1, 100);
                         final_vol = clamp(v_p * (mem[row_level_base+r_p]/100), 0, 100);
 
-                        trig_q = mt_now + diff_samples / samps_per_beat;
+                        trig_q = pp_ms==0 ? mt_now + diff_samples / samps_per_beat : max(0,mt_now + step_beat_time - start_b);
                         total_semis = mem[row_pitch_base+r_p] + mem[cur_pit_ptr+row_data_idx] + sg_harmony_shift(r_p, trig_q);
 
                         step_len_val = mem[cur_len_ptr+row_data_idx];
@@ -3524,7 +3531,7 @@ function mix_display(x,y,w,kind) local(p,cx,cy,i,a,v,px,hov,mx0,mw) (
             sv = slider(capture_slider_idx);
             nv = clamp(sv + inc, capture_min, capture_max);
             slider(capture_slider_idx) = nv;
-            slider_automate(capture_slider_idx);
+            capture_slider_idx==19 ? slider_automate(slider19) : slider_automate(capture_slider_idx);
             capture_slider_idx == 1 ? (
                 i_rst = 0; loop(MAX_ROWS * MAX_STEPS, mem[curr_pat_g_ptr + i_rst] == 0 ? mem[curr_pat_v_ptr + i_rst] = 0; i_rst += 1;);
             );
@@ -3604,6 +3611,11 @@ centered_btn(draw_x, draw_y, item_w, "LOAD DIR") ? ( sg_request_dir(0,1); );
     );
 );
 draw_x += item_w + ui_gap_small;
+
+item_w=155;
+tip_offer(draw_x,draw_y,item_w,20,"All rows in milliseconds. Negative pushes, positive delays. Adds to each row's timing.");
+dr_glob(19,draw_x,draw_y,item_w,"PUSH/PULL ms",slider19,-100,100,0,0,-1,1,19);
+draw_x+=item_w+ui_gap_small;
 
 // Song view helpers
 function sv_build() local(i,p,t,a,b,n,src,rev,c) (

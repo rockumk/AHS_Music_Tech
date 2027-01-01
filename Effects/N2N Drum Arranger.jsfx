@@ -1,9 +1,9 @@
 desc: N2N Drum Arranger
-version: 7.8.53
-changelog: Load builder-selected kit rows after preset restore, including early startup selections.
+version: 7.8.54
+changelog: Use velocity ALL to adjust kit timing without changing row offsets.
 author: Rock Kennedy
 about:
-  # N2N Drum Arranger v7.8.53 -
+  # N2N Drum Arranger v7.8.54 -
   GMEM song-form following, independent power switch, and pattern library.
 provides:
   [data] ../Data/DrumArranger/Busk Stop - Default.txt > AHS_Music_Tech/DrumArranger/Busk Stop - Default.txt
@@ -162,11 +162,12 @@ slider16:0<-100,100,0.01>-N2N Mix Position
 slider17:0<-100,100,0.01>-N2N Mix Intensity
 slider18:250<-500,500,1>-Visual Sync (ms)
 slider19:0<0,1,1>-N2N Reload Kit
+slider20:0<-100,100,1>-Global Push/Pull (ms)
 
 @init
 nb_kind=2; // Available to the guide reader before the first audio block.
 boost_ticket=0; // Never restore an audition on reinitialization.
-version_display = "v7.8.53";
+version_display = "v7.8.54";
 kit_load_requested = 0;
 
 fontsize = 12; // use 16 for PC and 11 for Mac
@@ -2398,6 +2399,8 @@ slider19>0 ? ( kit_load_requested=1; slider19=0; sliderchange(slider19); );
 );
 
 @block
+pp_start=(play_state&1) && !pp_running;
+pp_running=play_state&1;
 nb_kind=2;
 // Core playback v1. Identity is private to this instance and never serialized.
 nb_was=nb_managed; nb_previous=nb_ok;
@@ -3000,9 +3003,13 @@ span_scan=span_first;
                    row_offs_pct = mem[row_offs_base + r_p];
                    row_offset_beats = row_offs_pct / 100.0; 
                    final_offset = (swing_offset_beats + groove_offset_beats + row_offset_beats) / scan_rate;
-                   total_time_beats = step_beat_time + final_offset;
+                   // Milliseconds stay fixed across tempo and half-speed changes.
+                   pp_ms = slider20;
+                   total_time_beats = step_beat_time + final_offset + pp_ms*0.001*mt_bpm/60;
                    diff_beats = total_time_beats - start_b;
                    diff_samples = floor(diff_beats * samps_per_beat+.00001);
+                   // There is no pre-roll before a transport start on the attack.
+                   pp_start && pp_ms<0 && diff_samples<0 && abs(step_beat_time-start_b)*samps_per_beat<1 ? diff_samples=0;
                    (diff_samples >= 0 && diff_samples < samplesblock && (!form_audio || (step_beat_time>=-0.0000001 && step_beat_time+span_begin<span_end-0.0000001))) ? (
                         v_p = mem[cur_vel_ptr+row_data_idx]; 
                         v_p <= 0 ? v_p = slider1;
@@ -4338,7 +4345,7 @@ function mix_display(x,y,w,kind) local(p,cx,cy,i,a,v,px,hov,mx0,mw) (
             sv = slider(capture_slider_idx); 
             nv = clamp(sv + inc, capture_min, capture_max);
             slider(capture_slider_idx) = nv; 
-            slider_automate(capture_slider_idx);
+            capture_slider_idx==20 ? slider_automate(slider20) : slider_automate(capture_slider_idx);
             capture_slider_idx == 1 ? (
                 i_rst = 0;
                 loop(MAX_ROWS * MAX_STEPS,
@@ -5718,7 +5725,13 @@ ty = draw_y;
     dr_p(470, ty-upser, "LENG:", row_len_base+sel_r, 0, 127, 75);
     dr_p(575, ty-upser, "LEVEL:",row_level_base+sel_r, 0, 100, 95);
     dr_p(705, ty-upser, "HUM:", row_human_base+sel_r, -1, 100, 85);
-    dr_p(820, ty-upser, "PUSH/PULL:", row_offs_base+sel_r, -50, 60, 135);
+    mem[ui_vel_edit_all] ? (
+        tip_offer(820,ty-upser-3,164,20,"All rows in milliseconds. Negative pushes, positive delays. Row timing is preserved.");
+        dr_glob(20,820,ty-upser-3,164,"ALL PUSH/PULL ms",slider20,-100,100,0,0,-1,1,20);
+    ) : (
+        tip_offer(820,ty-upser,135,20,"Selected row in percent of a beat. Use velocity ALL for the kit offset in ms.");
+        dr_p(820, ty-upser, "PUSH/PULL:", row_offs_base+sel_r, -50, 60, 135);
+    );
     // Match Arp's status strip coordinates and meter widths.
     status_right=173+27*ttabw+special_tab_w-5;
     status_int_x=status_right-stretch_w;
@@ -6553,7 +6566,7 @@ help_active ? (
     gfx_drawstr(" -[1x | 1/2]: Playback speed for 24/32 SubDivs");
     gfx_x = help_x+20; 
     gfx_y += 16;
-    gfx_drawstr(" - PUSH/PULL: Adjust timing per row (+ = Lag, - = Push)");
+    gfx_drawstr(" - PUSH/PULL: Row in % of a beat, ALL in ms (+ = Lag, - = Push)");
     //gfx_y += 25; gfx_x = help_x+20; gfx_drawstr("FILE OPERATIONS:");
     //gfx_x = help_x+20; gfx_y += 20; gfx_drawstr(" - <- : Import Single Pattern (.n2drumpat) to current Tab");
     //gfx_x = help_x+20; gfx_y += 16; gfx_drawstr(" - <= : Import Pattern Bank (.n2drumpats)");

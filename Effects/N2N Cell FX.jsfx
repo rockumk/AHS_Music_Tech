@@ -1,9 +1,9 @@
 // =========================================================================
-// N2N Cell FX v0.1.10 - PART 1 of 3 (Header, Sliders, & @init)
+// N2N Cell FX v0.1.11 - PART 1 of 3 (Header, Sliders, & @init)
 // =========================================================================
 desc: N2N Cell FX
-version: 0.1.10
-changelog: Keep empty and muted patterns at unity and crossfade on actual FX events.
+version: 0.1.11
+changelog: Keep the closed Volume Envelope out of unrelated effects and start dry paths at unity.
 author: Rock Kennedy & Joep Vanlier (SEQS DSP)
 
 options:maxmem=56000000
@@ -78,7 +78,7 @@ slider65:0<-32,32,0.01>-Master Gain (dB)
 @init
 nb_kind=4;
 
-version_display = "v0.1.10";
+version_display = "v0.1.11";
 init_gate = 0;
 
 fontsize = 12;
@@ -2481,7 +2481,9 @@ function cb_service() local(b,a,op,t,token,reply,now) (
   ed_mod_final=freemem; freemem+=MAX_STEPS;
   bar_copy_mod=freemem; freemem+=MAX_STEPS;
   event_order=freemem; freemem+=FX_EV_MAX;
-  fx_wet=cell_engaged=0; dry_prev_l=dry_prev_r=0;
+  fx_wet=cell_engaged=gate_blend=0; dry_prev_l=dry_prev_r=0;
+  karplus.current_dry_gain=karplus2.current_dry_gain=delay.current_dry_gain=chorus.current_dry_gain=1;
+  verb.verb_drymul=1;
   rt_delay=rt_pending=rt_gate=fx_running=0;
   function queue_order() local(i,j,p) (
     // Stable ordering preserves modulation before row triggers at equal offsets.
@@ -2615,7 +2617,7 @@ pm_loading=file_avail(0)>=0;
       );
   
       scan_all_tabs();
-      fx_wet=cell_engaged=0;
+      fx_wet=cell_engaged=gate_blend=0;
       slider5 = preserved_id;
       last_reported_id = slider5;
       needs_tab_update = 1;
@@ -2932,7 +2934,7 @@ pm_loading ? (
   fx_next_position=play_position+samplesblock/srate; fx_running=fx_enabled;
   // Reset active FX gates if transport stopped, blocked, or powered off
   (!fx_enabled || fx_restart) ? (
-      cell_engaged=0;
+      cell_engaged=gate_blend=0;
       memset(fx_hold_val, 0, MAX_ROWS); memset(fx_hold_rem, 0, MAX_ROWS); memset(fx_trig_pulse, 0, MAX_ROWS);
       memset(fx_ahead_val, 0, MAX_ROWS); memset(fx_ahead_rem, 0, MAX_ROWS); memset(fx_ahead_pulse, 0, MAX_ROWS);
       mod_target_val = 0;
@@ -2950,7 +2952,7 @@ pm_loading ? (
       mt_now-4>=mem[form_cache+(form_count-1)*3+1] ? span_first=form_count;
       span_last=form_count-1;
   );
-  cell_has_rows=0;
+  cell_has_rows=cell_gate_used=0;
   span_scan=span_first;
   fx_enabled ? while(span_scan<=span_last && (!form_audio || mem[form_cache+span_scan*3]<=mt_now+block_dur_beats+4)) (
       form_audio ? (
@@ -2993,7 +2995,18 @@ pm_loading ? (
               loop(active_row_count,
                   cell_row=mem[active_row_list+cell_i];
                   slider(mem[row_fx_slider_base+cell_row]) &&
-                    (h_solo ? mem[row_solo_base+cell_row] : !mem[row_mute_base+cell_row]) ? cell_has_rows=1;
+                    (h_solo ? mem[row_solo_base+cell_row] : !mem[row_mute_base+cell_row]) ? (
+                      cell_has_rows=1;
+                      // Row order can change. Only an audible Volume Env pattern owns closed gain.
+                      mem[row_fx_id_base+cell_row]==10 ? (
+                          gate_grid=grid_base+t_pl*vel_stride_tab+cell_row*vel_stride_row;
+                          gate_step=0;
+                          while(gate_step<min(bk_st_v,vel_stride_row) && !cell_gate_used)(
+                              mem[gate_grid+gate_step]>0 ? cell_gate_used=1;
+                              gate_step+=1;
+                          );
+                      );
+                  );
                   cell_i+=1;
               );
           );
@@ -3197,7 +3210,9 @@ nb_managed && reg_ready && my_slot>=1 && my_slot<=512 && gmem[reg_base+my_slot]=
   function process_gate() (
     bigger_update ? gate_envelope.calc_times_universal(current_gate_atk, current_gate_decay, current_gate_sustain);
     current_gate = current_gate_start + gate_envelope.update_envelope(gate_target)*(current_gate_stop-current_gate_start);
-    gatemul = exp(log10d20_conversion*current_gate); ssl*=gatemul; ssr*=gatemul;
+    gate_blend = clamp(gate_blend + (cell_gate_used ? 1 : -1)/128,0,1);
+    gatemul = gate_blend>0 ? exp(log10d20_conversion*current_gate*gate_blend) : 1;
+    ssl*=gatemul; ssr*=gatemul;
   );
   
   function process_verb() global(ssl, ssr, verb_envelope.calc_times_universal, verb_envelope.update_envelope, log10d20_conversion, bigger_update, current_verb_gate, reverb_target, post_gate, current_verb_diffusion, current_verb_decay, current_verb_mod_depth, current_verb_mod_rate, current_verb_lowpass, current_verb_highpass, current_verb_gate_atk, current_verb_gate_decay, current_verb_gate_sustain, current_verb_dry, current_verb_wet)
@@ -3639,7 +3654,8 @@ nb_managed && reg_ready && my_slot>=1 && my_slot<=512 && gmem[reg_base+my_slot]=
       modulation_effect.envelope.reset = 0; modulation_effect.envelope.reset_envelope(0);
       modulation_reset_phase ? modulation_effect.t = 0;
   );
-  gate_target = mem[fx_hold_val + 10] > 0;
+  !slider40 ? gate_blend=0;
+  gate_target = cell_gate_used && mem[fx_hold_val + 10] > 0;
   mem[fx_trig_pulse + 10] ? ( gate_envelope.reset = 0; gate_envelope.reset_envelope(0); );
   reverb_target = mem[fx_hold_val + 11] > 0;
   mem[fx_trig_pulse + 11] ? ( verb_envelope.reset = 0; verb_envelope.reset_envelope(0); );
@@ -3720,7 +3736,7 @@ nb_managed && reg_ready && my_slot>=1 && my_slot<=512 && gmem[reg_base+my_slot]=
           fx_id == 7 ? process_pitch_shifter() :
           fx_id == 8 ? process_degrade() :
           fx_id == 9 ? filter.process_filter(filter_on_off, filter_target, slider50, current_drive, current_morph, current_resonance, current_cutoff_start, current_cutoff_final, current_cutoff_atk, current_cutoff_decay, current_cutoff_sustain) :
-          fx_id == 10 ? process_gate() :
+          fx_id == 10 ? ((cell_gate_used || gate_blend>0) ? process_gate();) :
           fx_id == 11 ? verb.process_verb() :
           fx_id == 12 ? (
               karplus_mod_time += 0.25*current_karplus_mod_rate*karplus.omega_fundamental;

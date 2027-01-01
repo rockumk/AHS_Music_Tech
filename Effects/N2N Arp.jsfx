@@ -1,9 +1,9 @@
 desc:N2N Arp
-version: 12.4.47
-changelog: Align note highlights with the current section playhead while browsing under Section Lock.
+version: 12.4.48
+changelog: Add row and ALL Push/Pull timing in milliseconds.
 author: Rock Kennedy
 about:
-  # N2N Arp v12.4.47
+  # N2N Arp v12.4.48
   - Shared song form, revised sections, independent OFF, and pattern library.
 provides:
   [main] .
@@ -30,13 +30,14 @@ slider15:0<0,9,1>-N2N Mix Prominence
 slider16:0<-100,100,0.01>-N2N Mix Position
 slider17:0<-100,100,0.01>-N2N Mix Intensity
 slider18:250<-500,500,1>-Visual Sync (ms)
+slider19:0<-100,100,1>-Global Push/Pull (ms)
 
 @init
 nb_kind=1; // Available to the guide reader before the first audio block.
 boost_ticket=0; // Never restore an audition on reinitialization.
 scale_dirty = 0;
 last_input_mode = -1;
-thisversion = "v12.4.25";
+thisversion = "v12.4.48";
 
 
 fontsize = 12;       // use 12 for PC and 11 for Mac
@@ -1707,7 +1708,7 @@ ed_v=mem_pos;mem_pos+=vel_stride_tab;
 // Cache once per nominal onset. Live MIDI has no future chord information.
 ant_saved=mem_pos;mem_pos+=140;
 ant_lanes=mem_pos;mem_pos+=27;
-function ant_prepare(q) local(base,count,k,a,when,nextq,nn,v,sc,mask,seen,lo,hi,m,generation) (
+function ant_prepare(q,nominal) local(base,count,k,a,when,nextq,nn,v,sc,mask,seen,lo,hi,m,generation) (
   ant_valid=0;
   base=nb_managed ? nb_data+40+3*nb_n : 3000010;
   count=nb_managed ? nb_m : gmem[3000001];
@@ -1732,14 +1733,24 @@ function ant_prepare(q) local(base,count,k,a,when,nextq,nn,v,sc,mask,seen,lo,hi,
       );
       k=lo;
     );
-    while(k<count && (!ant_sorted || gmem[base+4*k+1]<=nextq))(
+    // A timing nudge changes when a note sounds, not its written chord.
+    // Seek the current attack for ordinary notes and the next for anticipations.
+    nominal ? (
+      nextq=-1;
+      ant_sorted && k>0 ? (
+        k-=1;
+        while(k>0 && gmem[base+4*k-3]==gmem[base+4*k+1])(k-=1;);
+      );
+    );
+    while(k<count && (!ant_sorted || (nominal ? gmem[base+4*k+1]<=max(0,q+.00001-.0625) : gmem[base+4*k+1]<=nextq)))(
       a=base+4*k;when=gmem[a+1];nn=gmem[a];v=gmem[a+3];
-      when>0 && when+.0625>q+.00001 && when<=nextq && nn>=0 && nn<=127 && v>0 && v<=127 ? (
-        when<nextq ? (memset(ant_saved,0,128);nextq=when;);
+      (nominal ? (when<=max(0,q+.00001-.0625) && when>=nextq && gmem[a+2]>q+.00001) :
+                 (when>0 && when+.0625>q+.00001 && when<=nextq)) && nn>=0 && nn<=127 && v>0 && v<=127 ? (
+        when!=nextq ? (memset(ant_saved,0,128);nextq=when;);
         mem[ant_saved+nn]=v;
       );k+=1;
     );
-    nextq<1000000000 && (!nb_managed || gmem[4000001]==nb_ticket) ? (
+    nextq>=0 && nextq<1000000000 && (!nb_managed || gmem[4000001]==nb_ticket) ? (
       sc=input_state_base; input_state_base=ant_saved;
       memcpy(ant_saved+128,scale_state_base,12);
       lo=0;hi=scale_entry_count;
@@ -1925,6 +1936,7 @@ function mt_position(q,t,follow) local(i,idx,first,j,h,w,sub,n,frac) (
   mt_offset(t,floor(j/h),sub,h-1)+(j%h)*w+max(0,min(.999999,frac))*mt_usable(i,w);
 );
 sv_base=mem_pos;mem_pos+=FORM_MAX*3;sv_valid=0;sv_focus=-1;
+arp_row_ms=mem_pos;mem_pos+=MAX_ROWS;
 arp_read_buf=mem_pos; // final allocation, released after loading
 function arp_read_record(minimum,extra) local(n,k,value) (
     n=minimum-1;
@@ -2036,9 +2048,11 @@ arp_loading ? (
 
 arp_sparse && arp_valid ? (
     arp_version=2; arp_spans=form_count;
+    // Keep v2 when no row timing has been set. v3 appends a signed ms array.
+    !arp_loading ? (pp_i=0;loop(MAX_ROWS,mem[arp_row_ms+pp_i]!=0 ? arp_version=3;pp_i+=1;););
     !arp_loading || file_avail(0)>0 ? file_var(0,arp_version) : arp_valid=0;
     !arp_loading || file_avail(0)>0 ? file_var(0,arp_spans) : arp_valid=0;
-    arp_valid=arp_valid && (arp_version===1 || arp_version===2) && arp_spans>=0 && arp_spans<=FORM_MAX && arp_spans===floor(arp_spans);
+    arp_valid=arp_valid && (arp_version===1 || arp_version===2 || arp_version===3) && arp_spans>=0 && arp_spans<=FORM_MAX && arp_spans===floor(arp_spans);
     arp_valid ? (
         !arp_loading ? (
             arp_t=0; loop(TOTAL_TABS,
@@ -2056,7 +2070,7 @@ arp_sparse && arp_valid ? (
                 ) : arp_valid=0;
                 arp_t+=1;
             );
-            arp_size=arp_settings+(arp_version==2?TOTAL_TABS:0)+2+TOTAL_TABS+3*arp_spans+arp_planes*vel_stride_tab;
+            arp_size=arp_settings+(arp_version>=2?TOTAL_TABS:0)+(arp_version==3?MAX_ROWS:0)+2+TOTAL_TABS+3*arp_spans+arp_planes*vel_stride_tab;
             arp_valid ? arp_valid=arp_read_record(arp_size,0)==arp_size;
         );
     );
@@ -2121,16 +2135,20 @@ arp_valid ? (
     );
     form_count>0 ? arp_array_io(form_cache,form_count*3);
     arp_loading ? memset(pm_data,0,TOTAL_TABS*8);
-    arp_sparse && arp_version==2 ? (
+    arp_sparse && arp_version>=2 ? (
         !arp_loading ? (pm_i=0;loop(TOTAL_TABS,pm_tmp[pm_i]=pm_pack(pm_i,0);pm_i+=1;););
         arp_array_io(pm_tmp,TOTAL_TABS);
         arp_loading ? (pm_i=0;loop(TOTAL_TABS,pm_unpack(pm_i,pm_tmp[pm_i]);pm_i+=1;););
     );
+    arp_sparse && arp_version==3 ? arp_array_io(arp_row_ms,MAX_ROWS)
+        : arp_loading ? memset(arp_row_ms,0,MAX_ROWS);
     arp_loading ? (section_seed=1;form_rev=-1; scan_all_tabs(););
 );
 arp_loading ? freembuf(arp_read_buf);
 
 @block
+pp_start=(play_state&1) && !pp_running;
+pp_running=play_state&1;
 nb_kind=1;
 // Core playback v1. Identity is private to this instance and never serialized.
 nb_was=nb_managed; nb_previous=nb_ok;
@@ -2792,10 +2810,14 @@ span_scan=span_first;
                 mem[curr_grid_ptr+bk_row_offset] ? (
                     
                     final_offset = (swing_offset_beats + groove_offset_beats) / scan_rate;
-                    total_time_beats = step_beat_time + final_offset;
+                    // Milliseconds stay fixed across tempo and half-speed changes.
+                   pp_ms = slider19+mem[arp_row_ms+r_p_blk];
+                   total_time_beats = step_beat_time + final_offset + pp_ms*0.001*mt_bpm/60;
 
                     diff_beats = total_time_beats - start_b;
                     diff_samples = floor(diff_beats * samps_per_beat+.00001);
+                   // There is no pre-roll before a transport start on the attack.
+                   pp_start && pp_ms<0 && diff_samples<0 && abs(step_beat_time-start_b)*samps_per_beat<1 ? diff_samples=0;
                     
                     (diff_samples >= 0 && diff_samples < samplesblock && (!form_audio || (step_beat_time>=-0.0000001 && step_beat_time+span_begin<span_end-0.0000001))) ? (
                         
@@ -2825,9 +2847,12 @@ use_lh ? (
                         
                         
                         
-                        mem[curr_grid_ptr+bk_row_offset]==2 && slider10==0 ? (
+                        ant_nominal=mem[curr_grid_ptr+bk_row_offset]!=2;
+                        (!ant_nominal || pp_ms!=0) && slider10==0 ? (
                           ant_now=step_beat_time+mt_now-start_b;
-                          ant_q!=ant_now ? (ant_q=ant_now;ant_prepare(ant_q););
+                          ant_q!=ant_now || ant_kind!=ant_nominal ? (
+                              ant_q=ant_now;ant_kind=ant_nominal;ant_prepare(ant_q,ant_kind);
+                          );
                           ant_valid ? (
                             ant_a=mem[ant_lanes+lane_idx+(use_lh?18:0)];
                             ant_b=use_lh?-1:mem[ant_lanes+9+lane_idx];
@@ -5587,6 +5612,21 @@ draw_text(lx+95, lane_y+7, #cs, 1,1,1);
 popup_cooldown > 0 ? popup_cooldown -= 1;
 
 
+// Keep row settings while ALL edits the additive instrument delay.
+pp_all=mem[ui_vel_edit_all]; pp_x=799; pp_y=lane_y+5;
+pp_value=pp_all ? slider19 : mem[arp_row_ms+sel_r];
+pp_all ? rect(pp_x,pp_y-1,150,19,.2,.2,.2,1);
+draw_text(pp_x+2,pp_y+2,pp_all ? "ALL PUSH/PULL" : "PUSH/PULL",.78,.78,.78);
+sprintf(#pp_text,"%d ms",pp_value);
+gfx_measurestr(#pp_text,pp_tw,pp_th);
+draw_text(pp_x+147-pp_tw,pp_y+2,#pp_text,1,1,1);
+tip_offer(pp_x,pp_y,150,18,pp_all ? "Whole Arp in ms. Negative pushes and positive delays. Adds to row timing." : "Selected row in ms. Use velocity ALL for the whole Arp.");
+mb && !p_mb && !capture_id && !chan_popup_active && mx>=pp_x && mx<pp_x+150 && my>=pp_y && my<pp_y+18 ? (
+    capture_id=pp_all ? 9019 : 80000+arp_row_ms+sel_r;
+    capture_slider_idx=19;capture_min=-100;capture_max=100;
+    capture_start_x=mx;capture_start_val=pp_value;drag_accum_gen=0;
+);
+
 // --- SIDEBAR LEFT CONTROLS ---
 edit_y = lane_y + 29; btn_w = 76; btn_h = 18;
 btn(10, edit_y, btn_w, btn_h, " COPY ROW") ? ( memcpy(copy_row_v_buf, curr_pat_v_ptr + sel_r*vel_stride_row, MAX_STEPS); memcpy(copy_row_g_buf, curr_pat_g_ptr + sel_r*vel_stride_row, MAX_STEPS); memcpy(copy_row_l_buf, curr_pat_l_ptr + sel_r*vel_stride_row, MAX_STEPS); );
@@ -5597,7 +5637,7 @@ btn(10, edit_y + 40, btn_w, btn_h, "CLEAR ROW") ? ( memset(curr_pat_g_ptr + sel_
 
 
 all_mode = mem[ui_vel_edit_all];
-btn(92, edit_y + 20, 30, 18, "ALL") ? ( mem[ui_vel_edit_all] = !mem[ui_vel_edit_all]; mem[ui_vel_edit_all] ? mem[ui_selected_row] = -1; );
+btn(92, edit_y + 20, 30, 18, "ALL") ? ( mem[ui_vel_edit_all] = !mem[ui_vel_edit_all]; );
 all_mode ? ( gfx_set(1, 0.8, 0.2, 1); gfx_rect(92, edit_y+20, 30, 18); gfx_set(0,0,0,1); gfx_x=97; gfx_y=edit_y+22; gfx_drawstr("ALL"); );
 
 
@@ -6137,13 +6177,13 @@ is_tab_muted_ui = mem[tab_mute_base + t_e]&1;
 // MOUSE HANDLING - JSFX SLIDERS (9000-9999)
 (mb && capture_id >= 9000 && capture_id < 10000) ? ( 
     drag_accum_gen += (mx - p_mx); 
-    drag_sens = 5.0; 
+    drag_sens = capture_id==9019 ? 2.0 : 5.0; 
     abs(drag_accum_gen) >= drag_sens ? (
         inc = floor(drag_accum_gen / drag_sens); 
         drag_accum_gen -= (inc * drag_sens); 
         idx = capture_slider_idx;
         slider(idx) = clamp(slider(idx) + inc, capture_min, capture_max); 
-        slider_automate(idx); 
+        idx==19 ? slider_automate(slider19) : slider_automate(idx); 
         idx == 1 ? ( i_rst = 0; loop(MAX_ROWS * MAX_STEPS, mem[curr_pat_g_ptr + i_rst] == 0 ? mem[curr_pat_v_ptr + i_rst] = 0; i_rst += 1; ); ); 
     );
 );
