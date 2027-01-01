@@ -20,7 +20,6 @@
 --   numbers2notes_track_review.lua
 --   numbers2notes_presets.lua
 --   [nomain] Presets/*/*.json
---   [nomain] SongDatabase/*.txt
 --   numbers2notes_form.lua
 --   numbers2notes_gmem.lua
 --   [nomain] numbers2notes_playback.lua
@@ -38,7 +37,8 @@
 --   [darwin-arm64 extension] reaper_n2n_core.dylib https://raw.githubusercontent.com/rockumk/AHS_Music_Tech/b146afe455be9f061366bec9bd7af68bcf1db871/Extensions/N2NCore/releases/0.4.0-rc.1/mac-universal/reaper_n2n_core.dylib
 
 -- @changelog
---   + Bundle SongDatabase text collections and open them by default in Theory.
+--   + Add optional SoundGrid tracks, persistent webcast preferences, database diagnostics and drum map reload.
+--   + Clarify History, show the running version in Help and add Clear to Render Feedback.
 --   + Verify new Surge XT snapshots after setup without blocking the audio thread.
 --   + Include Surge XT CLAP and Vital VST3 factory snapshots. Personal snapshots take precedence.
 --   + Retry TCP embedding by FX GUID when Core cannot embed a new Harmony controller.
@@ -209,6 +209,11 @@ local help = require("numbers2notes_help")
 local form = require("numbers2notes_form")
 local config = require("numbers2notes_config")
 config.snapshots = require("numbers2notes_presets")
+do
+    local src=io.open(script_path.."Numbers2Notes.lua","rb")
+    N2N_Lifecycle.version=src and (src:read(1024) or ""):match("@version%s+(%S+)") or "unknown"
+    if src then src:close() end
+end
 config.trackReview = require("numbers2notes_track_review")
 config.guard = require("numbers2notes_protection")
 -- N2N_DIRECT_HARMONY_011
@@ -264,7 +269,7 @@ do
     function H.order(rows)
         local steps,indices={},{}
         for i,t in ipairs(rows) do
-            if t.type==42 then steps[#steps+1]=i else indices[#indices+1]=i end
+            if t.type==42 or t.type==43 then steps[#steps+1]=i else indices[#indices+1]=i end
         end
         local at=#indices
         for i,j in ipairs(indices) do if rows[j].type==41 then at=i end end
@@ -1282,8 +1287,8 @@ do
         end
         -- Step was appended to the recipe; migrate existing projects without
         -- disturbing their original rows, clones or instrument selections.
-        if base==#defaults-1 and defaults[#defaults].type==42 then
-            rows[#rows+1]=copy(defaults[#defaults])
+        while base<#defaults and (defaults[base+1].type==42 or defaults[base+1].type==43) do
+            rows[#rows+1]=copy(defaults[base+1])
             rows[#rows].active=false
             base=base+1
         end
@@ -1316,9 +1321,9 @@ do
             local _, cues = reaper.GetProjExtState(project,"N2N","ManualCueTrackState")
             -- Legacy positions cannot be trusted if added rows changed the row count.
             for i,tr in ipairs(config.track_recipe) do
-                if tr.type==42 and i>#legacy and (#legacy>0 or (saved or "")~="") then tr.active=false end
-                if i<=#legacy and (#legacy==#defaults or (#legacy==#defaults-1 and defaults[#defaults].type==42)) then tr.active=legacy:sub(i,i)=="1" end
-                tr.manual_cue=i<=#cues and (#cues==#defaults or (#cues==#defaults-1 and defaults[#defaults].type==42)) and cues:sub(i,i)=="1"
+                if (tr.type==42 or tr.type==43) and i>#legacy and (#legacy>0 or (saved or "")~="") then tr.active=false end
+                if i<=#legacy and (#legacy>=#defaults-2 and #legacy<=#defaults) then tr.active=legacy:sub(i,i)=="1" end
+                tr.manual_cue=i<=#cues and (#cues>=#defaults-2 and #cues<=#defaults) and cues:sub(i,i)=="1"
                 if tr.type==32 or tr.type==33 then tr.active=false end
             end
             -- Older projects may have tagged tracks but no saved recipe.
@@ -2029,6 +2034,13 @@ function N2N_Lifecycle.drawRenderFeedback(starter)
     r.ImGui_SameLine(ctx)
     local toggle,wrap=r.ImGui_Checkbox(ctx,"Wrap##feedback",L.wrapFeedback~=false)
     if toggle then L.wrapFeedback=wrap end
+    r.ImGui_SameLine(ctx)
+    local right=r.ImGui_GetCursorPosX(ctx)+r.ImGui_GetContentRegionAvail(ctx)
+    r.ImGui_SetCursorPosX(ctx,math.max(r.ImGui_GetCursorPosX(ctx),right-r.ImGui_CalcTextSize(ctx,"Clear")-16))
+    if r.ImGui_SmallButton(ctx,"Clear##render") then
+        render_feedback=""
+        if not starter then text="" end
+    end
     local bg=r.ImGui_GetStyleColor(ctx,r.ImGui_Col_FrameBg())
     local border=r.ImGui_ChildFlags_Borders and r.ImGui_ChildFlags_Borders()
         or r.ImGui_ChildFlags_Border and r.ImGui_ChildFlags_Border() or 0
@@ -2727,7 +2739,7 @@ function Draw_Track_Builder_Modal()
                 if template and template[5] then
                     for _, fx in ipairs(template[5]) do
                         local name = (fx[1] or ""):lower()
-                        if name:find("n2n drum arranger",1,true) or name:find("n2n rhythm",1,true) or name:find("n2n arp",1,true) or name:find("n2n step",1,true) then
+                        if name:find("n2n drum arranger",1,true) or name:find("n2n rhythm",1,true) or name:find("n2n arp",1,true) or name:find("n2n step",1,true) or name:find("n2n soundgrid",1,true) then
                             has_arranger = true; break
                         end
                     end
@@ -2859,7 +2871,7 @@ do
     local session = r.genGuid()
     local previous, saved, owner, next_check = nil, nil, nil, 0
     local list, view, index, selected, filter = {}, 1, 1, nil, ""
-    local views = {"All Charts", "This Project", "Saved Files"}
+    local views = {"Snapshots", "This Project", "Saved Files"}
     local extra_files = {} -- Explicitly browsed files, for this session only.
     local function project()
         local p, path = r.EnumProjects(-1,"")
@@ -3535,6 +3547,9 @@ do
                 if r.ImGui_RadioButton(ctx,name,view==i) then
                     if view~=i then view=i; list={}; choose(1); rebuild() end
                 end
+                if r.ImGui_IsItemHovered(ctx) then
+                    r.ImGui_SetTooltip(ctx,({"History snapshots from all projects","Snapshots for this project only","Saved .txt chart files, including browsed files"})[i])
+                end
                 r.ImGui_PopStyleColor(ctx)
             end
             local search_width=r.ImGui_GetContentRegionAvail(ctx)
@@ -4125,11 +4140,6 @@ do
         if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx,D.folder) end
         r.ImGui_SameLine(ctx)
         r.ImGui_TextColored(ctx,0xFFFFFFFF,#D.rows.." / "..#D.all)
-        if D.folder~=D.default and r.ImGui_SmallButton(ctx,"Use bundled database") then
-            D.folder=D.default
-            r.SetExtState("Numbers2Notes","SongDatabaseFolder","",true)
-            D.reload()
-        end
         if #D.errors>0 then r.ImGui_TextColored(ctx,0xFFDBA6FF,"Check file format: "..table.concat(D.errors,", ")) end
         if #D.rows==0 then
             r.ImGui_TextColored(ctx,0xFFFFFFFF,#D.all==0 and "Choose a folder containing collection .txt files, or copy them here and click Reload." or "No matches. Try fewer search terms.")
@@ -4634,7 +4644,7 @@ function N2N_ChartPanel()
     local toggled,include=r.ImGui_Checkbox(ctx,"Include Project Notes",L.include_project_notes==true)
     if toggled then L.include_project_notes=renderer.panelOption(r,"notes",include);L.confirm_web=nil end
     r.ImGui_TextWrapped(ctx,L.include_project_notes and
-        "The full Notes tab will be appended to Chart Notes in the exported file, even if you hide notes in the viewer." or
+        "All projects will include their Notes tab in exports and webcasts, even when notes are hidden in the viewer." or
         "Only Chart Notes will be included. The Notes tab stays private.")
     r.ImGui_Dummy(ctx,0,6)
     local preview=r.ImGui_Button(ctx,"Print Chart...",133,31)
@@ -4655,7 +4665,7 @@ function N2N_ChartPanel()
             r.ImGui_Image(ctx,L.web_image,w,w*432/559)
         end
     end
-    local changed_control,control=r.ImGui_Checkbox(ctx,"Allow remote control for this project",L.allow_web_control==true)
+    local changed_control,control=r.ImGui_Checkbox(ctx,"Allow remote control",L.allow_web_control==true)
     if changed_control then
         L.confirm_web=nil
         L.allow_web_control=control
@@ -4663,9 +4673,7 @@ function N2N_ChartPanel()
     end
     filename=renderer.webName(L.allow_web_control)
     local linked=renderer.linked(r,L.allow_web_control)
-    if not linked and renderer.linked(r,not L.allow_web_control) then
-        r.ImGui_TextWrapped(ctx,"F7/F8 still update "..renderer.webName(not L.allow_web_control)..". Check Link below to switch pages.")
-    end
+    if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx,"Applies to all projects. Previously saved control pages remain on disk.") end
     r.ImGui_Text(ctx,"Access URL")
     r.ImGui_SameLine(ctx)
     local detect=r.ImGui_SmallButton(ctx,"Detect")
@@ -4699,14 +4707,14 @@ function N2N_ChartPanel()
     if #L.web_candidates==0 and L.web_access~="" then
         r.ImGui_TextWrapped(ctx,"No address detected. Check this address against REAPER’s Access URL.")
     end
-    local toggle,follow=r.ImGui_Checkbox(ctx,"Link pages to F7 and F8 for this project",linked)
+    local toggle,follow=r.ImGui_Checkbox(ctx,"Link pages to F7 and F8",linked)
     if toggle then
         renderer.setLinked(r,follow,L.allow_web_control)
         linked=follow
         L.confirm_web=nil
     end
     r.ImGui_TextWrapped(ctx,linked and
-        ("Successful F7 and F8 renders publish "..filename.." automatically. Anyone with server access can see the chart and Chart Notes.") or
+        ("For all projects, successful F7 and F8 renders publish "..filename.." automatically. Anyone with server access can see the chart and Chart Notes.") or
         ("Check to create or replace "..filename.." on F7 and F8. Anyone with server access can see the chart and Chart Notes."))
     local demo=r.ImGui_Button(ctx,"Preview Webcast...",160,31)
     if width>=348 then r.ImGui_SameLine(ctx) end
@@ -5654,6 +5662,11 @@ Form: I V C V C B C O]]
         local help_content_height
         if feedback_tab_mode == 8 then
             r.ImGui_TextColored(ctx,verylightgray,"Numbers2Notes setup and required plug-ins")
+            r.ImGui_SameLine(ctx)
+            local label="v"..N2N_Lifecycle.version
+            local x=r.ImGui_GetCursorPosX(ctx)
+            r.ImGui_SetCursorPosX(ctx,x+math.max(0,r.ImGui_GetContentRegionAvail(ctx)-r.ImGui_CalcTextSize(ctx,label)-4))
+            r.ImGui_TextColored(ctx,verylightgray,label)
             Link("https://rockumk.github.io/AHS_Music_Tech/Numbers2Notes.html")
             r.ImGui_Separator(ctx)
             if r.ImGui_BeginTabBar(ctx, "Help", r.ImGui_TabBarFlags_None()) then
@@ -7195,12 +7208,21 @@ local function Initialize_Drum_Arranger(track,fx,preset,map)
         return (v or ""):gsub("\\","/"):match("[^/]*$"):lower():gsub("%.txt$","")
     end
     if (not preset or preset=="") and map then preset=map:gsub("%.[Tt][Xx][Tt]$","") end
+    local selected=false
     if preset and preset~="" and r.TrackFX_SetPreset(track,fx,preset) then
         if not map then return true end
         local ok,label=r.TrackFX_GetFormattedParamValue(track,fx,9,"")
-        if ok and stem(label)==stem(map) then return true end
+        selected=ok and stem(label)==stem(map)
     end
-    return map and gmem_export.SelectDrumMap and gmem_export.SelectDrumMap(track,fx,map) or false
+    if not selected then
+        selected=map and gmem_export.SelectDrumMap and gmem_export.SelectDrumMap(track,fx,map) or false
+    end
+    -- Only called on a new Arranger. The preset may contain rows from a different kit.
+    if selected and r.TrackFX_GetParamName then
+        local ok,name=r.TrackFX_GetParamName(track,fx,18,"")
+        if ok and name and name:find("N2N Reload Kit",1,true) then return r.TrackFX_SetParam(track,fx,18,1) end
+    end
+    return selected
 end
 
 -- FIXED SIGNATURE: It only receives "tr", and pulls the types out safely!
@@ -7705,7 +7727,7 @@ function Organize_Tracks_And_Routing(dynamic_table,repairOnly)
         local is_instrument =
             (tr.type_id == 16 and tr.mode_id > 0) or (tr.type_id == 17 and tr.mode_id > 0) or
             (tr.type_id == 20 and tr.mode_id > 0) or
-            (tr.type_id == 31) or (tr.type_id == 42)
+            (tr.type_id == 31) or (tr.type_id == 42) or (tr.type_id == 43)
 
         if is_instrument then
             for _, fx_idx in ipairs(fx_indices) do

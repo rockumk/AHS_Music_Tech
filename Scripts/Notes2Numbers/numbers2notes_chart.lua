@@ -1,5 +1,5 @@
 -- @description Numbers2Notes - Chart rendering
--- @version 1.0.0
+-- @version 1.1.0
 -- @author Rock Kennedy
 -- @noindex
 -- Numbers2Notes offline chart module. The host supplies already expanded musical events.
@@ -1514,7 +1514,6 @@ local function write(path,bytes,previous,r)
     end
     if previous then os.remove(backup) end
 end
-local paused={}
 local section="Numbers2Notes_Webcast_v1"
 local function projectPath(r)
     if not r.EnumProjects then return "" end
@@ -1530,7 +1529,7 @@ end
 local function remember(r,v)
     if not v.remote or not r.SetExtState then return end
     local path=projectPath(r)
-    local info=table.concat({v.saveId,v.revision,#(v.shared or ""),paused[v.id] and 0 or 1,pageStamp(v.bytes),path},"|")
+    local info=table.concat({v.saveId,v.revision,#(v.shared or ""),M.linked(r) and 1 or 0,pageStamp(v.bytes),path},"|")
     r.SetExtState(section,M.webName(v.operator),info,path~="")
 end
 local function reconnect(r,id)
@@ -1555,99 +1554,45 @@ local function reconnect(r,id)
                         links[key]={id=id,path=file,bytes=bytes,remote=true,operator=control,studio=true,
                             shared=tonumber(size)>0 and notes:sub(-tonumber(size)) or nil,
                             revision=tonumber(rev),link=channel,saveId=marker,project=project}
-                        if paused[id]==nil then paused[id]=on=="0" end
                     end
                 end
             end
         end
     end
 end
--- Explicit opt-in also works before a page exists. Keep authorization on
--- this machine, not in a project that might be opened on another computer.
-local requested,requestedPath={},{}
-local function requestKey(r)
-    local p=projectPath(r)
-    if p~="" then return "Auto_"..pageStamp(p),p end
-end
-local function selection(r,id)
-    if requested[id]==nil then
-        local k,p=requestKey(r)
-        local value=k and r.GetExtState and r.GetExtState(section,k) or ""
-        requested[id]=value:sub(3)==p and value:sub(1,1) or ""
-        requestedPath[id]=p
-    elseif requested[id]~="" and requestedPath[id]~=projectPath(r) then
-        local k,p=requestKey(r)
-        if k and r.SetExtState then
-            r.SetExtState(section,k,requested[id].."|"..p,true)
-            requestedPath[id]=p
-        end
+-- Broadcast preferences belong to this REAPER profile. Page identity and
+-- replacement checks remain tied to the actual file on this machine.
+local function policy(r,key,value,default)
+    if value~=nil then
+        r.SetExtState(section,key,value and "1" or "0",true)
+        return value
     end
-    return requested[id]
+    local v=r.GetExtState and r.GetExtState(section,key) or ""
+    return v=="1" or (v=="" and default==true)
 end
-local function selectPage(r,id,value)
-    requested[id]=value
-    local k,p=requestKey(r)
-    requestedPath[id]=p
-    if k and r.SetExtState then r.SetExtState(section,k,value.."|"..p,true) end
-end
-local panelOptions={}
 function M.panelOption(r,field,value)
-    local id=session(r)
-    if not id then return false end
-    local path=projectPath(r)
-    local key="Option_"..field.."_"..pageStamp(path)
-    local state=panelOptions[id]
-    if not state then state={};panelOptions[id]=state end
-    local item=state[field]
-    if not item then
-        local saved=path~="" and r.GetExtState(section,key) or ""
-        local on=saved=="1|"..path
-        if field=="control" and saved=="" then
-            local mode=selection(r,id)
-            on=mode=="C" or (mode=="" and r.GetExtState("Numbers2Notes","AllowWebControl")=="1")
-        end
-        item={on=on,path=path}
-        state[field]=item
-    end
-    if value~=nil or item.path~=path then
-        if value~=nil then item.on=value end
-        item.path=path
-        if path~="" then r.SetExtState(section,key,(item.on and "1|" or "0|")..path,true) end
-    end
-    return item.on
+    assert(field=="notes" or field=="control")
+    return policy(r,"Global_"..field,value,false)
 end
 function M.linked(r,control)
-    local id=session(r)
-    if not id then return false end
-    reconnect(r,id)
-    local mode=selection(r,id)
-    if paused[id] or mode=="0" then return false end
-    if control==nil then return true end
-    if mode=="C" or mode=="L" then return mode==(control and "C" or "L") end
-    return links[id..(control and "control" or "live")]~=nil
+    return policy(r,"Global_link",nil,true) and
+        (control==nil or control==M.panelOption(r,"control"))
 end
 function M.setLinked(r,enabled,control)
-    local id=session(r)
-    if not id then return end
-    reconnect(r,id)
-    paused[id]=not enabled
-    if control~=nil then selectPage(r,id,enabled and (control and "C" or "L") or "0") end
-    for _,v in pairs(links) do if v.id==id then remember(r,v) end end
+    policy(r,"Global_link",enabled,true)
 end
 function M.refresh(r,build)
     local id=session(r)
     if not id then return true end
     reconnect(r,id)
-    local mode=selection(r,id)
-    if paused[id] or mode=="0" then return true end
+    if not M.linked(r) then return true,nil,0 end
     local errors,count={},0
-    local selected=mode=="C" or mode=="L"
-    local operator=mode=="C"
-    local target=selected and id..(operator and "control" or "live")
+    local operator=M.panelOption(r,"control")
+    local target=id..(operator and "control" or "live")
     local page=target and links[target]
-    if page and not read(page.path) then links[target]=nil;page=nil end
+    if page and read(page.path)~=page.bytes then links[target]=nil;page=nil end
     for key,v in pairs(links) do
-        if id==v.id and (not v.remote or not selected or key==target) then
+        if id==v.id and (not v.remote or key==target) then
             local ok,err=pcall(function()
                 local song=build()
                 local shared=song.sharedNotes
@@ -1794,12 +1739,6 @@ function M.export(song,r,save,follow,backup)
     for k,v in pairs(links) do if v.path==path then links[k]=nil end end
     if id then
         local kind=song.remote and (song.operator and "control" or "live") or song.studio and "demo" or "print"
-        if song.remote then
-            paused[id]=not follow
-            if selection(r,id)~="" then
-                selectPage(r,id,follow and (song.operator and "C" or "L") or "0")
-            end
-        end
         links[id..kind]={id=id,project=projectPath(r),shared=shared,path=path,bytes=html,link=song.link,revision=song.revision,saveId=song.saveId,
             remote=song.remote,operator=song.operator,studio=song.studio}
         remember(r,links[id..kind])

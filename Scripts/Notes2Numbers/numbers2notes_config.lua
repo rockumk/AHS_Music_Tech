@@ -1,5 +1,5 @@
 -- @description numbers2notes_config
--- @version 1.7.14
+-- @version 1.7.15
 -- @noindex
 -- @author Rock Kennedy
 -- @about
@@ -267,7 +267,8 @@ config.track_recipe = {
   { type = 99, ItemLabel = "Empty Tracks for Audio", IndentMIDI = -1, divider_before = true, Tr_divider_before = true, active = true, single = false, audio_choice = config.audiochoice[1], audio_list = config.audiochoice, addchain = true },
 	
   { type = 30, ItemLabel = "Shared FX with Sends on all N2N channels", IndentMIDI = -1, divider_before = true, Tr_divider_before = true, active = true, single = false, vst_choice = config.vst_fx_options[8], vst_list = config.vst_fx_options, addchain = false },
-  { type = 42, ItemLabel = "N2N Step Sequencer", IndentMIDI = -1, divider_before = true, Tr_divider_before = true, active = true, single = false, vsti_choice = step_choice, vsti_list = config.vsti_synth_options, addchain = true }
+  { type = 42, ItemLabel = "N2N Step Sequencer", IndentMIDI = -1, divider_before = true, Tr_divider_before = true, active = true, single = false, vsti_choice = step_choice, vsti_list = config.vsti_synth_options, addchain = true },
+  { type = 43, ItemLabel = "N2N SoundGrid", IndentMIDI = -1, divider_before = false, Tr_divider_before = false, active = false, single = false, addchain = true }
   
   
   
@@ -446,6 +447,11 @@ config.track_table = {
             {"REPLACEFX", true, "REPLACEPRESET", 0}
         }, {}, 0, {160, 179, 207}, 1.0}
     },
+    [43] = {
+        [1] = {"N2N SoundGrid ##", true, true, 0, {
+            {"JS: N2N SoundGrid.jsfx", true, nil, 3}
+        }, {}, 0, {160,198,207}, 1.0}
+    },
     [42] = {
         [1] = {"N2N Step ##", true, true, 0, {
             {"JS: N2N Step.jsfx", true, nil, 3},
@@ -502,7 +508,7 @@ local palette={
     [1]={"Numbers",tracks.chart},[6]={"Letters",tracks.chart},[5]={"C Letters",tracks.chart},
     [4]={"Letters",tracks.chart},[7]={"BG Grid",tracks.chart},[15]={"C BG Grid",tracks.chart},
     [16]={"Chord",tracks.chord},[17]={"Split",tracks.split},[20]={"Bass",tracks.bass},
-    [42]={"Step",tracks.step},[31]={"Drums",tracks.drums},[41]={"Topline",tracks.topline},
+    [43]={"SoundGrid",tracks.audio},[42]={"Step",tracks.step},[31]={"Drums",tracks.drums},[41]={"Topline",tracks.topline},
     [21]={"Black Key Jam",tracks.black},[22]={"White Key Jam",tracks.white},
     [30]={"Reverb",tracks.reverb}
 }
