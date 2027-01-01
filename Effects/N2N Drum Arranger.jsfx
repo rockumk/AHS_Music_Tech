@@ -1,9 +1,9 @@
 desc: N2N Drum Arranger
-version: 7.8.52
-changelog: Align note highlights with the current section playhead while browsing under Section Lock.
+version: 7.8.53
+changelog: Load builder-selected kit rows after preset restore, including early startup selections.
 author: Rock Kennedy
 about:
-  # N2N Drum Arranger v7.8.52 -
+  # N2N Drum Arranger v7.8.53 -
   GMEM song-form following, independent power switch, and pattern library.
 provides:
   [data] ../Data/DrumArranger/Busk Stop - Default.txt > AHS_Music_Tech/DrumArranger/Busk Stop - Default.txt
@@ -161,12 +161,13 @@ slider15:0<0,9,1>-N2N Mix Prominence
 slider16:0<-100,100,0.01>-N2N Mix Position
 slider17:0<-100,100,0.01>-N2N Mix Intensity
 slider18:250<-500,500,1>-Visual Sync (ms)
+slider19:0<0,1,1>-N2N Reload Kit
 
 @init
 nb_kind=2; // Available to the guide reader before the first audio block.
 boost_ticket=0; // Never restore an audition on reinitialization.
-version_display = "v7.8.30";
-init_gate = 0;
+version_display = "v7.8.53";
+kit_load_requested = 0;
 
 fontsize = 12; // use 16 for PC and 11 for Mac
 osfont = "Helvetica";
@@ -2222,6 +2223,7 @@ file_avail(0) > 0 ? (
     // =========================================================
     // LOADING SECTION
     // =========================================================
+    kit_load_requested=0; slider19=0;
     file_var(0, loaded_ver);
     section_seed=1;
     mem[ui_locked_tab]=-1; // Earliest projects have no saved lock.
@@ -2366,13 +2368,11 @@ file_avail(0) > 0 ? (
     );
     file_var(0, -1);
     file_var(0, requested_start_bar);
-    last_kit_idx = slider10;
     file_var(0, rec_cues_active);
     !nb_managed ? form_refresh();
     form_magic=24631; file_var(0,form_magic); file_var(0,form_count);
     form_count>0 ? file_mem(0,form_cache,form_count*3);
 );
-load_kit_from_slider;
 
 
 pm_loading ? (
@@ -2388,10 +2388,13 @@ pm_loading ? (
     pm_i=0;loop(TOTAL_TABS,pm_wire=pm_pack(pm_i,0);file_var(0,pm_wire);pm_i+=1;);
 );
 @slider
-(init_gate >= 100 && slider10 != last_kit_idx) ? (
+// A builder request reloads even when the file label survived a preset restore.
+slider19>0 ? ( kit_load_requested=1; slider19=0; sliderchange(slider19); );
+(kit_load_requested || slider10 != last_kit_idx) ? (
+    kit_load_requested=0;
     load_kit_from_slider();
-    last_kit_idx = slider10;
-    needs_tab_update = 1; // Ensures the engine knows the grid/kit changed
+    last_kit_idx=slider10;
+    needs_tab_update=1;
 );
 
 @block
@@ -2497,11 +2500,7 @@ midi_trigger_queued >= 0 ? (
 
 (slider9 == 0) ? ( slider6 = (nb_managed ? nb_swing : gmem[1]); );
 
-(init_gate < 100) ? (
-    // The first 100 blocks after a load, keep tracker synced while UI settles
-    last_kit_idx = slider10;
-    init_gate += 1;
-);
+
 
 // N2N registration refresh. Explicit edits never evict another owner.
 id_requested=max(1,min(512,floor(slider5+.5)));

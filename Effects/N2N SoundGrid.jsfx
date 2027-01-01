@@ -1,5 +1,5 @@
 desc: N2N SoundGrid
-version: 1.1.0-dev.2
+version: 1.1.0
 changelog: Experimental standalone identity, isolated sample loader, shared N2N colors, row varispeed synchronization, safer reload and state.
 author: Rock Kennedy
 tags: instrument
@@ -32,7 +32,7 @@ slider18:250<-500,500,1>-Visual Sync (ms)
 @init
 nb_kind=5; // Available to the guide reader before the first audio block.
 boost_ticket=0; // Never restore an audition on reinitialization.
-version_display = "v1.1.0-dev.2";
+version_display = "v1.1.0";
 init_gate = 0;
 
 fontsize = 12; // use 16 for PC and 11 for Mac

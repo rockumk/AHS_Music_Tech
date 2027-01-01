@@ -1,9 +1,9 @@
 // =========================================================================
-// N2N Cell FX v0.1.9 - PART 1 of 3 (Header, Sliders, & @init)
+// N2N Cell FX v0.1.10 - PART 1 of 3 (Header, Sliders, & @init)
 // =========================================================================
 desc: N2N Cell FX
-version: 0.1.9
-changelog: Align note highlights with the current section playhead while browsing under Section Lock.
+version: 0.1.10
+changelog: Keep empty and muted patterns at unity and crossfade on actual FX events.
 author: Rock Kennedy & Joep Vanlier (SEQS DSP)
 
 options:maxmem=56000000
@@ -78,7 +78,7 @@ slider65:0<-32,32,0.01>-Master Gain (dB)
 @init
 nb_kind=4;
 
-version_display = "v0.1.8";
+version_display = "v0.1.10";
 init_gate = 0;
 
 fontsize = 12;
@@ -2481,7 +2481,7 @@ function cb_service() local(b,a,op,t,token,reply,now) (
   ed_mod_final=freemem; freemem+=MAX_STEPS;
   bar_copy_mod=freemem; freemem+=MAX_STEPS;
   event_order=freemem; freemem+=FX_EV_MAX;
-  fx_wet=!mem[ui_power_off]; dry_prev_l=dry_prev_r=0;
+  fx_wet=cell_engaged=0; dry_prev_l=dry_prev_r=0;
   rt_delay=rt_pending=rt_gate=fx_running=0;
   function queue_order() local(i,j,p) (
     // Stable ordering preserves modulation before row triggers at equal offsets.
@@ -2615,7 +2615,7 @@ pm_loading=file_avail(0)>=0;
       );
   
       scan_all_tabs();
-      fx_wet=!mem[ui_power_off];
+      fx_wet=cell_engaged=0;
       slider5 = preserved_id;
       last_reported_id = slider5;
       needs_tab_update = 1;
@@ -2932,6 +2932,7 @@ pm_loading ? (
   fx_next_position=play_position+samplesblock/srate; fx_running=fx_enabled;
   // Reset active FX gates if transport stopped, blocked, or powered off
   (!fx_enabled || fx_restart) ? (
+      cell_engaged=0;
       memset(fx_hold_val, 0, MAX_ROWS); memset(fx_hold_rem, 0, MAX_ROWS); memset(fx_trig_pulse, 0, MAX_ROWS);
       memset(fx_ahead_val, 0, MAX_ROWS); memset(fx_ahead_rem, 0, MAX_ROWS); memset(fx_ahead_pulse, 0, MAX_ROWS);
       mod_target_val = 0;
@@ -2949,6 +2950,7 @@ pm_loading ? (
       mt_now-4>=mem[form_cache+(form_count-1)*3+1] ? span_first=form_count;
       span_last=form_count-1;
   );
+  cell_has_rows=0;
   span_scan=span_first;
   fx_enabled ? while(span_scan<=span_last && (!form_audio || mem[form_cache+span_scan*3]<=mt_now+block_dur_beats+4)) (
       form_audio ? (
@@ -2985,6 +2987,16 @@ pm_loading ? (
           end_step_idx = ceil(end_b * scan_rate * steps_per_beat_grid) + look_margin;
   
           h_solo = 0; s_solo_chk=0; loop(MAX_ROWS, mem[row_solo_base+s_solo_chk]?h_solo=1; s_solo_chk+=1;);
+          // Only the sounding span counts. The scheduler also scans nearby sections.
+          mt_now>=span_begin && mt_now<span_end ? (
+              cell_i=0;
+              loop(active_row_count,
+                  cell_row=mem[active_row_list+cell_i];
+                  slider(mem[row_fx_slider_base+cell_row]) &&
+                    (h_solo ? mem[row_solo_base+cell_row] : !mem[row_mute_base+cell_row]) ? cell_has_rows=1;
+                  cell_i+=1;
+              );
+          );
           cur_vel_ptr = vel_base + t_pl*vel_stride_tab;
           cur_grid_ptr = grid_base + t_pl*vel_stride_tab;
           cur_len_ptr = step_len_base + t_pl*vel_stride_tab;
@@ -3529,6 +3541,7 @@ nb_managed && reg_ready && my_slot>=1 && my_slot<=512 && gmem[reg_base+my_slot]=
           evp=event_order[ev_i];
 
           ev_id = mem[evp+1];
+          ev_id != 99 ? cell_engaged=1;
           ev_id == 99 ? (
               mod_target_val = mem[evp+5];
               update_current_levels();
@@ -3742,7 +3755,9 @@ nb_managed && reg_ready && my_slot>=1 && my_slot<=512 && gmem[reg_base+my_slot]=
   // Match the normal playhead's one sample delay when PDC is enabled.
   dry_l=pdc_delay ? dry_prev_l : spl0; dry_r=pdc_delay ? dry_prev_r : spl1;
   dry_prev_l=spl0; dry_prev_r=spl1;
-  fx_wet=clamp(fx_wet+(mem[ui_power_off] || nb_blocked || pm_dry ? -1 : 1)/128,0,1);
+  // Modulation alone must never engage the processed path.
+  !cell_has_rows ? cell_engaged=0;
+  fx_wet=clamp(fx_wet+(fx_enabled && cell_engaged ? 1 : -1)/128,0,1);
   fx_wet>0 ? (
     spl0=dry_l*(1-fx_wet)+fx_wet*current_master_db*ssl;
     spl1=dry_r*(1-fx_wet)+fx_wet*current_master_db*ssr;
