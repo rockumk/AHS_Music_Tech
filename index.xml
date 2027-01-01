@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<index version="1" name="AHS_Music_Tech" commit="a32c3011b710ea315632cf6863b48c1cd98df4dd">
+<index version="1" name="AHS_Music_Tech" commit="144a0534c8b36246b6d7f6975bd23f9894804b9a">
   <category name="Data/DrumArranger">
     <reapack name="[8-BIT] 01 Game Over.txt" type="midinotenames">
       <version name="1.2" author="Rock Kennedy" time="2026-03-31T03:52:35Z">
@@ -951,6 +951,10 @@
       <version name="0.1.11" author="Rock Kennedy &amp; Joep Vanlier (SEQS DSP)" time="2027-01-01T19:07:56Z">
         <changelog><![CDATA[Keep the closed Volume Envelope out of unrelated effects and start dry paths at unity.]]></changelog>
         <source>https://github.com/rockumk/AHS_Music_Tech/raw/2da5f4bafb19bdbbf78c909c303cc9cedbcad6d6/Effects/N2N%20Cell%20FX.jsfx</source>
+      </version>
+      <version name="0.1.13" author="Rock Kennedy &amp; Joep Vanlier (SEQS DSP)" time="2027-01-01T19:16:20Z">
+        <changelog><![CDATA[Drag effect names on rows 8-20 to reorder the top-to-bottom audio chain across all patterns. Adds grips, drop preview and edge scrolling.]]></changelog>
+        <source>https://github.com/rockumk/AHS_Music_Tech/raw/144a0534c8b36246b6d7f6975bd23f9894804b9a/Effects/N2N%20Cell%20FX.jsfx</source>
       </version>
     </reapack>
     <reapack name="N2N Drum Arranger.jsfx" type="effect" desc="N2N Drum Arranger">
