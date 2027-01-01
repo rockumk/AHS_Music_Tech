@@ -1,8 +1,9 @@
 -- @description N2N SoundGrid - Load Directory (background companion)
--- @version 1.1.0-dev.1
+-- @version 1.1.0
 -- @author Rock Kennedy
 -- Loads absolute-path directory manifests into SoundGrid's private directory
 -- request mailbox. Does not write drum maps, patterns, or audio.
+
 local r = reaper
 local BASE, MAGIC, REG, TYPE_REPORT = 5100000, 0x53473232, 8000000, 8100000
 local PAYLOAD, MAX_ROWS, MAX_PATH, KIND = BASE+2048, 128, 1024, 5
@@ -58,7 +59,7 @@ local function manifest(directory,cap)
     local name=r.EnumerateFiles(directory,i)
     if not name then break end
     i=i+1
-    local ext=name:match("%.([^%.]+)$")
+    local ext=(name):match("%.([^%.]+)$")
     if ext and allowed[ext:lower()] then
       local path=prefix..name
       if #path<=MAX_PATH and absolute(path) then
