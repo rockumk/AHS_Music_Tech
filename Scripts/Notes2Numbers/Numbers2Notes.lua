@@ -1,8 +1,8 @@
 -- @description Numbers2Notes
--- @version 2.0.47
+-- @version 2.0.48
 -- @author Rock Kennedy
 -- @about
---   # Numbers2Notes 2.0.47
+--   # Numbers2Notes 2.0.48
 --   Nashville Number System Style Chord Charting for Reaper.
 --   Now includes automated setup wizard and non-destructive track handling.
 --   On Windows x64, includes N2N Core 0.3.0 with the integrated Harmony ruler.
@@ -19,6 +19,8 @@
 --   numbers2notes_config.lua
 --   numbers2notes_track_review.lua
 --   numbers2notes_presets.lua
+--   [nomain] Presets/SurgeXT-CLAP/*.json
+--   [nomain] Presets/Vital-VST3/*.json
 --   numbers2notes_form.lua
 --   numbers2notes_gmem.lua
 --   [nomain] numbers2notes_playback.lua
@@ -36,6 +38,8 @@
 --   [darwin-arm64 extension] reaper_n2n_core.dylib https://raw.githubusercontent.com/rockumk/AHS_Music_Tech/b146afe455be9f061366bec9bd7af68bcf1db871/Extensions/N2NCore/releases/0.4.0-rc.1/mac-universal/reaper_n2n_core.dylib
 
 -- @changelog
+--   + Include Surge XT CLAP and Vital VST3 factory snapshots. Personal snapshots take precedence.
+--   + Retry TCP embedding by FX GUID when Core cannot embed a new Harmony controller.
 --   + Update Mac Core to universal 0.4.0-rc.1 with the matched API client, chart edits and query telemetry.
 --   + Mac build is ad hoc signed, not notarized. Restart REAPER after updating; test on project copies.
 --   + Keep the existing Windows Core 0.3.0 download and fallback paths.
@@ -675,11 +679,47 @@ do
         at(535);r.ImGui_TextDisabled(ctx,"Instrument")
         at(765);r.ImGui_TextDisabled(ctx,"Preset")
     end
+    -- Same WAK flag as Core. Only patch the controller we created, once.
+    -- Locate by FXID because a track can have more than one FX or a different path.
+    local function embedController(parent,fx)
+        local guid=r.TrackFX_GetFXGUID(parent,fx)
+        if not guid or guid=="" then return false end
+        local function inspect()
+            local ok,chunk=r.GetTrackStateChunk(parent,"",false)
+            if not ok or not chunk:match(">%s*$") then return end
+            local id="\nFXID "..guid
+            local a,b=chunk:find(id,1,true)
+            if not a or chunk:find(id,b+1,true) or not chunk:sub(b+1):match("^[ \t]*\r?\n") then return end
+            local start,stop=chunk:find("\nWAK[ \t]+%-?%d+",b+1)
+            if not start or chunk:sub(b+1,start):find("\n[<>]") or
+                chunk:sub(b+1,start):find("\nFXID ") or chunk:sub(b+1,start):find("\nBYPASS ") then return end
+            local rest=chunk:sub(stop+1)
+            local spaces,bits=rest:match("^([ \t]+)(%d+)%s")
+            if not bits and rest:match("^[ \t]*\r?\n") then
+                return chunk,stop+1,0," 1"
+            end
+            local flags=tonumber(bits)
+            if not flags or not math.tointeger(flags) then return end
+            return chunk,stop+1+#spaces,#bits,(flags&1)==1 and "" or tostring(flags|1)
+        end
+        local chunk,pos,n,value=inspect()
+        if not chunk then return false end
+        if value=="" then return true end
+        if not r.SetTrackStateChunk(parent,chunk:sub(1,pos-1)..value..chunk:sub(pos+n),false) then return false end
+        local _,_,_,check=inspect()
+        return check=="" and r.TrackFX_GetFXGUID(parent,fx)==guid
+    end
     function H.panel(parent,job)
+        local before=r.TrackFX_GetCount(parent)
         local fx=r.TrackFX_AddByName(parent,"JS: N2N Ruler Control",false,0)
         if fx<0 then fx=r.TrackFX_AddByName(parent,"JS: N2N Ruler Display",false,0) end
         if fx<0 then fx=r.TrackFX_AddByName(parent,"JS: N2NRulerDisplay",false,0) end
         if fx<0 then return end
+        if job.tryEmbed or r.TrackFX_GetCount(parent)>before then
+            local ok,embedded=pcall(embedController,parent,fx)
+            job.embedded=ok and embedded==true
+            if job.embedded then r.TrackList_AdjustWindows(false) end
+        end
         local function put(index,v) r.TrackFX_SetParamNormalized(parent,fx,index,v) end
         local count=math.max(1,#job.prefs)
         local sig=job.mask.."/"..job.first.."/"..count
@@ -785,7 +825,11 @@ do
             local ok,result=pcall(r.N2N_HarmonyBuildV3 or r.N2N_HarmonyBuildV2 or r.N2N_HarmonyBuildV1,p,job.data)
             if ok and type(result)=="number" and result>0 then
                 H.applyColors(p,true)
+                job.tryEmbed=result==4 or result==5
+                job.embedded=nil
                 local success,info=pcall(H.children,p,job.grid,job)
+                if job.embedded then result=1
+                elseif job.embedded==false then result=5 end
                 if not success or info~="" then
                     return "#♫ Harmony • "..(reason[result] or "Chart ready.").." Spectrum • "..tostring(info).."\n"
                 end
