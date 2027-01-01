@@ -1,9 +1,9 @@
 // =========================================================================
-// N2N Cell FX v0.1.11 - PART 1 of 3 (Header, Sliders, & @init)
+// N2N Cell FX v0.1.13 - PART 1 of 3 (Header, Sliders, & @init)
 // =========================================================================
 desc: N2N Cell FX
-version: 0.1.11
-changelog: Keep the closed Volume Envelope out of unrelated effects and start dry paths at unity.
+version: 0.1.13
+changelog: Drag effect names on rows 8-20 to reorder the top-to-bottom audio chain across all patterns. Adds grips, drop preview and edge scrolling.
 author: Rock Kennedy & Joep Vanlier (SEQS DSP)
 
 options:maxmem=56000000
@@ -21,7 +21,7 @@ slider1:127<1,127,1>-Default Step Probability
 slider2:0<0,25,1>-Global Humanize
 slider3:2<0,4,1{8,12,16,24,32}>-Global Subdiv
 slider4:4<1,4,1>-Global Bars
-slider5:1<1,512,1>-Instance ID
+slider5:1<1,512,1>-n2n/1/cell-fx/0.1.13/guide,bank
 slider6:0<0,100,1>-Global Swing
 slider7:20<1,20,1>-Visible Rows
 slider8:0<0,20,1>-View Scroll
@@ -78,7 +78,7 @@ slider65:0<-32,32,0.01>-Master Gain (dB)
 @init
 nb_kind=4;
 
-version_display = "v0.1.11";
+version_display = "v0.1.13";
 init_gate = 0;
 
 fontsize = 12;
@@ -736,10 +736,22 @@ function init_cellfx_rows() local(r) (
     mem[ver_chk] = CELLFX_MAGIC_VER;
 );
 
-function swap_rows(a, b)
-local(tmp, t, basev, baseg, basel, i, offa, offb, va, vb, ga, gb, la, lb, slot_a, slot_b, sel)
-(
-    (a == b || a < FIXED_FX_ROWS || b < FIXED_FX_ROWS || a >= MAX_ROWS || b >= MAX_ROWS) ? 0 : (
+// Move one effect across the entire bank on drop. Row stretch scratch is
+// idle during a name drag. Use non-overlapping copies even on long moves.
+function fx_move_block(base,a,b) local(src,step) (
+    src=base+a*vel_stride_row;
+    step=(b>a ? 1 : -1)*vel_stride_row;
+    memcpy(row_stretch_v,src,vel_stride_row);
+    loop(abs(b-a), memcpy(src,src+step,vel_stride_row); src+=step; );
+    memcpy(src,row_stretch_v,vel_stride_row);
+);
+function fx_move_row(first,last) local(tmp,t,a,b,dir,slot_a,slot_b,sel,i,p,r,n) (
+    first!=last && min(first,last)>=FIXED_FX_ROWS && max(first,last)<MAX_ROWS ? (
+      cb_edits+=1;
+      dir=last>first ? 1 : -1;
+      a=first;
+      loop(abs(last-first),
+        b=a+dir;
         tmp = mem[row_mute_base+a];      mem[row_mute_base+a]=mem[row_mute_base+b];           mem[row_mute_base+b]=tmp;
         tmp = mem[row_solo_base+a];      mem[row_solo_base+a]=mem[row_solo_base+b];           mem[row_solo_base+b]=tmp;
         tmp = mem[row_fx_id_base+a];     mem[row_fx_id_base+a]=mem[row_fx_id_base+b];         mem[row_fx_id_base+b]=tmp;
@@ -752,26 +764,33 @@ local(tmp, t, basev, baseg, basel, i, offa, offb, va, vb, ga, gb, la, lb, slot_a
         tmp = mem[row_color_base+a];     mem[row_color_base+a]=mem[row_color_base+b];         mem[row_color_base+b]=tmp;
         slot_a = row_name_str_base + a; slot_b = row_name_str_base + b;
         strcpy(STR_BUF_SWAP, slot_a); strcpy(slot_a, slot_b); strcpy(slot_b, STR_BUF_SWAP);
-        t=0; loop(TOTAL_TABS,
-            basev = vel_base + t*vel_stride_tab;
-            baseg = grid_base + t*vel_stride_tab;
-            basel = step_len_base + t*vel_stride_tab;
-            offa = a*vel_stride_row; offb = b*vel_stride_row;
-            i=0; loop(MAX_STEPS,
-                va = mem[basev + offa + i]; vb = mem[basev + offb + i];
-                mem[basev + offa + i] = vb; mem[basev + offb + i] = va;
-                ga = mem[baseg + offa + i]; gb = mem[baseg + offb + i];
-                mem[baseg + offa + i] = gb; mem[baseg + offb + i] = ga;
-                la = mem[basel + offa + i]; lb = mem[basel + offb + i];
-                mem[basel + offa + i] = lb; mem[basel + offb + i] = la;
-                i+=1;
-            );
-            check_tab_population(t);
-            t+=1;
-        );
-        sel = mem[ui_selected_row];
-        sel == a ? mem[ui_selected_row]=b : sel == b ? mem[ui_selected_row]=a : 0;
-        needs_tab_update = 1;
+        tmp=mem[row_flash_base+a]; mem[row_flash_base+a]=mem[row_flash_base+b]; mem[row_flash_base+b]=tmp;
+        a=b;
+      );
+      n=vel_stride_tab; t=0;
+      loop(TOTAL_TABS,
+        fx_move_block(vel_base+t*n,first,last);
+        fx_move_block(step_len_base+t*n,first,last);
+        fx_move_block(grid_base+t*n,first,last);
+        check_tab_population(t);
+        t+=1;
+      );
+      // Keep the selection, copied cells and edit history tied to their FX.
+      fx_move_block(ed_sel,first,last);
+      i=0; loop(3, fx_move_block(ed_final+i*n,first,last); i+=1; );
+      i=0; loop(ed_depth,
+        p=ed_history+((ed_write+7-i)%8)*(4*n+2);
+        loop(4, fx_move_block(p,first,last); p+=n; );
+        i+=1;
+      );
+      i=0; loop(ed_clips,
+        p=ed_clip+4*i; r=floor(mem[p]/vel_stride_row);
+        r==first ? mem[p]+=(last-first)*vel_stride_row :
+          r>=min(first,last) && r<=max(first,last) ? mem[p]-=dir*vel_stride_row;
+        i+=1;
+      );
+      mem[ui_selected_row]=last;
+      needs_tab_update=1;
     );
 );
 
@@ -2481,6 +2500,7 @@ function cb_service() local(b,a,op,t,token,reply,now) (
   ed_mod_final=freemem; freemem+=MAX_STEPS;
   bar_copy_mod=freemem; freemem+=MAX_STEPS;
   event_order=freemem; freemem+=FX_EV_MAX;
+  cell_ui_buffer=freemem; freemem+=FORM_MAX*3; cell_ui_stamp=-1;
   fx_wet=cell_engaged=gate_blend=0; dry_prev_l=dry_prev_r=0;
   karplus.current_dry_gain=karplus2.current_dry_gain=delay.current_dry_gain=chorus.current_dry_gain=1;
   verb.verb_drymul=1;
@@ -2502,7 +2522,7 @@ function cb_service() local(b,a,op,t,token,reply,now) (
   current_playhead = 0; amp0 = 1; amp1 = 0;
 
   // =========================================================================
-  // N2N Cell FX v0.1.8 - PART 2 of 3 (@serialize, @slider, @block, @sample)
+  // N2N Cell FX v0.1.13 - PART 2 of 3 (@serialize, @slider, @block, @sample)
   // =========================================================================
 @serialize
 pm_loading=file_avail(0)>=0;
@@ -3799,9 +3819,50 @@ nb_managed && reg_ready && my_slot>=1 && my_slot<=512 && gmem[reg_base+my_slot]=
   );
 
   // =========================================================================
-  // N2N Cell FX v0.1.8 - PART 3A of 3 (@gfx Core, Oscilloscopes & FX Grid)
+  // N2N Cell FX v0.1.13 - PART 3A of 3 (@gfx Core, Oscilloscopes & FX Grid)
   // =========================================================================
 @gfx 1420 780
+
+// @block may be suspended on a silent insert. Read the published display copy
+// only for this registered instance, without writing to the audio thread's form.
+function cell_view_refresh() local(r,n,j,t,ok,slot,key) (
+    cell_view_cache=form_cache; cell_view_count=form_count; cell_view_rev=form_rev;
+    cell_ui_idle=0;
+    r=gmem[FORM_BASE+1]; slot=my_slot; key=my_key;
+    cell_ui_owned=reg_ready && slot>=1 && slot<=512 && key>0 &&
+      gmem[reg_base+slot]==key && gmem[FORM_BASE+10+slot]==key &&
+      gmem[FORM_BASE]==0x4E324631 && r>0 && !(r%2);
+    cell_ui_owned && !nb_blocked && !(play_state&1) && (!nb_managed || nb_ok) &&
+        (form_count<=0 || (!nb_managed && form_rev!=r)) ? (
+        n=gmem[FORM_BASE+2];
+        ok=n>0 && n<=FORM_MAX && n==floor(n);
+        ok && (cell_ui_stamp!=r || cell_ui_size!=n || cell_ui_slot!=slot || cell_ui_key!=key) ? (
+            cell_ui_stamp=-1; j=0;
+            loop(n,
+                t=gmem[FORM_BASE+1026+j];
+                mem[cell_ui_buffer+j]=gmem[FORM_BASE+1024+j];
+                mem[cell_ui_buffer+j+1]=gmem[FORM_BASE+1025+j];
+                mem[cell_ui_buffer+j+2]=t;
+                (t<0 || t>=TOTAL_TABS || t!=floor(t) || mem[cell_ui_buffer+j+1]<=mem[cell_ui_buffer+j]) ? ok=0;
+                j+=3;
+            );
+            ok && gmem[FORM_BASE+1]==r && gmem[FORM_BASE+10+slot]==key && gmem[reg_base+slot]==key ? (
+                cell_ui_size=n; cell_ui_slot=slot; cell_ui_key=key; cell_ui_stamp=r;
+            );
+        );
+        ok && cell_ui_stamp==r && gmem[FORM_BASE+1]==r ? (
+            cell_view_cache=cell_ui_buffer;cell_view_count=n;cell_view_rev=r;cell_ui_idle=1;
+        );
+    );
+);
+function cell_view_find(q) local(lo,hi,m,ans) (
+    lo=0; hi=cell_view_count-1; ans=-1;
+    while(lo<=hi)(m=floor((lo+hi)/2); mem[cell_view_cache+m*3]<=q ? (ans=m;lo=m+1;) : hi=m-1;);
+    ans>=0 && q<mem[cell_view_cache+ans*3+1] ? ans : -1;
+);
+
+cell_view_refresh();
+
 strip_h=18;strip_small=0;
   gfx_setfont(1, "Trebuchet MS", fontsize, 'b');
   gfx_measurestr("This is a test to determine if the text is being rendered on PC or Mac.", str_w, str_h);
@@ -3831,11 +3892,11 @@ strip_h=18;strip_small=0;
   // --- Measure Map UI Adapters ---
   function mt_layout(t) local(i,p,j,k,u,h,w,n,b,sub,col,m,beat,at,first,stop,pass) (
     mt_view_q=mt_now; mt_ui=0; mt_cols=0;
-    mt_ready && t>0 && (mem[mt_first+t]>=0 || ((play_state&1) && (t==26 || (!hub_browse && t==mem[ui_locked_tab])) && form_find(mt_now)>=0)) ? (
+    !cell_ui_idle && mt_ready && t>0 && (mem[mt_first+t]>=0 || ((play_state&1) && (t==26 || (!hub_browse && t==mem[ui_locked_tab])) && cell_view_find(mt_now)>=0)) ? (
       sub=eff_sub(t); h=1+eff_half(t); mt_slots=min(8,h*eff_bars(t));
       first=mem[mt_first+t]; stop=mem[mt_stop+t];
-      at=form_find(mt_view_q);
-      at>=0 && (((play_state&1) && (t==26 || (!hub_browse && t==mem[ui_locked_tab]))) || (t!=26 && mem[form_cache+at*3+2]==t)) ? ( first=mt_find(mem[form_cache+at*3]); stop=mt_barnum(mem[form_cache+at*3+1]); );
+      at=cell_view_find(mt_view_q);
+      at>=0 && (((play_state&1) && (t==26 || (!hub_browse && t==mem[ui_locked_tab]))) || (t!=26 && mem[cell_view_cache+at*3+2]==t)) ? ( first=mt_find(mem[cell_view_cache+at*3]); stop=mt_barnum(mem[cell_view_cache+at*3+1]); );
       mt_find(mt_view_q)>=first && mt_find(mt_view_q)<stop ? ( pass=floor((mt_find(mt_view_q)-first)/mt_slots); first+=pass*mt_slots; );
       mt_begin=first; mt_end=min(stop,first+mt_slots); mt_signature=0; col=0; j=0;
       loop(mt_slots,
@@ -3875,7 +3936,7 @@ function pm_notice() local(source,rejected,i,at,j,saved,actual,w,h,first) (
     source=mem[ui_locked_tab]>0?mem[ui_locked_tab]:t_e;
     rejected=fb_tab==0 && mem[pm_rejected+t_e]>0 && !mem[LOC_TAB_POPULATED+t_e];
     mt_ui && source==t_e && !mem[ui_power_off] && !help_active && !midi_form_override ? (
-        i=mt_find(mt_view_q);at=form_find(mt_view_q);
+        i=mt_find(mt_view_q);at=cell_view_find(mt_view_q);
         first=mt_begin;
         i<first || i>=mt_end ? i=first;
         j=max(0,i-first);
@@ -3986,6 +4047,12 @@ function mt_finish() (
   mb = mouse_cap & 1; rmb = mouse_cap & 2;
   p_mb = l_mb; p_rmb = l_rmb; p_mx = l_mx; p_my = l_my;
   
+  row_drag_active && !mb ? (
+      capture_id==42424 && !rmb && !help_active && !color_popup_active && row_drag_moved ? (
+          fx_move_row(row_drag_anchor,row_drag_target);
+      );
+      row_drag_active=0;
+  );
   (p_mb == 1 && mb == 0 && !color_popup_active) ? ( scan_active_tab(); needs_tab_update = 1; );
   (!mb && !rmb) ? (
       capture_id = 0; paint_state = 0; last_paint_idx = -1;
@@ -4347,7 +4414,7 @@ function mt_finish() (
   function visual_sync_phase(phase,total,source) local(q,delay,idx,first,last,h,n,sub,i,slot,a,b,w,frac,base,stop) (
       q=mt_now; delay=slider18*.001*mt_bpm/60; sub=eff_sub(source); h=1+eff_half(source);
       mt_ready && !midi_form_override && q>=0 && q<mt_q(mt_n) ? (
-          idx=form_audio?form_find(q):-1; first=idx>=0?mt_find(mem[form_cache+3*idx]):audition_anchor; last=idx>=0?mt_barnum(mem[form_cache+3*idx+1]):mt_n;
+          idx=form_audio?cell_view_find(q):-1; first=idx>=0?mt_find(mem[cell_view_cache+3*idx]):audition_anchor; last=idx>=0?mt_barnum(mem[cell_view_cache+3*idx+1]):mt_n;
           n=h*eff_bars(source); i=mt_find(q); base=max(0,first+floor((i-first)/n)*n); stop=min(last,base+n); a=mt_q(base); b=mt_q(stop);
           b>a && i>=base && i<stop ? (
               q=a+fmod_pos(q-a-delay,b-a); i=min(stop-1,max(base,mt_find(q))); slot=i-base;
@@ -4388,22 +4455,33 @@ function mt_finish() (
   function guide_prepare() local(base,a,age,k,track,fx,flags,code,mask) (
       base=6020000; a=base+my_slot*8; guide_rev=gmem[base]; age=time_precise()-gmem[base+1];
       guide_fresh=age>=0 && age<1.5;
-      guide_same_form=(guide_form==form_rev && guide_managed==nb_managed) || (guide_map_rev>0 && !(guide_map_rev%2) && guide_map_rev==gmem[FORM_BASE+1] && gmem[FORM_BASE+10+my_slot]==my_key);
+      guide_same_form=(guide_form==cell_view_rev && guide_managed==nb_managed) || (guide_map_rev>0 && !(guide_map_rev%2) && guide_map_rev==gmem[FORM_BASE+1] && gmem[FORM_BASE+10+my_slot]==my_key);
       guide_hold=!guide_fresh && age>=1.5 && gmem[base+1]>0 && guide_verified && guide_cached==guide_rev && guide_same_form && guide_addr==a && guide_key==my_key && guide_session==gmem[base+2] && guide_stamp==gmem[base+1];
-      guide_ok=reg_ready && my_slot>=1 && my_slot<=512 && my_key>0 && gmem[reg_base+my_slot]==my_key && gmem[a]==my_key && gmem[a+1]==nb_kind && guide_rev>0 && gmem[base+1]>0 && gmem[base+4]==1 && !nb_blocked && form_count>0 && form_count<=FORM_MAX && (nb_managed ? (nb_ok && nb_owner==gmem[base+2]) : (form_rev==gmem[FORM_BASE+1] && gmem[FORM_BASE+10+my_slot]==my_key));
+      guide_ok=reg_ready && my_slot>=1 && my_slot<=512 && my_key>0 && gmem[reg_base+my_slot]==my_key && gmem[a]==my_key && gmem[a+1]==nb_kind && guide_rev>0 && gmem[base+1]>0 && gmem[base+4]==1 && !nb_blocked && cell_view_count>0 && cell_view_count<=FORM_MAX && (nb_managed ? (nb_ok && nb_owner==gmem[base+2]) : (cell_view_rev==gmem[FORM_BASE+1] && gmem[FORM_BASE+10+my_slot]==my_key));
       guide_identity_ok=guide_ok;
       guide_ok ? ( track=get_host_placement(fx,flags); guide_ok=track==gmem[a+2] && fx==gmem[a+3] && !(flags&7); );
       guide_keep_masks=guide_masks_ok && guide_ok && guide_addr==a && guide_key==my_key && guide_session==gmem[base+2] && (guide_cached==guide_rev || guide_rev==guide_cached+1) && guide_same_form;
       guide_ok=guide_ok && !(guide_rev%2) && (guide_fresh || guide_hold);
-      guide_ok && (!guide_verified || guide_rev!=guide_cached || guide_form!=form_rev || a!=guide_addr) ? (
-          guide_used0=guide_used1=guide_used2=0; k=0; loop(form_count, guide_mark(mem[form_cache+3*k+2]); k+=1;);
+      guide_ok && (!guide_verified || guide_rev!=guide_cached || guide_form!=cell_view_rev || a!=guide_addr) ? (
+          guide_used0=guide_used1=guide_used2=0; k=0; loop(cell_view_count, guide_mark(mem[cell_view_cache+3*k+2]); k+=1;);
           code=0; loop(89, mask=gmem[a+4+floor(code/30)]; (mask&(1<<(code%30))) ? guide_mark(get_tab_from_pc(code)); code+=1;);
-          guide_cached=guide_rev; guide_form=form_rev; guide_addr=a;
+          guide_cached=guide_rev; guide_form=cell_view_rev; guide_addr=a;
       );
       guide_events=gmem[base+3]; guide_ok=guide_ok && gmem[base]==guide_rev && guide_events>=0 && guide_events<=8192;
       guide_verified && (!guide_ok || guide_hold) ? ( guide_lost_at=time_precise(); guide_lost_reason=!guide_fresh?1:guide_identity_ok?2:3; );
       guide_ok ? ( guide_dim0=guide_used0; guide_dim1=guide_used1; guide_dim2=guide_used2; guide_map_rev=gmem[FORM_BASE+1]; guide_managed=nb_managed; );
       guide_masks_ok=guide_ok || guide_keep_masks; guide_verified=guide_ok;
+      // Section use is known even before the harmony publisher has sent its first record.
+      !guide_masks_ok && cell_ui_owned && cell_view_count>0 && !nb_blocked &&
+      (nb_managed ? nb_ok : cell_view_rev==gmem[FORM_BASE+1]) ? (
+          cell_dim_rev!=cell_view_rev || cell_dim_src!=cell_view_cache || cell_dim_size!=cell_view_count ? (
+              guide_used0=guide_used1=guide_used2=0;
+              k=0;loop(cell_view_count,guide_mark(mem[cell_view_cache+3*k+2]);k+=1;);
+              cell_dim0=guide_used0;cell_dim1=guide_used1;cell_dim2=guide_used2;
+              cell_dim_rev=cell_view_rev;cell_dim_src=cell_view_cache;cell_dim_size=cell_view_count;
+          );
+          guide_dim0=cell_dim0;guide_dim1=cell_dim1;guide_dim2=cell_dim2;guide_masks_ok=1;
+      );
       guide_ok && guide_fresh ? ( guide_key=my_key; guide_session=gmem[base+2]; guide_stamp=gmem[base+1]; );
   );
   function guide_dim(t) local(mask) ( mask=t<30?(guide_dim0|guide_live0):t<60?(guide_dim1|guide_live1):(guide_dim2|guide_live2); guide_masks_ok && t!=26 && t>0 && !(mask&(1<<(t%30))); );
@@ -4441,10 +4519,10 @@ function guide_matches(t,slot) ( t==26 ? (slot>0 && slot!=26 && slot!=77) : slot
   function guide_window(t) local(at,len,q,k) (
       guide_start=0; guide_stop=0;
       guide_ok && guide_events>0 && t>0 ? (
-          at=-1; q=mt_now; (t==26||(play_state&1)) ? at=form_find(q);
-          sv_view==2 && hub_browse && sv_focus>=0 && sv_focus<sv_size && mem[sv_base+3*sv_focus+2]==t && (at<0||q<mem[sv_base+3*sv_focus]||q>=mem[sv_base+3*sv_focus+1]) ? ( q=mem[sv_base+3*sv_focus]; at=form_find(q); );
-          at<0 || !(t==mem[ui_locked_tab] && !hub_browse && (play_state&1)) && !guide_matches(t,mem[form_cache+3*at+2]) ? ( at=-1; k=0; while(k<form_count && at<0)(guide_matches(t,mem[form_cache+3*k+2])?at=k; k+=1;); at>=0?q=mem[form_cache+3*at]; );
-          at>=0 ? ( len=max(1,eff_bars(t)*4*(eff_half(t)?2:1)); guide_start=mem[form_cache+3*at]; guide_start+=floor((q-guide_start)/len)*len; guide_span=len; guide_stop=min(guide_start+len,mem[form_cache+3*at+1]); );
+          at=-1; q=mt_now; (t==26||(play_state&1)) ? at=cell_view_find(q);
+          sv_view==2 && hub_browse && sv_focus>=0 && sv_focus<sv_size && mem[sv_base+3*sv_focus+2]==t && (at<0||q<mem[sv_base+3*sv_focus]||q>=mem[sv_base+3*sv_focus+1]) ? ( q=mem[sv_base+3*sv_focus]; at=cell_view_find(q); );
+          at<0 || !(t==mem[ui_locked_tab] && !hub_browse && (play_state&1)) && !guide_matches(t,mem[cell_view_cache+3*at+2]) ? ( at=-1; k=0; while(k<cell_view_count && at<0)(guide_matches(t,mem[cell_view_cache+3*k+2])?at=k; k+=1;); at>=0?q=mem[cell_view_cache+3*at]; );
+          at>=0 ? ( len=max(1,eff_bars(t)*4*(eff_half(t)?2:1)); guide_start=mem[cell_view_cache+3*at]; guide_start+=floor((q-guide_start)/len)*len; guide_span=len; guide_stop=min(guide_start+len,mem[cell_view_cache+3*at+1]); );
       );
       mt_ui && guide_ok && guide_events>0 ? (guide_start=mt_q(mt_begin); guide_stop=mt_q(mt_end); guide_span=guide_stop-guide_start;);
       guide_stop>guide_start && gmem[6020000]==guide_rev;
@@ -4569,9 +4647,9 @@ function mix_hub_button(x,y,w,h,label,cmd) local(hov,online,tw,th) (
   
   // Song View Helpers
   function sv_build() local(i,p,t,a,b,n,src,rev,c) (
-      src=form_cache; rev=form_rev; c=form_count; n=0; i=0; p=sv_base-3;
+      src=cell_view_cache; rev=cell_view_rev; c=cell_view_count; n=0; i=0; p=sv_base-3;
       loop(min(c,FORM_MAX), a=mem[src+i]; b=mem[src+i+1]; t=mem[src+i+2]; i+=3; t>0 && t<TOTAL_TABS && b>a ? ( n && mem[p+2]==t && abs(mem[p+1]-a)<.00001 ? mem[p+1]=b : (p+=3;mem[p]=a;mem[p+1]=b;mem[p+2]=t;n+=1;); ); );
-      sv_valid=src==form_cache && rev==form_rev && c==form_count; sv_size=sv_valid?n:0; sv_rev=rev; sv_src=src; sv_count=c; sv_focus=-1; sv_prev=-2; sv_pin=0; sv_offset=0;
+      sv_valid=src==cell_view_cache && rev==cell_view_rev && c==cell_view_count; sv_size=sv_valid?n:0; sv_rev=rev; sv_src=src; sv_count=c; sv_focus=-1; sv_prev=-2; sv_pin=0; sv_offset=0;
   );
   function sv_find(q) local(lo,hi,k,p,at) ( lo=0; hi=sv_size-1; at=-1; while(lo<=hi)(k=floor((lo+hi)/2); p=sv_base+k*3; mem[p]<=q?(at=k;lo=k+1;):hi=k-1;); at>=0&&q<mem[sv_base+at*3+1]?at:-1; );
   // Progress belongs to the timeline even when the pattern is locked or silent.
@@ -4582,12 +4660,12 @@ function visible_progress(width,f) (
 // Independently viewing the current section still shows its transport position.
 // Use the visible grid's bar lengths even if the sounding pattern loops sooner.
 function viewed_playhead() local(at,span,q) (
-    at=form_find(mt_now);
+    at=cell_view_find(mt_now);
     (play_state&1) && hub_browse && mem[ui_locked_tab]>0 && !mem[ui_power_off] &&
-      t_e>0 && t_e==gfx_timeline_tab && at>=0 && mem[form_cache+3*at+2]==t_e ? (
+      t_e>0 && t_e==gfx_timeline_tab && at>=0 && mem[cell_view_cache+3*at+2]==t_e ? (
         mt_ui ? mt_guide_x(mt_now) : (
             span=max(1,4*eff_bars(t_e)*(1+eff_half(t_e)));
-            q=(mt_now-mem[form_cache+3*at])/span;
+            q=(mt_now-mem[cell_view_cache+3*at])/span;
             q-floor(q);
         );
     ) : -1;
@@ -4606,9 +4684,9 @@ function viewed_note_step(t,x) local(lo,hi,mid) (
     );
 );
 function pm_progress(x,y,w,t) local(at,p,a,b,f) (
-    at=form_find(mt_now);
-    at>=0 && mem[form_cache+3*at+2]==t && w>5 ? (
-        p=form_cache+at*3; a=mem[p]; b=mem[p+1];
+    at=cell_view_find(mt_now);
+    at>=0 && mem[cell_view_cache+3*at+2]==t && w>5 ? (
+        p=cell_view_cache+at*3; a=mem[p]; b=mem[p+1];
         f=min(1,max(0,(mt_now-a)/max(.00001,b-a)));
         gfx_set(0,0,0,1);gfx_rect(x,y,w,6);
         gfx_set(.21,.23,.24,1);gfx_rect(x+2,y+1,w-3,4);
@@ -4677,8 +4755,8 @@ function strip_field(x,width,pat,t,kind) local(dx,w,h,small) (
 );
 function strip_draw() local(lock,req,src,heard,view,vk,pk,half,lead,wide,x,i,play,at) (
     lock=mem[ui_locked_tab];play=play_state&1;
-    at=form_find(mt_now);
-    heard=gfx_timeline_tab>0?gfx_timeline_tab:at>=0?mem[form_cache+at*3+2]:mem[ui_play_prog_tab];
+    at=cell_view_find(mt_now);
+    heard=gfx_timeline_tab>0?gfx_timeline_tab:at>=0?mem[cell_view_cache+at*3+2]:mem[ui_play_prog_tab];
     req=lock>0?lock:mem[ui_play_prog_tab];
     src=play?effective_play_tab:req>0?get_active_fallback(req):0;
     view=t_e>0?fb_tab:0;
@@ -4777,7 +4855,7 @@ function sv_cell(idx,x,y,w) local(p,a,b,t,focus,live,over,ed,locked,r,g,bl,cx,li
       );
   );
   function sv_song() local(x,y,span,cap,limit,delta,i,prev,next,live,main,nav) (
-      !sv_valid || sv_rev!=form_rev || sv_count!=form_count || sv_src!=form_cache ? sv_build();
+      !sv_valid || sv_rev!=cell_view_rev || sv_count!=cell_view_count || sv_src!=cell_view_cache ? sv_build();
       y=ROW2_Y; x=tab_start_x+61; span=tab_right_x-x; cap=max(1,floor(span/ttabw)); limit=max(0,sv_size-cap); sv_now=sv_find(mt_now);
       sv_now>=0 ? ( sv_phase(mem[sv_base+3*sv_now],mem[sv_base+3*sv_now+1],mt_now); sv_now!=sv_prev||sv_pass!=sv_old_pass?sv_pulse=time_precise()+.35; sv_old_pass=sv_pass; !jump_wait && !sv_pin&&!mb&&(sv_prev==-2||sv_now<sv_offset||sv_now>=sv_offset+cap)?sv_offset=floor(sv_now/cap)*cap; );
       sv_prev=sv_now; main=tab_start_x+29; live=(play_state&1)&&gfx_vis_running&&!mem[ui_power_off]&&gfx_vis_source==26&&mem[LOC_TAB_POPULATED+26];
@@ -4796,7 +4874,7 @@ function sv_cell(idx,x,y,w) local(p,a,b,t,focus,live,over,ed,locked,r,g,bl,cx,li
       gfx_setfont(1,os_font,fontsize,'b');
   );
   
-  sv_saved=mem[ui_tab_view_mode]; sv_view=sv_saved==sv_slot_code?0:sv_saved==2?2:sv_saved==4&&form_count>0?2:1;
+  sv_saved=mem[ui_tab_view_mode]; sv_view=sv_saved==sv_slot_code?0:sv_saved==2?2:sv_saved==4&&cell_view_count>0?2:1;
   item_w=2*ttabw-ui_gap_small; sv_view_button(draw_x,draw_y,item_w,BTN_H); draw_x+=item_w+ui_gap_small;
   item_w=2*ttabw-ui_gap_small; reset_fx_audio_btn(draw_x,draw_y,item_w,BTN_H); draw_x+=item_w+ui_gap_small;
   item_w=ttabw-ui_gap_small; tip_offer(draw_x,draw_y,item_w,20,"Open help and visual synchronization settings.");
@@ -4993,7 +5071,7 @@ hub_edit_addr=8300000+(my_slot-1)*2; hub_edit_cmd=gmem[hub_edit_addr+1];
     // In independent Section Lock views the timeline, not the audio source,
     // determines which grid can show live highlights.
     viewed_phase=viewed_playhead();
-    inspect_locked_section=hub_browse && mem[ui_locked_tab]>0 && mem[ui_locked_tab]!=26 && form_count>0;
+    inspect_locked_section=hub_browse && mem[ui_locked_tab]>0 && mem[ui_locked_tab]!=26 && cell_view_count>0;
     inspect_locked_section ? (
         gfx_highlight_actual=viewed_phase>=0 && !is_ghosting;
         gfx_highlight_ghost=viewed_phase>=0 && is_ghosting && fb_tab>0;
@@ -5408,7 +5486,18 @@ hub_edit_addr=8300000+(my_slot-1)*2; hub_edit_cmd=gmem[hub_edit_addr+1];
       (mb && p_mb==0 && is_sb_hover) ? ( capture_id=9999; scrollbar_drag_y_offset=my-handle_y; );
       (mb && capture_id==9999 && max_scroll>0) ? ( slider8=clamp(floor(((my-scrollbar_drag_y_offset-sb_y)/available_track)*max_scroll+0.5),0,max_scroll); );
       scroll_offset = slider8;
-      row_drag_x0 = 60; row_drag_x1 = gx_s - 5;
+      row_drag_x0 = 58; row_drag_x1 = gx_s - 2;
+      mb && capture_id==42424 && row_drag_active ? (
+          abs(my-row_drag_start)>=max(4,row_h*.35) ? row_drag_moved=1;
+          row_drag_moved ? (
+              row_scroll_dir=my<grid_y ? -1 : my>=grid_y+sb_h ? 1 : 0;
+              row_scroll_dir && time_precise()>=row_scroll_next ? (
+                  slider8=scroll_offset=clamp(scroll_offset+row_scroll_dir,0,max_scroll);
+                  row_scroll_next=time_precise()+.10;
+              );
+              row_drag_target=clamp(scroll_offset+clamp(floor((my-grid_y)/row_h),0,visible_rows-1),FIXED_FX_ROWS,MAX_ROWS-1);
+          );
+      );
   
       gfx_set(0,0,0,1); gfx_rect(0, grid_y, gfx_w, max(0, panel_y - grid_y));
       r_v = 0; rowfontsize = min(15, row_h-1);
@@ -5450,18 +5539,20 @@ hub_edit_addr=8300000+(my_slot-1)*2; hub_edit_cmd=gmem[hub_edit_addr+1];
                   ( mem[ui_selected_row]=r_g; mem[ui_vel_edit_all]=0; );
               );
   
-              // ALT+Drag Name to Reorder DSP FX Rows (rows 7..19)
-              (mb && p_mb==0 && !ui_lock && r_g >= FIXED_FX_ROWS && mx>=row_drag_x0 && mx<row_drag_x1 && my>=ry && my<ry+row_h && !rmb && (mouse_cap&16)) ? (
-                  row_drag_active=1; row_drag_last_y=my; row_drag_anchor=r_g; capture_id=42424;
-              );
-              (mb && capture_id==42424 && row_drag_active) ? (
-                  dy = my - row_drag_last_y;
-                  abs(dy) >= (row_h*0.5) ? (
-                      dir = dy>0 ? 1 : -1; tgt = row_drag_anchor + dir;
-                      (tgt >= FIXED_FX_ROWS && tgt < MAX_ROWS) ? ( swap_rows(row_drag_anchor, tgt); row_drag_anchor=tgt; row_drag_last_y=my; ) : row_drag_last_y=my;
+              r_g>=FIXED_FX_ROWS ? (
+                  // A plain click still selects. Alt/Option drag also works.
+                  tip_offer(row_drag_x0,ry,row_drag_x1-row_drag_x0,row_h,"Drag to reorder effects for all patterns. Audio flows from top to bottom.");
+                  gfx_set(.50,.63,.65,.75);
+                  gfx_rect(gx_s-12,ry+circleoffset-2,8,1);
+                  gfx_rect(gx_s-12,ry+circleoffset+1,8,1);
+                  mb && !p_mb && !capture_id && !color_popup_active && !rmb && !ed_float &&
+                    mx>=row_drag_x0 && mx<row_drag_x1 && my>=ry && my<ry+row_h ? (
+                      mem[ui_selected_row]=r_g; mem[ui_vel_edit_all]=0;
+                      row_drag_active=1; row_drag_moved=0; row_drag_start=my;
+                      row_drag_anchor=row_drag_target=r_g; row_scroll_next=0; capture_id=42424;
                   );
-              );
-  
+              ) : tip_offer(row_drag_x0,ry,row_drag_x1-row_drag_x0,row_h,"Fixed playhead control. Drag effect names below the divider to reorder.");
+
               // Draw FX Cells
               memset(ownership_map, -1, MAX_STEPS);
               s_i = 0; loop(st_v,
@@ -5522,6 +5613,14 @@ hub_edit_addr=8300000+(my_slot-1)*2; hub_edit_cmd=gmem[hub_edit_addr+1];
       ed_x=gx_s; ed_w=gx_w; ed_h=row_h; ed_cw=cw_v; ed_top=floor(scroll_offset); ed_vis=visible_rows; ed_rows=layout_rows; ed_limit=MAX_ROWS; ed_bar=s_v;
       ed_vis = min(ed_vis, ed_rows - ed_top);
       t_e>0 && ed_vis>0 ? ( ed_input(); ed_overlay(); mt_finish(); );
+      row_drag_active && row_drag_moved && capture_id==42424 && row_drag_target!=row_drag_anchor ? (
+          row_line_y=grid_y+(row_drag_target-scroll_offset+(row_drag_target>row_drag_anchor))*row_h;
+          row_line_y>=grid_y && row_line_y<=grid_y+sb_h ? (
+              gfx_set(.55,.92,.78,1);
+              gfx_rect(10,row_line_y-1,gx_s+gx_w-10,2);
+              gfx_circle(13,row_line_y,3,1);
+          );
+      );
       color_popup_active && color_popup_row>=0 ? draw_color_popup(color_popup_x, color_popup_y);
       mouse_wheel!=0 && my>grid_y && my<panel_y && !shift_dn && !ctrl_dn && !alt_dn && !ed_drag ? (
           slider8 = clamp(slider8 + (mouse_wheel>0?-1:1), 0, max_scroll); mouse_wheel = 0;
@@ -5538,7 +5637,7 @@ hub_edit_addr=8300000+(my_slot-1)*2; hub_edit_cmd=gmem[hub_edit_addr+1];
   );
 
   // =========================================================================
-  // N2N Cell FX v0.1.8 - PART 3B of 3 (Bottom FX Detail Panel, Help & Tips)
+  // N2N Cell FX v0.1.13 - PART 3B of 3 (Bottom FX Detail Panel, Help & Tips)
   // =========================================================================
   
   // --- Widget Helpers (Font slots 2,3,5,6,7,8,9,11; isolated from N2N fonts 1 & 15) ---
@@ -6066,12 +6165,19 @@ hub_edit_addr=8300000+(my_slot-1)*2; hub_edit_cmd=gmem[hub_edit_addr+1];
       gfx_x=help_x+20; gfx_y+=18; gfx_drawstr(" - Right-Drag Empty: Marquee select (C=Copy, V=Paste, Z=Undo, A=All, Del=Delete).");
       gfx_x=help_x+20; gfx_y+=24; gfx_drawstr("ROW & MODULATOR CONTROLS:");
       gfx_x=help_x+20; gfx_y+=20; gfx_drawstr(" - Click Color Dot: Toggle FX row power (Right-click dot for row color).");
-      gfx_x=help_x+20; gfx_y+=18; gfx_drawstr(" - ALT + Drag DSP Row Name (rows 8-20): Reorder FX in the audio signal chain.");
+      gfx_x=help_x+20; gfx_y+=18; gfx_drawstr(" - Drag row names 8-20 to reorder all patterns. Audio flows top to bottom. Rows 1-7 are fixed.");
       gfx_x=help_x+20; gfx_y+=18; gfx_drawstr(" - MOD LINK (bottom left): Drag any knob to bind it to the MOD curve.");
   
       draw_visual_sync(help_x+20, help_y+420);
       gfx_setfont(1,os_font,fontsize-1,'b'); gfx_set(0.65,0.85,0.85,1);
-      sprintf(#form_diag,"TYPE ID: %d | Core Kind: %d | Spans: %d | Slot: %d | View: %d | Lock: %d",MY_TYPE_ID,nb_kind,form_count,my_slot,mem[ui_edit_tab],mem[ui_locked_tab]);
+      sprintf(#form_diag,"Slot %d   |   Spans %d   |   Chords %d   |   %s",my_slot,cell_view_count,guide_ok?guide_events:0,
+          !reg_ready || gmem[reg_base+my_slot]!=my_key ? "Slot unavailable" :
+          nb_blocked ? "Waiting for Core" :
+          !cell_ui_owned && !nb_ok ? "No song assigned to slot" :
+          !cell_view_count ? "No sections" :
+          !guide_identity_ok ? "Guide not assigned" :
+          !guide_ok ? "Check FX position or guide" :
+          cell_ui_idle ? "Connected (idle)" : "Connected");
       gfx_x=help_x+20; gfx_y=help_y+help_h-48; gfx_drawstr(#form_diag);
       ok_w=60; ok_h=25; ok_x=help_x+help_w-ok_w-20; ok_y=help_y+help_h-ok_h-20;
       rect(ok_x,ok_y,ok_w,ok_h,0.35,0.40,0.45,1); draw_text(ok_x+18,ok_y+5,"OK",1,1,1);
