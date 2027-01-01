@@ -1,11 +1,12 @@
 -- @description numbers2notes_gmem
--- @version 1.9.86
+-- @version 1.9.87
 -- @author Rock Kennedy
 -- @noindex
 -- @about
 --   # numbers2notes_gmem
 --   Numbers2Notes Support File.
 -- @changelog
+--   + Handle a Boost ticket observed before its JSFX finishes publishing.
 --   + Include the active project Master FX chain in the sequencer inventory.
 --   + Restore the rendered source tonic for Topline without an optional relative grid.
 --   + Preserve pattern meters in libraries and verified bank backups.
@@ -1740,16 +1741,18 @@ end
 -- One owner in Core. Bridge only live UI requests to final source meters.
 do
     local seq,base=8330000,800000
-    local last,slot,sourceGuid,sourceProject
+    local last,slot,sourceGuid,sourceProject,searchUntil
     local previous={}
     local function sender(r,p,now,ticket)
         local read=r.gmem_read
         if ticket~=last then
             last,slot,sourceGuid,sourceProject=ticket,nil,nil,p
-            if ticket>0 then
-                for i=1,512 do
-                    if read(seq+1+(i-1)*8)==ticket then slot=i;break end
-                end
+            searchUntil=now+.25
+        end
+        -- The sender reserves a ticket before it publishes the slot.
+        if not slot and ticket>0 and p==sourceProject and now<=searchUntil then
+            for i=1,512 do
+                if read(seq+1+(i-1)*8)==ticket then slot=i;break end
             end
         end
         if not slot or p~=sourceProject then return end
@@ -1815,7 +1818,8 @@ do
         local ticket=r.gmem_read(seq)
         local t=sender(r,p,now,ticket)
         r.gmem_attach("N2N_Mix_Analysis_v1")
-        local owner=r.N2N_BoostPulseV1(t,ticket)
+        -- Core accepts each new ticket once. Hold it until its slot exists.
+        local owner=r.N2N_BoostPulseV1(t,slot and ticket or 0)
         if r.gmem_read(0)~=0 or (r.GetPlayStateEx(p)&4)~=0 or r.EnumProjects(0x40000000,"") then
             r.N2N_ClearBoost()
             owner=nil

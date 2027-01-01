@@ -1,11 +1,11 @@
 -- @description Numbers2Notes
--- @version 2.0.54
+-- @version 2.0.55
 -- @author Rock Kennedy
 -- @about
---   # Numbers2Notes 2.0.54
+--   # Numbers2Notes 2.0.55
 --   Nashville Number System Style Chord Charting for Reaper.
 --   Now includes automated setup wizard and non-destructive track handling.
---   On Windows x64, includes N2N Core 0.3.0 with the integrated Harmony ruler.
+--   On Windows x64, includes N2N Core 0.4.0-rc.1 with Boost and the integrated Harmony ruler.
 --   On macOS, includes universal N2N Core 0.4.0-rc.1 (ad hoc signed, not notarized).
 --   This Mac RC needs live REAPER testing; macOS may block downloaded native code.
 --   Restart REAPER after installing or updating the native extension.
@@ -33,11 +33,12 @@
 --   numbers2notes_musictheory.lua
 --   numbers2notes_songs.lua
 --   numbers2notes_spectrum.lua
---   [win64 extension] reaper_n2n_core.dll https://raw.githubusercontent.com/rockumk/AHS_Music_Tech/5b835f66ae4f19853e9890b68ce81bab854b2cd9/Extensions/N2NCore/releases/0.3.0/win64/reaper_n2n_core.dll
+--   [win64 extension] reaper_n2n_core.dll https://raw.githubusercontent.com/rockumk/AHS_Music_Tech/$commit/Extensions/N2NCore/releases/0.4.0-rc.1/win64/reaper_n2n_core.dll
 --   [darwin64 extension] reaper_n2n_core.dylib https://raw.githubusercontent.com/rockumk/AHS_Music_Tech/b146afe455be9f061366bec9bd7af68bcf1db871/Extensions/N2NCore/releases/0.4.0-rc.1/mac-universal/reaper_n2n_core.dylib
 --   [darwin-arm64 extension] reaper_n2n_core.dylib https://raw.githubusercontent.com/rockumk/AHS_Music_Tech/b146afe455be9f061366bec9bd7af68bcf1db871/Extensions/N2NCore/releases/0.4.0-rc.1/mac-universal/reaper_n2n_core.dylib
 
 -- @changelog
+--   + Ship the Windows Core Boost receiver and retry incomplete sequencer requests.
 --   + Connect Master FX sequencers to song form, playback, guides and pattern backups.
 --   + Bundle SongDatabase text collections and open them by default in Theory.
 --   + Add optional SoundGrid tracks, persistent webcast preferences, database diagnostics and drum map reload.
