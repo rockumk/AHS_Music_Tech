@@ -1,5 +1,5 @@
 desc: N2N SoundGrid
-version: 1.1.0-dev.1
+version: 1.1.0-dev.2
 changelog: Experimental standalone identity, isolated sample loader, shared N2N colors, row varispeed synchronization, safer reload and state.
 author: Rock Kennedy
 tags: instrument
@@ -32,7 +32,7 @@ slider18:250<-500,500,1>-Visual Sync (ms)
 @init
 nb_kind=5; // Available to the guide reader before the first audio block.
 boost_ticket=0; // Never restore an audition on reinitialization.
-version_display = "v1.1.0-dev.1";
+version_display = "v1.1.0-dev.2";
 init_gate = 0;
 
 fontsize = 12; // use 16 for PC and 11 for Mac
@@ -1441,6 +1441,19 @@ function n2n_clear_pattern() (
     mem[tab_mute_base+t_e]=0;
     check_tab_population(t_e); flush_inventory_to_gmem(); needs_tab_update=1;
     fb_tab=get_active_fallback(t_e); is_ghosting=(fb_tab!=t_e);
+// N2N query v1. Publish timestamp last, independently for audio and graphics.
+nb_managed && reg_ready && my_slot>=1 && my_slot<=512 && gmem[reg_base+my_slot]==my_key ? (
+  query_view=8340008+16*(my_slot-1);
+  gmem[query_view]=0;
+  gmem[query_view+1]=my_key;
+  gmem[query_view+2]=nb_seen;
+  gmem[query_view+3]=nb_owner;
+  gmem[query_view+4]=fb_tab;
+  gmem[query_view+5]=t_e;
+  gmem[query_view+6]=mem[ui_locked_tab];
+  gmem[query_view]=time_precise();
+);
+
     fb_pat_v_ptr=vel_base+fb_tab*vel_stride_tab;
     fb_pat_g_ptr=grid_base+fb_tab*vel_stride_tab;
     fb_pat_l_ptr=step_len_base+fb_tab*vel_stride_tab;
@@ -2353,6 +2366,19 @@ vis_audio_source>0 ? (
 );
 mem[ui_last_step]=vis_audio_step;
 vis_seq+=1;
+// N2N query v1. Publish timestamp last, independently for audio and graphics.
+nb_managed && reg_ready && my_slot>=1 && my_slot<=512 && gmem[reg_base+my_slot]==my_key ? (
+  query_play=8340000+16*(my_slot-1);
+  gmem[query_play]=0;
+  gmem[query_play+1]=my_key;
+  gmem[query_play+2]=nb_seen;
+  gmem[query_play+3]=nb_owner;
+  gmem[query_play+4]=(vis_audio_running ? vis_audio_source : 0);
+  gmem[query_play+5]=vis_audio_timeline;
+  gmem[query_play+6]=mem[ui_locked_tab];
+  gmem[query_play]=time_precise();
+);
+
 
 @sample
 sg_out_l = 0;

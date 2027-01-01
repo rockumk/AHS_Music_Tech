@@ -1,5 +1,5 @@
 -- @description Numbers2Notes - Project editor
--- @version 1.0.0
+-- @version 1.2.0
 -- @author Rock Kennedy
 -- @noindex
 -- Visible editor boundary. No chart encoding while idle.
@@ -102,6 +102,23 @@ function M.new(r,history,codec,lifecycle)
     owner=history.draftOwner()
     before=capture(lifecycle,scratch)
     rendering=render_co~=nil
+  end
+  function state.commitChart(c)
+    if not before or state.blocked or state.problem or state.retry or rendering or render_co
+        or changed(before,lifecycle) then return false,"Editor is busy or has unsaved changes" end
+    if not unpackGroove(c) then return false,"Invalid groove" end
+    if not history.capture(owner) then return false,"Could not archive previous chart" end
+    local previous=capture(lifecycle)
+    local parts={}
+    for i,v in ipairs(previous.values) do parts[i]=string.format("%.17g",v) end
+    previous.groove=table.concat(parts,",")..","
+    previous.values=nil
+    local ok,reason=submit(c)
+    if not ok then return false,reason end
+    apply(c,lifecycle)
+    owner=history.attachDraft(c.mode,false)
+    before=capture(lifecycle,scratch)
+    return true,previous
   end
   function state.finish()
     if not before or state.blocked then return end

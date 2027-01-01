@@ -1,12 +1,13 @@
 -- @description Numbers2Notes
--- @version 2.0.45
+-- @version 2.0.46
 -- @author Rock Kennedy
 -- @about
---   # Numbers2Notes 2.0.45
+--   # Numbers2Notes 2.0.46
 --   Nashville Number System Style Chord Charting for Reaper.
 --   Now includes automated setup wizard and non-destructive track handling.
 --   On Windows x64, includes N2N Core 0.3.0 with the integrated Harmony ruler.
---   On macOS, includes signed and Apple-notarized N2N Core 0.2.0.
+--   On macOS, includes universal N2N Core 0.4.0-rc.1 (ad hoc signed, not notarized).
+--   This Mac RC needs live REAPER testing; macOS may block downloaded native code.
 --   Restart REAPER after installing or updating the native extension.
 -- @provides
 --   numbers2notes_chart.lua
@@ -21,6 +22,8 @@
 --   numbers2notes_form.lua
 --   numbers2notes_gmem.lua
 --   [nomain] numbers2notes_playback.lua
+--   [nomain] N2N_API.lua
+--   [nomain] numbers2notes_edit.lua
 --   [nomain] numbers2notes_drum_sync.lua
 --   numbers2notes_protection.lua
 --   numbers2notes_regions.lua
@@ -29,10 +32,13 @@
 --   numbers2notes_songs.lua
 --   numbers2notes_spectrum.lua
 --   [win64 extension] reaper_n2n_core.dll https://raw.githubusercontent.com/rockumk/AHS_Music_Tech/5b835f66ae4f19853e9890b68ce81bab854b2cd9/Extensions/N2NCore/releases/0.3.0/win64/reaper_n2n_core.dll
---   [darwin64 extension] reaper_n2n_core.dylib https://github.com/rockumk/AHS_Music_Tech/releases/download/n2n-core-v0.2.0/reaper_n2n_core.dylib
---   [darwin-arm64 extension] reaper_n2n_core.dylib https://github.com/rockumk/AHS_Music_Tech/releases/download/n2n-core-v0.2.0/reaper_n2n_core.dylib
+--   [darwin64 extension] reaper_n2n_core.dylib https://raw.githubusercontent.com/rockumk/AHS_Music_Tech/b146afe455be9f061366bec9bd7af68bcf1db871/Extensions/N2NCore/releases/0.4.0-rc.1/mac-universal/reaper_n2n_core.dylib
+--   [darwin-arm64 extension] reaper_n2n_core.dylib https://raw.githubusercontent.com/rockumk/AHS_Music_Tech/b146afe455be9f061366bec9bd7af68bcf1db871/Extensions/N2NCore/releases/0.4.0-rc.1/mac-universal/reaper_n2n_core.dylib
 
 -- @changelog
+--   + Update Mac Core to universal 0.4.0-rc.1 with the matched API client, chart edits and query telemetry.
+--   + Mac build is ad hoc signed, not notarized. Restart REAPER after updating; test on project copies.
+--   + Keep the existing Windows Core 0.3.0 download and fallback paths.
 --   + Install N2N Core 0.3.0 on Windows x64 for the Harmony track. Restart REAPER after syncing.
 --   + Recognize N2N Ruler Control and preserve existing Harmony controller settings.
 --   + Include the playback service for projects using N2N Core.
@@ -689,7 +695,8 @@ do
             tag(parent,"ChartViews",sig)
         end
     end
-    function H.encode(events,initial,theory,recipe)
+    function H.encode(events,initial,theory,recipe,queryRows)
+        local spelling,swing=initial,-1
         local keys=theory.key_table
         local origin=assert(keys[initial],"Unknown song key")
         local tonic,flat=origin,theory.is_it_flat_table[initial]
@@ -714,7 +721,8 @@ do
             local prefix=token:sub(1,1)
             if prefix=="{" or prefix=="=" then
                 local key=prefix=="=" and token:sub(2) or token:match("[Kk]ey:%s*([A-G][#b]?)")
-                if key and keys[key] then tonic,flat=keys[key],theory.is_it_flat_table[key] end
+                if queryRows then swing=tonumber(token:match("Swing:%s*(%d+)")) or swing end
+                if key and keys[key] then spelling=key;tonic,flat=keys[key],theory.is_it_flat_table[key] end
             elseif duration>0 then
                 if prefix=="-" then token="Rest" end
                 assert(not token:find("[%c]"),"Invalid chord token")
@@ -724,6 +732,9 @@ do
                     local part=token
                     if pick.bass then part=token:match("/([#b]?[1-7])$") or token:match("^([#b]?[1-7])") or token end
                     labels[3+i]=spell(part,(pick.transpose+tonic-origin)%12,pick.flat)
+                end
+                if queryRows then
+                    queryRows[#queryRows+1]={ticks/960,stop/960,tonic,spelling,labels[1],labels[3],swing}
                 end
                 for _,label in ipairs(labels) do assert(#label<48,"Chord label exceeds 47 bytes") end
                 rows[#rows+1]=("%.15g\t%.15g\t"):format(ticks,stop):gsub(",",".")..((r.N2N_HarmonyBuildV3 or r.N2N_HarmonyBuildV2) and (table.concat(entry.rh or {-1,0,0,0,0,0,0}," ").."\t") or "")..(r.N2N_HarmonyBuildV3 and ((entry.signature and (entry.signature.top.." "..entry.signature.den.." "..entry.signature.startQN) or "0 0 0").."\t") or "")..table.concat(labels,"\t").."\n"
@@ -4101,6 +4112,12 @@ do
 end
 
 function N2N_Lifecycle.takeAction(retry)
+    local native
+    if retry then native=r.N2N_RetryTake else native=r.N2N_CancelTake end
+    if native then
+        if not native() then N2N_Lifecycle.takeError="Take action unavailable or recording changed." end
+        return
+    end
     local p=r.EnumProjects(-1,"")
     if not p or (r.GetPlayStateEx(p)&4)==0 then return end
     local action
@@ -4171,7 +4188,7 @@ function Action_SetupAndRender()
     track_builder_was_open = false -- FIX: Forces the window to trigger even if closed previously!
 end
 
-function Action_Update()
+function Action_Update(apiOnly)
     if render_co then return end
     config.LoadBuilderForProject()
     -- A recipe may be saved simply by editing or cancelling the builder.
@@ -4180,6 +4197,7 @@ function Action_Update()
     if built~="1" then
         Scan_Existing_Tracks()
         if not next(FOUND_TRACKS) then
+            if apiOnly=="api" then return false,"Run Setup and Render (F7) first" end
             return Action_SetupAndRender()
         end
     end
@@ -4803,8 +4821,30 @@ function IM_GUI_Loop()
             if config.LoadBuilderForProject() then drum_catalog_revision=-1 end
         end
     end
+    if N2N_Lifecycle.edit then
+        N2N_Lifecycle.edit.frame(r,N2N_Lifecycle,N2N_Lifecycle.editCodec,
+            is_track_builder_open or modal_on or History.offer or History.patternReview or
+            gmem_export.BackupRunning or N2N_Lifecycle.editBusy or N2N_Lifecycle.draft.problem or
+            r.GetPlayStateEx(0)~=0 or r.EnumProjects(0x40000000,""),
+            function(c)
+                N2N_Lifecycle.edit.validate(c,N2N_PrintChartData,musictheory,config.guard,numbers_to_letters,letters_to_numbers)
+            end,
+            function()
+                local _,why=Action_Update("api")
+                return render_co~=nil,why or "Update did not start"
+            end,render_co~=nil)
+    end
     History.patternFrame()
     History.tick(now)
+    if r.N2N_QueryContextV1 and now>=(History.queryNext or 0) then
+        History.queryNext=now+.2
+        local stamp=r.N2N_QueryContextV1()
+        if stamp~="" then
+            local pending,id=History.updateNeeded()
+            local flag=render_co and "busy" or (not id and "none" or (pending and "dirty" or "clean"))
+            r.SetExtState("N2N_QUERY_V1","status",stamp.."|"..flag.."|"..tostring(now),false)
+        end
+    end
     N2N_Lifecycle.opened=true
     N2N_Lifecycle.publish_gui_state()
     if focus_request~="" or arranger_focus or N2N_Lifecycle.reveal then
@@ -5006,6 +5046,7 @@ function IM_GUI_Loop()
                     if render_co and (waiting and answer~=nil or not waiting and now>=(config.buildReadyAt or 0)) then
                         local success,msg=coroutine.resume(render_co,answer)
                         if not success then
+                            N2N_Lifecycle.editPublished=false
                             reaper.ShowConsoleMsg("Render Error: "..tostring(msg).."\n")
                             reaper.ShowMessageBox("Render stopped. "..tostring(msg):match("[^\n]+")..
                                 "\nIf an interrupted render appears in Undo History, undo it to restore the project.","Numbers2Notes",0)
@@ -6637,6 +6678,7 @@ Form: I V C V C B C O]]
         History.patternDialog()
         config.trackReview.draw(ctx,config,N2N_Lifecycle,render_co~=nil or modal_on or is_track_builder_open
             or History.offer or History.patternReview or gmem_export.BackupRunning or N2N_Lifecycle.last_fallback)
+        N2N_Lifecycle.editBusy=r.ImGui_IsAnyItemActive(ctx)
         r.ImGui_End(ctx) -- Close the Main Window
     end -- THIS ENDS 'if visible then'
     if N2N_Lifecycle.draft then N2N_Lifecycle.draft.finish() end
@@ -9966,6 +10008,35 @@ function Report_Chart_Error(message)
     if charting_tab_mode==8 then History.goto_tab=last_charting_tab==7 and 7 or 1 end
 end
 
+-- Public queries never write a chart. Only the successful render path stores
+-- spelling and absolute transposition that are absent from relative MIDI.
+function N2N_Lifecycle.saveQueryLabels(project,input,plan)
+    if not r.N2N_QueryContextV1 or r.EnumProjects(-1,"")~=project or not plan.queryAccepted then return end
+    local ctx=r.N2N_QueryContextV1()
+    local id=ctx:match("/(%d+)/%d$")
+    if not id or id=="0" then return end
+    local rows={}
+    config.directHarmony.encode(plan.events,real_song_key,musictheory,config.track_recipe,rows)
+    local _,chart=r.GetProjExtState(project,"N2N","RenderedChartV1")
+    local data={string.pack("<s4s4I1I4",input.header or "",chart or "",G_render_mode==0 and 1 or 0,#rows)}
+    for _,e in ipairs(rows) do
+        data[#data+1]=string.pack("<ddI1s1s1s1i2",table.unpack(e))
+    end
+    local bytes=table.concat(data)
+    if #bytes>1048576 then return end
+    local name="N2N_QUERY_V1"
+    local n=math.ceil(#bytes/1500)
+    local _,old=r.GetProjExtState(project,name,"manifest")
+    local previous=math.min(700,tonumber((old or ""):match("/(%d+)$")) or 0)
+    r.SetProjExtState(project,name,"manifest","")
+    for i=1,n do
+        local part=bytes:sub((i-1)*1500+1,i*1500):gsub(".",function(c)return ("%02X"):format(c:byte()) end)
+        assert(r.SetProjExtState(project,name,tostring(i),part)>0)
+    end
+    for i=n+1,previous do r.SetProjExtState(project,name,tostring(i),"") end
+    if ctx==r.N2N_QueryContextV1() then r.SetProjExtState(project,name,"manifest",id.."/"..n) end
+end
+
 function Prepare_Chart_Events(input)
     -- Do not normalize the editable chart in place. Only the expanded
     -- copy belongs to the renderer.
@@ -10163,6 +10234,9 @@ function Render_Process_Routine(render_stamp,input)
             publish()
             Export_Groove_To_GMEM()
             History.rememberRender(project,input)
+            if N2N_Lifecycle.editTicket then N2N_Lifecycle.editPublished=true end
+            local saved,why=pcall(N2N_Lifecycle.saveQueryLabels,project,input,plan)
+            if not saved then render_feedback=(render_feedback or "").."API labels unavailable: "..tostring(why).."\n" end
             local okHarmony,harmonyMessage=pcall(config.directHarmony.send,project,plan.directHarmony,input.update)
             render_feedback=(render_feedback or "")..(okHarmony and harmonyMessage or ("Harmony skipped. "..tostring(harmonyMessage).."\n"))
             plan.directHarmony=nil
@@ -10268,6 +10342,7 @@ function Render_Chart_Contents(render_stamp,plan)
         end
         if frame and spans and gmem_export.CapturePlayback then
             local ok,accepted=pcall(gmem_export.CapturePlayback,frame,spans,starting_swing,groove_data,render_stamp)
+            plan.queryAccepted=ok and accepted
             if not ok or not accepted then
                 reaper.ShowConsoleMsg("N2N playback snapshot unavailable. Verify playback before saving.\n")
             end
@@ -12656,7 +12731,12 @@ if r.N2N_DraftContextV1 and r.N2N_ReadDraftV1 and r.N2N_WriteDraftV1 and
     r.GetExtState("N2N_CORE_REGISTRY_V2","capabilities"):find("draft-v1",1,true) then
     local ok,adapter=pcall(require,"numbers2notes_project_editor")
     local found,codec=pcall(require,"numbers2notes_project_state")
-    if ok and found then N2N_Lifecycle.draft=adapter.new(r,History,codec,N2N_Lifecycle)
+    if ok and found then
+        N2N_Lifecycle.draft=adapter.new(r,History,codec,N2N_Lifecycle)
+        if r.N2N_QueryContextV1 then
+            N2N_Lifecycle.edit=require("numbers2notes_edit")
+            N2N_Lifecycle.editCodec=codec
+        end
     else r.ShowConsoleMsg("N2N draft modules unavailable. Project chart storage is off.\n") end
 end
 if gmem_export.StartDrumCatalog then gmem_export.StartDrumCatalog() end

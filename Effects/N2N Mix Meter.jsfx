@@ -1,5 +1,5 @@
 desc:N2N Mix Meter (Mix Stage)
-version: 0.2.1
+version: 0.2.2
 author: Rock Kennedy
 about:
   Stereo K-weighted gated energy measurement and gain control.
@@ -31,6 +31,9 @@ out_pin:Left
 out_pin:Right
 
 @init
+// Never serialize an audition. A fresh meter must be addressed by its own lease.
+boost_nonce=1+floor(time_precise()*1000000);
+boost_gain=1;
 ext_noinit=1;
 ext_nodenorm=1;
 run_seen=0;
@@ -267,6 +270,20 @@ reset_stage();
 gain_target=slider1<=-60 ? 0 : 10^(slider1/20);
 
 @block
+// Meter lease: nonce, final chain index, heartbeat, addressed nonce, grant time.
+boost_index=get_host_placement(boost_chain,boost_flags);
+boost_now=time_precise();
+boost_valid=boost_index>=0 && boost_index<4096 && boost_flags==0 && num_ch==2;
+boost_valid ? (
+  boost_box=800000+8*boost_index;
+  gmem[boost_box+1]=boost_chain;
+  gmem[boost_box+2]=boost_now;
+  gmem[boost_box]=boost_nonce;
+);
+boost_age=boost_valid ? boost_now-gmem[boost_box+4] : 1;
+boost_safe=boost_valid && play_state==1 && gmem[0]==0;
+!boost_safe ? boost_gain=1;
+boost_target=boost_safe && boost_age>=0 && boost_age<.20 && gmem[boost_box+3]==boost_nonce ? 0.354813389 : 1;
 slot=floor(slider2+0.5);
 token=floor(slider3+0.5);
 armed=gmem[0]==1 && token>0 && gmem[1]==token && slot>=1 && slot<=256;
@@ -345,7 +362,9 @@ active ? (
   );
   t+=dt;
 );
-spl0=stageOutL;spl1=stageOutR;
+boost_gain+=(boost_target-boost_gain)*smooth;
+abs(boost_target-boost_gain)<.0000001 ? boost_gain=boost_target;
+spl0=stageOutL*boost_gain;spl1=stageOutR*boost_gain;
 
 @gfx 480 220
 gfx_clear=0.1;

@@ -1,9 +1,9 @@
 desc:N2N Arp
-version: 12.4.46
+version: 12.4.47
 changelog: Align note highlights with the current section playhead while browsing under Section Lock.
 author: Rock Kennedy
 about:
-  # N2N Arp v12.4.46
+  # N2N Arp v12.4.47
   - Shared song form, revised sections, independent OFF, and pattern library.
 provides:
   [main] .
@@ -2915,6 +2915,19 @@ vis_audio_source>0 ? (
 );
 mem[ui_last_step]=vis_audio_step;
 vis_seq+=1;
+// N2N query v1. Publish timestamp last, independently for audio and graphics.
+nb_managed && reg_ready && my_slot>=1 && my_slot<=512 && gmem[reg_base+my_slot]==my_key ? (
+  query_play=8340000+16*(my_slot-1);
+  gmem[query_play]=0;
+  gmem[query_play+1]=my_key;
+  gmem[query_play+2]=nb_seen;
+  gmem[query_play+3]=nb_owner;
+  gmem[query_play+4]=(vis_audio_running ? vis_audio_source : 0);
+  gmem[query_play+5]=vis_audio_timeline;
+  gmem[query_play+6]=mem[ui_locked_tab];
+  gmem[query_play]=time_precise();
+);
+
 
 @gfx 1420 740
 strip_h=18;strip_small=0;
@@ -5235,6 +5248,19 @@ curr_pat_l_ptr = step_len_base + t_e*vel_stride_tab;
 
 // --- GHOST / FALLBACK POINTERS ---
 fb_tab = (form_count>0 && !midi_form_override && mem[ui_locked_tab]==-1 && (eligible_song_tab(t_e)||t_e==26||t_e==77)) ? section_fallback(t_e) : get_active_fallback(t_e);
+// N2N query v1. Publish timestamp last, independently for audio and graphics.
+nb_managed && reg_ready && my_slot>=1 && my_slot<=512 && gmem[reg_base+my_slot]==my_key ? (
+  query_view=8340008+16*(my_slot-1);
+  gmem[query_view]=0;
+  gmem[query_view+1]=my_key;
+  gmem[query_view+2]=nb_seen;
+  gmem[query_view+3]=nb_owner;
+  gmem[query_view+4]=fb_tab;
+  gmem[query_view+5]=t_e;
+  gmem[query_view+6]=mem[ui_locked_tab];
+  gmem[query_view]=time_precise();
+);
+
 is_ghosting = (t_e != fb_tab);
 // Highlight only the displayed, sounding source and its matching grid.
 gfx_highlight_actual=gfx_vis_running && !mem[ui_power_off] && t_e==gfx_vis_source;

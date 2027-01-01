@@ -1682,6 +1682,99 @@ local function play_arranger_section(project, id, key, stamp, payload, stretched
         r.Main_OnCommand(1007,0)
     end
 end
+-- One owner in Core. Bridge only live UI requests to final source meters.
+do
+    local seq,base=8330000,800000
+    local last,slot,sourceGuid,sourceProject
+    local previous={}
+    local function sender(r,p,now,ticket)
+        local read=r.gmem_read
+        if ticket~=last then
+            last,slot,sourceGuid,sourceProject=ticket,nil,nil,p
+            if ticket>0 then
+                for i=1,512 do
+                    if read(seq+1+(i-1)*8)==ticket then slot=i;break end
+                end
+            end
+        end
+        if not slot or p~=sourceProject then return end
+        local a=seq+1+(slot-1)*8
+        local box=4300000+32*slot
+        local key,kind,session,binding=read(a+1),read(a+2),read(a+3),read(a+4)
+        local age=now-read(a+6)
+        if read(a)~=ticket or age<0 or age>=.5 or read(a+7)~=1 or key<=0 or session<=0 or binding<=0
+            or read(8000000+slot)~=key or read(box)~=binding or read(box+1)~=key or read(box+3)~=kind
+            or read(box+5)~=binding or read(box+6)~=session or read(4000002)<=0 or math.abs(now-read(4000002))>=2
+            or not r.GetTouchedOrFocusedFX then return end
+        local list,counts=scan(p,false,true)
+        if not list or counts[slot]~=1 then return end
+        local ok,tr,item,_,fx,flag=r.GetTouchedOrFocusedFX(1)
+        if not ok or item~=-1 or (flag&1)~=0 or tr~=read(box+2) or fx~=read(box+7) then return end
+        for _,t in ipairs(list) do
+            if t.id==slot and t.kind==({"ARP","DRUM","STEP"})[kind] and t.number==tr+1 and t.fx==fx
+                and (not sourceGuid or sourceGuid==t.guid) and locate(t)==fx
+                and r.TrackFX_GetEnabled(t.track,fx) and not r.TrackFX_GetOffline(t.track,fx)
+                and read(seq)==ticket and read(a)==ticket then
+                sourceGuid=t.guid
+                return t.track
+            end
+        end
+    end
+    local function source(r,t)
+        local v=r.GetMediaTrackInfo_Value
+        if v(t,"I_FOLDERDEPTH")>0 or v(t,"I_FXEN")==0 or v(t,"I_NCHAN")~=2 or v(t,"B_MAINSEND")==0
+            or r.GetTrackNumSends(t,1)>0 then return false end
+        for i=0,r.GetTrackNumSends(t,-1)-1 do
+            if r.GetTrackSendInfo_Value(t,-1,i,"I_SRCCHAN")~=-1 then return false end
+        end
+        for i=0,r.GetTrackNumSends(t,0)-1 do
+            if r.GetTrackSendInfo_Value(t,0,i,"I_SRCCHAN")~=-1 and r.GetTrackSendInfo_Value(t,0,i,"I_SENDMODE")==1 then return false end
+        end
+        return true
+    end
+    local function meters(r,p,now,owner)
+        local read,write=r.gmem_read,r.gmem_write
+        local nextSet={}
+        if owner and r.ValidatePtr2(p,owner,"MediaTrack*") and source(r,owner) then
+            for i=0,math.min(4096,r.CountTracks(p))-1 do
+                local t=r.GetTrack(p,i)
+                local a=base+i*8
+                local fx=r.TrackFX_GetCount(t)-1
+                if t~=owner and fx>=0 and read(a)>0 and read(a+1)==fx and now>=read(a+2) and now-read(a+2)<.35
+                    and source(r,t) and r.TrackFX_GetEnabled(t,fx) and not r.TrackFX_GetOffline(t,fx) then
+                    local ok,id=r.TrackFX_GetNamedConfigParm(t,fx,"fx_ident")
+                    if ok and ("/"..id:gsub("\\","/")):match("/N2N Mix Meter%.jsfx$") then
+                        nextSet[a]=read(a)
+                    end
+                end
+            end
+        elseif owner then r.N2N_ClearBoost() end
+        for a in pairs(previous) do if not nextSet[a] then write(a+3,0) end end
+        for a,nonce in pairs(nextSet) do
+            write(a+4,now)
+            write(a+3,nonce)
+        end
+        previous=nextSet
+    end
+    local function tick(r,p,now)
+        local ticket=r.gmem_read(seq)
+        local t=sender(r,p,now,ticket)
+        r.gmem_attach("N2N_Mix_Analysis_v1")
+        local owner=r.N2N_BoostPulseV1(t,ticket)
+        if r.gmem_read(0)~=0 or (r.GetPlayStateEx(p)&4)~=0 or r.EnumProjects(0x40000000,"") then
+            r.N2N_ClearBoost()
+            owner=nil
+        end
+        meters(r,p,now,owner)
+    end
+    function export.ServiceBoost(r,p,now)
+        if not r.N2N_BoostPulseV1 then return end
+        local ok,err=pcall(tick,r,p,now)
+        r.gmem_attach("N2N_Ecosystem_RSKennedy")
+        if not ok then r.N2N_ClearBoost();export.BoostError=tostring(err) end
+    end
+end
+
 function export.ServiceArrangerUIRequests(stretched_index,panic)
     local r=reaper
     local project=r.EnumProjects(-1,"")
@@ -1689,6 +1782,7 @@ function export.ServiceArrangerUIRequests(stretched_index,panic)
     if now-arranger_ui_poll<.03 then return false,false end
     arranger_ui_poll=now
     r.gmem_attach("N2N_Ecosystem_RSKennedy")
+    export.ServiceBoost(r,project,now)
     r.gmem_write(HUB_UI_BASE,now)
     local raise,mix=false,false
     for id=1,512 do
