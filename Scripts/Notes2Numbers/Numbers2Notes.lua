@@ -1,8 +1,8 @@
 -- @description Numbers2Notes
--- @version 2.0.49
+-- @version 2.0.50
 -- @author Rock Kennedy
 -- @about
---   # Numbers2Notes 2.0.49
+--   # Numbers2Notes 2.0.50
 --   Nashville Number System Style Chord Charting for Reaper.
 --   Now includes automated setup wizard and non-destructive track handling.
 --   On Windows x64, includes N2N Core 0.3.0 with the integrated Harmony ruler.
