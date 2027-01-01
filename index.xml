@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<index version="1" name="AHS_Music_Tech" commit="144a0534c8b36246b6d7f6975bd23f9894804b9a">
+<index version="1" name="AHS_Music_Tech" commit="0408854992888c060b7014035fcceffa2020d2a5">
   <category name="Data/DrumArranger">
     <reapack name="[8-BIT] 01 Game Over.txt" type="midinotenames">
       <version name="1.2" author="Rock Kennedy" time="2026-03-31T03:52:35Z">
@@ -811,7 +811,7 @@
 {\colortbl;\red255\green0\blue0;\red0\green0\blue255;}
 \widowctrl\hyphauto
 
-{\pard \ql \f0 \sa180 \li0 \fi0 \outlinelevel0 \b \fs36 N2N Arp v12.4.48\par}
+{\pard \ql \f0 \sa180 \li0 \fi0 \outlinelevel0 \b \fs36 N2N Arp v12.4.49\par}
 {\pard \ql \f0 \sa0 \li360 \fi-360 \bullet \tx360\tab Shared song form, revised sections, independent OFF, and pattern library.\sa180\par}
 }
 ]]></description>
@@ -934,6 +934,10 @@
         <changelog><![CDATA[Add row and ALL Push/Pull timing in milliseconds.]]></changelog>
         <source>https://github.com/rockumk/AHS_Music_Tech/raw/2da5f4bafb19bdbbf78c909c303cc9cedbcad6d6/Effects/N2N%20Arp.jsfx</source>
       </version>
+      <version name="12.4.49" author="Rock Kennedy" time="2027-01-01T19:47:28Z">
+        <changelog><![CDATA[Show Boost availability and describe temporary attenuation.]]></changelog>
+        <source>https://github.com/rockumk/AHS_Music_Tech/raw/0408854992888c060b7014035fcceffa2020d2a5/Effects/N2N%20Arp.jsfx</source>
+      </version>
     </reapack>
     <reapack name="N2N Cell FX.jsfx" type="effect" desc="N2N Cell FX">
       <version name="0.1.8" author="Rock Kennedy &amp; Joep Vanlier (SEQS DSP)" time="2026-12-31T16:01:53Z">
@@ -955,6 +959,10 @@
       <version name="0.1.13" author="Rock Kennedy &amp; Joep Vanlier (SEQS DSP)" time="2027-01-01T19:16:20Z">
         <changelog><![CDATA[Drag effect names on rows 8-20 to reorder the top-to-bottom audio chain across all patterns. Adds grips, drop preview and edge scrolling.]]></changelog>
         <source>https://github.com/rockumk/AHS_Music_Tech/raw/144a0534c8b36246b6d7f6975bd23f9894804b9a/Effects/N2N%20Cell%20FX.jsfx</source>
+      </version>
+      <version name="0.1.14" author="Rock Kennedy &amp; Joep Vanlier (SEQS DSP)" time="2027-01-01T19:47:28Z">
+        <changelog><![CDATA[Replace unstable Frequency Shift filter with stereo all-pass quadrature processing.]]></changelog>
+        <source>https://github.com/rockumk/AHS_Music_Tech/raw/0408854992888c060b7014035fcceffa2020d2a5/Effects/N2N%20Cell%20FX.jsfx</source>
       </version>
     </reapack>
     <reapack name="N2N Drum Arranger.jsfx" type="effect" desc="N2N Drum Arranger">
