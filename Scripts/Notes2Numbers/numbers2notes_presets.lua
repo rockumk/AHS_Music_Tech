@@ -1,5 +1,5 @@
 -- @description Numbers2Notes - Preset snapshots
--- @version 1.1.0
+-- @version 1.1.1
 -- @author Rock Kennedy
 -- @noindex
 -- PresetCaptureApply flat JSON snapshots. The filename is the user's alias.
@@ -132,7 +132,67 @@ function M.capture(t,i,search,alias)
     return json,directory(p).."/"..alias..".json"
 end
 
-function M.apply(t,i,search,alias)
+-- Surge can enqueue a CLAP patch until the audio engine processes a block.
+-- Check newly created instances only. Existing-FX replacement needs synchronous
+-- confirmation before the original instrument may be removed.
+local pending={}
+function M.resetChecks() pending={} end
+local function patchName(chunk)
+    if not chunk then return end
+    local digits="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+    local bytes,bits,n={},0,0
+    for j=1,math.min(#chunk,2048) do
+        local d=digits:find(chunk:sub(j,j),1,true)
+        if not d then break end
+        bits=(bits<<6)|(d-1);n=n+6
+        if n>=8 then
+            n=n-8
+            bytes[#bytes+1]=string.char(bits>>n)
+            bits=bits&((1<<n)-1)
+        end
+    end
+    return table.concat(bytes):match('<meta%s+name="([^"]+)"')
+end
+function M.poll(now)
+    if #pending==0 then return end
+    local r=reaper
+    local project=r.EnumProjects(-1,"")
+    local messages={}
+    for j=#pending,1,-1 do
+        local q=pending[j]
+        if project~=q.project then
+            table.remove(pending,j)
+        elseif now>=q.next then
+            local fx
+            if r.ValidatePtr2(project,q.track,"MediaTrack*") then
+                for k=0,r.TrackFX_GetCount(q.track)-1 do
+                    if r.TrackFX_GetFXGUID(q.track,k)==q.guid then fx=k;break end
+                end
+            end
+            local state=fx and named(q.track,fx,surge.key)
+            local got=patchName(state)
+            local msg
+            if not fx then msg="instrument removed before verification"
+            elseif state==q.expected then msg="snapshot confirmed"
+            elseif got and q.name and got==q.name and got~=q.oldName then
+                msg="patch name confirmed ("..got.."), exact settings unverified"
+            elseif q.tries>=2 then
+                msg=not state and "could not read Surge state" or state==q.old and "Surge still reports its previous state" or
+                    "settings unverified"..(got and " (reported patch: "..got..")" or "")
+            else
+                q.tries=q.tries+1
+                q.next=now+(q.tries==1 and .25 or .75)
+            end
+            if msg then
+                messages[#messages+1]=q.alias.." - "..msg.."."
+                table.remove(pending,j)
+            end
+        end
+    end
+    if #messages>0 then return table.concat(messages,"\n") end
+end
+
+function M.apply(t,i,search,alias,newInstance)
     local p=products[search]
     if not p then
         if reaper.TrackFX_SetPreset(t,i,alias) then return true end
@@ -163,6 +223,14 @@ function M.apply(t,i,search,alias)
     if previous==chunk then return true end
     if not reaper.TrackFX_SetNamedConfigParm(t,i,p.key,chunk) then
         return false,"Instrument rejected "..alias
+    end
+    if newInstance and p==surge then
+        local guid=reaper.TrackFX_GetFXGUID(t,i)
+        if not guid or guid=="" then return false,"Missing FX identity for verification" end
+        pending[#pending+1]={project=reaper.EnumProjects(-1,""),track=t,guid=guid,
+            alias=alias,old=previous,expected=chunk,oldName=patchName(previous),name=patchName(chunk),
+            next=reaper.time_precise()+.1,tries=0}
+        return true,"queued"
     end
     local after=named(t,i,p.key)
     if not after or after==previous then
