@@ -1,11 +1,12 @@
 -- @description numbers2notes_gmem
--- @version 1.9.85
+-- @version 1.9.86
 -- @author Rock Kennedy
 -- @noindex
 -- @about
 --   # numbers2notes_gmem
 --   Numbers2Notes Support File.
 -- @changelog
+--   + Include the active project Master FX chain in the sequencer inventory.
 --   + Restore the rendered source tonic for Topline without an optional relative grid.
 --   + Preserve pattern meters in libraries and verified bank backups.
 --   + Include Cell FX inserts in pattern backups and publish separate guide intensities.
@@ -1421,7 +1422,7 @@ local function scan_lua(project)
     return result,counts
 end
 
--- Core is the only source of active component membership. The hub adds
+-- Core supplies numbered tracks. The hub adds Master sequencers,
 -- presentation and musical roles. Unknown clients reserve slots but do
 -- not receive sequencer commands or transfers.
 local native_cache={}
@@ -1438,6 +1439,33 @@ do
     local function has(caps,key) return (","..caps..","):find(","..key..",",1,true) end
     local function descriptor(s)
         return #s<=64 and s:match("^[a-z0-9_.%-]+$")
+    end
+    -- Registry V2 enumerates ordinary tracks only. Mirror Core's slider 5
+    -- protocol for normal Master inserts. Never enumerate monitoring FX.
+    local function master_key(tr,fx)
+        local r=reaper
+        if r.TrackFX_GetNumParams(tr,fx)<5 then return end
+        local ok,param=r.TrackFX_GetParamName(tr,fx,4,"")
+        if not ok then return end
+        param=param:lower():gsub("^%-","")
+        if param~="instance id" and param:sub(1,6)~="n2n/1/" then return end
+        local got,file=r.TrackFX_GetNamedConfigParm(tr,fx,"fx_ident")
+        file=got and file:lower() or ""
+        local _,display=r.TrackFX_GetFXName(tr,fx,"")
+        display=(display or ""):lower()
+        if not file:find(".jsfx",1,true) and not display:match("^js:") then return end
+        if param=="instance id" then
+            local name=file~="" and file:match("[^/\\]+$") or display:match("^js:%s*(.*)")
+            if not name then return end
+            name=name:gsub("%.jsfx$","")
+            local key=name:match("^n2n%s+(.+)$")
+            if key then return (key:gsub("%s+","-")) end
+            return
+        end
+        local key,build,caps=param:match("^n2n/1/([^/]+)/([^/]+)/(.+)$")
+        if not key or not descriptor(key) or not descriptor(build) or #caps>96 then return end
+        for cap in (caps..","):gmatch("([^,]*),") do if not descriptor(cap) then return end end
+        return key
     end
     local function decode(p,gen,rev)
         local r=reaper
@@ -1503,6 +1531,29 @@ do
         end
         finish()
         if n~=r.CountTracks(p) then return end
+        -- Number 0 yields JSFX host index -1 in both guide and transport
+        -- records. Keep Master out of the Tracks panel and instrument actions.
+        local master=r.GetMasterTrack and r.GetMasterTrack(p)
+        local masterCount=master and r.TrackFX_GetCount(master) or 0
+        for fx=0,masterCount-1 do
+            local key=master_key(master,fx)
+            local kind=kinds[key] or insertKinds[key]
+            if kind then
+                local guid=r.TrackFX_GetFXGUID(master,fx)
+                local raw=r.TrackFX_GetParam(master,fx,4)
+                local id=type(raw)=="number" and math.abs(raw)<=1000000 and math.floor(raw+.5) or -1
+                if guid and guid~="" and id>=1 and id<=512 then
+                    counts[id]=(counts[id] or 0)+1
+                    if not seen[guid:upper()] then
+                        seen[guid:upper()]=true
+                        local entry={number=0,track=master,fx=fx,guid=guid,id=id,key=key,
+                            kind=kind,insert=true,master=true,name="Master",r=.5,g=.5,b=.5}
+                        components[#components+1]=entry
+                        inserts[#inserts+1]=entry
+                    end
+                end
+            end
+        end
         local runtime=result
         if #inserts>0 then
             runtime={}
@@ -1510,13 +1561,17 @@ do
             for _,v in ipairs(inserts) do runtime[#runtime+1]=v end
         end
         return {project=p,generation=gen,revision=rev,session=token,activation=activation,runtime=runtime,
-            tracks=result,counts=counts,components=components,size=n}
+            tracks=result,counts=counts,components=components,size=n,master=master,masterCount=masterCount}
     end
     local function matches(c)
         local r=reaper
         if r.CountTracks(c.project)~=c.size then return false end
+        local master=r.GetMasterTrack and r.GetMasterTrack(c.project)
+        if master~=c.master or (master and r.TrackFX_GetCount(master)~=c.masterCount) then return false end
         for _,v in ipairs(c.components) do
-            if r.GetTrack(c.project,v.number-1)~=v.track or v.fx>=r.TrackFX_GetCount(v.track)
+            local track=master
+            if not v.master then track=r.GetTrack(c.project,v.number-1) end
+            if track~=v.track or v.fx>=r.TrackFX_GetCount(v.track)
                 or r.TrackFX_GetFXGUID(v.track,v.fx)~=v.guid then return false end
             local raw=r.TrackFX_GetNumParams(v.track,v.fx)>4 and r.TrackFX_GetParam(v.track,v.fx,4) or -1
             local slot=type(raw)=="number" and math.abs(raw)<=1000000 and math.floor(raw+.5) or -1
@@ -1711,7 +1766,7 @@ do
         local ok,tr,item,_,fx,flag=r.GetTouchedOrFocusedFX(1)
         if not ok or item~=-1 or (flag&1)~=0 or tr~=read(box+2) or fx~=read(box+7) then return end
         for _,t in ipairs(list) do
-            if t.id==slot and t.kind==({"ARP","DRUM","STEP"})[kind] and t.number==tr+1 and t.fx==fx
+            if not t.master and t.id==slot and t.kind==({"ARP","DRUM","STEP"})[kind] and t.number==tr+1 and t.fx==fx
                 and (not sourceGuid or sourceGuid==t.guid) and locate(t)==fx
                 and r.TrackFX_GetEnabled(t.track,fx) and not r.TrackFX_GetOffline(t.track,fx)
                 and read(seq)==ticket and read(a)==ticket then
@@ -3635,7 +3690,7 @@ function DB.tick()
             if key>0 and key==r.gmem_read(addr) and key==r.gmem_read(REG_BASE+id)
                 and math.abs(now-r.gmem_read(addr+1))<3
                 and math.abs(now-r.gmem_read(addr+3))<5 then
-                local inventory,counts=scan(project,true)
+                local inventory,counts=scan(project,true,true)
                 if inventory and counts[id]==1 then
                     for _,t in ipairs(inventory) do
                         if (t.kind=="DRUM" or t.kind=="STEP") and t.id==id and locate(t)~=nil then bulk_dialog.start(DB,DB.begin,project,t,cmd,key);return end
@@ -3822,7 +3877,7 @@ function AB.tick()
             if key>0 and key==r.gmem_read(a) and key==r.gmem_read(REG_BASE+id)
                 and math.abs(now-r.gmem_read(a+1))<4
                 and math.abs(now-r.gmem_read(a+3))<5 then
-                local inventory,counts=scan(project,true)
+                local inventory,counts=scan(project,true,true)
                 if inventory and counts[id]==1 then
                     for _,t in ipairs(inventory) do
                         if t.kind=="ARP" and t.id==id and locate(t)~=nil then bulk_dialog.start(AB,AB.begin,project,t,key,cmd);return end
@@ -3900,7 +3955,7 @@ do
                 "Invalid or duplicate pattern set in manifest.")
             seen[fg]=true
             rows[i]={file=file,track=tg,fx=fg,kind=kind,name=name,mode=mode,sections=tonumber(sections),steps=tonumber(steps),
-                label=tr.."  "..name.."  ("..kind..(mode~="" and " / "..mode or "")..")"}
+                label=(tr=="0" and "Master" or tr.."  "..name).."  ("..kind..(mode~="" and " / "..mode or "")..")"}
         end
         return rows,dir,chart,raw
     end
@@ -3913,7 +3968,7 @@ do
             if extensions[t.kind] then
                 local mode=t.kind=="ARP" and ARP_MODES[AB.mode(t)] or DB.kit(t)
                 targets[#targets+1]={fx=t.guid,track=r.GetTrackGUID(t.track),kind=t.kind,mode=mode,name=t.name,
-                    label=("%d  %s  (%s / %s, ID %d)"):format(t.number,t.name,t.kind,mode,t.id)}
+                    label=("%s  (%s / %s, ID %d)"):format(t.master and "Master" or t.number.."  "..t.name,t.kind,mode,t.id)}
             end
         end
         check(#targets>0,emptyProject)
