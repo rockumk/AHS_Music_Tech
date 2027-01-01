@@ -1,0 +1,390 @@
+local songs_1950s = {
+    {
+        year = 1950,
+        genre = "Country",
+        subgenre = "Country-Pop Waltz",
+        artist = "Patti Page",
+        title = "The Tennessee Waltz",
+        note = "Essential 3/4 country waltz in Eb. The instrumental section {S} temporarily tonicizes the 5 (Bb) before pivoting back to 1 (Eb) on the final 57.",
+        chart = [=[
+Title: The Tennessee Waltz
+Writer: Pee Wee King, Redd Stewart
+BPM: 88
+Meter: 3/4
+Key: Eb
+Swing: 0
+Form: I V C S V C O
+
+{I}
+1       1       5       1
+
+{V}
+1       1       17      4
+1       5       2[57]
+1       1       17      4
+1       57      2[1]
+
+{C}
+1       37      4       1
+1       5       2[57]
+1       17      2[4]
+1       57      2[1]
+
+{S}
+5       57      1       5
+2       27      2[5]
+5       57      1       5
+27      5       2[57]
+
+{O}
+1       57      [1 - -]
+]=],
+    },
+    {
+        year = 1953,
+        genre = "Country",
+        subgenre = "Honky-Tonk",
+        artist = "Hank Williams",
+        title = "Your Cheatin' Heart",
+        note = "Classic 32-bar AABA honky-tonk form (16-bar {V} + 16-bar {B}) introducing the 27 secondary dominant in {B}.",
+        chart = [=[
+Title: Your Cheatin' Heart
+Writer: Hank Williams
+BPM: 126
+Meter: 4/4
+Key: C
+Swing: 0
+Form: I V B S V B O
+
+{I}
+2[57]   2[1]
+
+{V}
+2[1]    2[4]
+2[57]   2[1]
+2[1]    2[4]
+2[57]   2[1]
+
+{B}
+2[4]    2[1]
+2[27]   2[5]
+2[1]    2[4]
+2[57]   2[1]
+
+{S}
+2[4]    2[1]
+2[27]   2[5]
+2[1]    2[4]
+2[57]   2[1]
+
+{O}
+57      [1 - - -]
+]=],
+    },
+    {
+        year = 1954,
+        genre = "Soul/R&B",
+        subgenre = "Doo-Wop",
+        artist = "The Penguins",
+        title = "Earth Angel",
+        note = "Quintessential 1 - 6m - 4 - 5 doo-wop ballad in 12/8 (four triplet-feel beats per bar, Swing: 0).",
+        chart = [=[
+Title: Earth Angel
+Writer: Curtis Williams, Jesse Belvin, Gaynel Hodge
+BPM: 70
+Meter: 12/8
+Key: Ab
+Swing: 0
+Form: I V V2 B V2 B V3 O
+
+{I}
+[1 6m]  [4 57]  [1 6m]  [4 57]
+
+{V}
+[1 6m]  [4 57]  [1 6m]  [4 57]
+[1 6m]  [4 57]  [1 6m]  [4 57]
+
+{V2}
+[1 6m]  [4 57]  [1 6m]  [4 57]
+[1 6m]  [4 57]  [1 4]   [1 57]
+
+{B}
+[4 1]   [5 1]   [4 1]   [27 57]
+
+{V3}
+[1 6m]  [4 57]  [1 6m]  [4 57]
+[1 6m]  [4 57]  [1 4]   1
+
+{O}
+[1 6m]  [4 57]  [1 - - -]
+]=],
+    },
+    {
+        year = 1955,
+        genre = "Jazz",
+        subgenre = "Vocal Jazz",
+        artist = "Julie London",
+        title = "Cry Me a River",
+        note = "Recorded in E minor; charted in relative major G with 6m as tonal center. Features descending 6m line cliche and #1/#4 half-diminished motion in {B}.",
+        chart = [=[
+Title: Cry Me a River
+Writer: Arthur Hamilton
+BPM: 70
+Meter: 4/4
+Key: G
+Swing: 75%
+Form: I V V2 B V3 B V3 O
+
+{I}
+6m7             6m6             [6m7 27]        [7hdim7 37]
+
+{V}
+[6m 6mmaj7 6m7 6m6]     [2m7 57]        [1j7 (7hdim7 37)]       [3m7 67]
+[6hdim7 27]             [2m7 57]        1j7                     [7hdim7 37]
+
+{V2}
+[6m 6mmaj7 6m7 6m6]     [2m7 57]        [1j7 (7hdim7 37)]       [3m7 67]
+[6hdim7 27]             [2m7 57]        1j7                     [#4hdim7 77]
+
+{B}
+[3m6 #1hdim7]   [#4hdim7 77]    [3m6 #1hdim7]   [#4hdim7 77]
+[3m6 #1hdim7]   [#4hdim7 77]    37              [7m7 37]
+
+{V3}
+[6m 6mmaj7 6m7 6m6]     [2m7 57]        [1j7 (7hdim7 37)]       [3m7 67]
+[6hdim7 27]             [2m7 57]        1j7                     [#4hdim7 77]
+
+{O}
+[2m7 57]        1j7             [2m7 57]        6m9
+]=],
+    },
+    {
+        year = 1956,
+        genre = "Rock",
+        subgenre = "Rockabilly / Rock & Roll",
+        artist = "Elvis Presley",
+        title = "Heartbreak Hotel",
+        note = "8-bar blues form with stop-time hits on beat 1 in bars 1-2 of each verse and an eerie b2j7 -> 1j7 outro cadence.",
+        chart = [=[
+Title: Heartbreak Hotel
+Writer: Mae Boren Axton, Tommy Durden, Elvis Presley
+BPM: 94
+Meter: 4/4
+Key: E
+Swing: 100%
+Form: V V V V S V O
+
+{V}
+[1 - - -]       [1 - - -]       1       17
+2[47]           57              1
+
+{S}
+4[17]
+2[47]           57              1
+
+{O}
+b2j7            [1j7 - - -]
+]=],
+    },
+    {
+        year = 1956,
+        genre = "Country",
+        subgenre = "Honky-Tonk / Country-Rockabilly",
+        artist = "Johnny Cash",
+        title = "I Walk the Line",
+        note = "2/4 train beat with four key modulations (F -> Bb -> Eb -> Bb -> F), mapped relative to Key: F as tonal centers 1 -> 4 -> b7 -> 4 -> 1.",
+        chart = [=[
+Title: I Walk the Line
+Writer: Johnny Cash
+BPM: 104
+Meter: 2/4
+Key: F
+Swing: 0
+Form: I V T V2 T2 V3 T3 V2 T4 V O
+
+{I}
+2[57]   2[1]
+
+{V}
+2[57]   2[1]
+2[57]   2[1]
+2[4]    2[1]
+2[57]   2[1]
+
+{T}
+2[1]    2[17]
+
+{V2}
+2[17]   2[4]
+2[17]   2[4]
+2[b7]   2[4]
+2[17]   2[4]
+
+{T2}
+2[4]    2[47]
+
+{V3}
+2[47]   2[b7]
+2[47]   2[b7]
+2[b3]   2[b7]
+2[47]   2[b7]
+
+{T3}
+2[b7]   2[17]
+
+{T4}
+2[4]    2[57]
+
+{O}
+1       [1 -]
+]=],
+    },
+    {
+        year = 1957,
+        genre = "Jazz",
+        subgenre = "Hard Bop",
+        artist = "John Coltrane",
+        title = "Blue Train",
+        note = "Recorded Sept 1957 (released Jan 1958). Classic hard-bop 12-bar blues in Eb featuring 3m7-67-2m7-57 solo changes and a 4-bar shout riff {C}.",
+        chart = [=[
+Title: Blue Train
+Writer: John Coltrane
+BPM: 155
+Meter: 4/4
+Key: Eb
+Swing: 75%
+Form: V V S S C V V O
+
+{V}
+4[17]
+2[47]   2[17]
+57      47      2[17]
+
+{S}
+17      47      2[17]
+2[47]   17      [3m7 67]
+2m7     57      17      57
+
+{C}
+17      47      57      17
+
+{O}
+57      [17 - - -]
+]=],
+    },
+    {
+        year = 1958,
+        genre = "Rock",
+        subgenre = "Rock & Roll",
+        artist = "Chuck Berry",
+        title = "Johnny B. Goode",
+        note = "Essential rock & roll 12-bar blueprint in Bb at 168 BPM; verses and choruses hold 5 for two bars before returning to 1.",
+        chart = [=[
+Title: Johnny B. Goode
+Writer: Chuck Berry
+BPM: 168
+Meter: 4/4
+Key: Bb
+Swing: 100%
+Form: I V C V C S S V C O
+
+{I}
+4[1]
+2[4]    2[1]
+5       4       2[1]
+
+{V}
+4[1]
+2[4]    2[1]
+2[5]    2[1]
+
+{C}
+4[1]
+2[4]    2[1]
+2[5]    2[1]
+
+{S}
+4[1]
+2[4]    2[1]
+2[5]    2[1]
+
+{O}
+5       4       1       [1 - - -]
+]=],
+    },
+    {
+        year = 1959,
+        genre = "Soul/R&B",
+        subgenre = "Gospel-R&B",
+        artist = "Ray Charles",
+        title = "What'd I Say",
+        note = "Driving straight-eighth Wurlitzer 12-bar groove across Parts 1 & 2, featuring the iconic 8-bar percussion/call-and-response breakdown {B}.",
+        chart = [=[
+Title: What'd I Say
+Writer: Ray Charles
+BPM: 180
+Meter: 4/4
+Key: E
+Swing: 0
+Form: I V V V S V B C B C O
+
+{I}
+4[17]
+2[47]   2[17]
+57      47      17      57
+
+{V}
+4[17]
+2[47]   2[17]
+57      47      17      57
+
+{S}
+4[17]
+2[47]   2[17]
+57      47      17      57
+
+{B}
+8[-]
+
+{C}
+4[17]
+2[47]   2[17]
+57      47      17      57
+
+{O}
+57      47      17      [17 - - -]
+]=],
+    },
+    {
+        year = 1959,
+        genre = "Jazz",
+        subgenre = "Modal Jazz",
+        artist = "Miles Davis",
+        title = "So What",
+        note = "D Dorian modal standard (after the rubato piano/bass intro). Charted in relative major F with 6m7 (Dm7) as tonal center and b7m7 (Ebm7) for the half-step bridge shift.",
+        chart = [=[
+Title: So What
+Writer: Miles Davis
+BPM: 136
+Meter: 4/4
+Key: F
+Swing: 75%
+Form: V V B V S V V B V O
+
+{V}
+8[6m7]
+
+{B}
+8[b7m7]
+
+{S}
+8[6m7]
+8[6m7]
+8[b7m7]
+8[6m7]
+
+{O}
+2[6m7]  [6m7 - - -]
+]=],
+    },
+}

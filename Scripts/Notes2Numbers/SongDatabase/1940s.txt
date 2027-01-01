@@ -1,0 +1,395 @@
+local songs_1940s = {
+    {
+        year = 1940,
+        genre = "Country",
+        subgenre = "Western Swing",
+        artist = "Bob Wills & His Texas Playboys",
+        title = "New San Antonio Rose",
+        note = "Original April 1940 recording opens with an instrumental chorus in D major before modulating to Ab for Tommy Duncan's vocal. Mapped here in the vocal key of Ab.",
+        chart = [=[
+Title: New San Antonio Rose
+Writer: Bob Wills
+BPM: 107
+Meter: 4/4
+Key: Ab
+Swing: 0
+Form: I V V2 B V B V O
+
+{I}
+1       [4 27]  57      1
+
+{V}
+1       [4 27]  57      1
+1       [4 27]  57      1
+
+{V2}
+1       [4 27]  57      [1 17]
+4       [4 27]  57      1
+
+{B}
+5       27      2[5]
+5       27      5       57
+
+{O}
+[4 27]  57      [1 - - -]
+]=],
+    },
+    {
+        year = 1941,
+        genre = "Jazz",
+        subgenre = "Big Band Swing",
+        artist = "Duke Ellington & His Orchestra",
+        title = "Take the 'A' Train",
+        note = "Introduces the signature 27 secondary dominant in bars 3-4. Later solo/shout choruses in the 1941 Victor recording modulate up to Eb; charted here in the home key of C.",
+        chart = [=[
+Title: Take the 'A' Train
+Writer: Billy Strayhorn
+BPM: 162
+Meter: 4/4
+Key: C
+Swing: 75%
+Form: I V V2 B V3 S O
+
+{I}
+4[1]
+
+{V}
+2[1j7]  2[27]   2m7     57
+16      [2m7 57]
+
+{V2}
+2[1j7]  2[27]   2m7     57
+2[16]
+
+{B}
+4[4j7]  2[27]   2m7     57
+
+{V3}
+2[1j7]  2[27]   2m7     57
+2[16]
+
+{S}
+2[1j7]  2[27]   2m7     57
+16      [2m7 57]
+2[1j7]  2[27]   2m7     57
+2[16]
+4[4j7]  2[27]   2m7     57
+2[1j7]  2[27]   2m7     57
+2[16]
+
+{O}
+[16 -]  -
+]=],
+    },
+    {
+        year = 1941,
+        genre = "Jazz",
+        subgenre = "Vocal Standard",
+        artist = "Billie Holiday",
+        title = "God Bless the Child",
+        note = "May 1941 Okeh recording key (Eb). Features multi-chord split bars, chromatic minor-line cliches, and an asymmetrical 9-bar A section.",
+        chart = [=[
+Title: God Bless the Child
+Writer: Billie Holiday, Arthur Herzog Jr.
+BPM: 68
+Meter: 4/4
+Key: Eb
+Swing: 75%
+Form: I V V2 B V3 O
+
+{I}
+2[1j7]  2m7     57
+
+{V}
+[1j7 17 2(46)]  [1j7 17 2(46)]  [5m7 17]        [5m7 17]
+[4j7 46]        [4mmaj7 4m6]    [3m7 67]        [2m7 57]
+[16 (2m7 57)]
+
+{V2}
+[1j7 17 2(46)]  [1j7 17 2(46)]  [5m7 17]        [5m7 17]
+[4j7 46]        [4mmaj7 4m6]    [3m7 67]        [2m7 57]
+[16 (47 37)]
+
+{B}
+[6m 6mmaj7]     [6m7 6m6]       3m7             [7hdim7 37]
+[6m 6mmaj7]     [6m7 6m6]       [3m7 67]        [2hdim7 57]
+
+{V3}
+[1j7 17 2(46)]  [1j7 17 2(46)]  [5m7 17]        [5m7 17]
+[4j7 46]        [4mmaj7 4m6]    [3m7 67]        [2m7 57]
+16
+
+{O}
+[2m7 57]        1j7
+]=],
+    },
+    {
+        year = 1944,
+        genre = "Rock",
+        subgenre = "Proto-Rock / Gospel-Boogie",
+        artist = "Sister Rosetta Tharpe",
+        title = "Strange Things Happening Every Day",
+        note = "Foundational electric guitar boogie in a driving 100% triplet shuffle over a 16-bar verse-chorus form.",
+        chart = [=[
+Title: Strange Things Happening Every Day
+Writer: Sister Rosetta Tharpe
+BPM: 155
+Meter: 4/4
+Key: C
+Swing: 100%
+Form: I V C V C V C S V C O
+
+{I}
+1       1       57      1
+
+{V}
+4[1]
+2[4]    2[1]
+
+{C}
+2[1]    2[4]
+1       57      1       [1 57]
+
+{S}
+4[1]
+2[4]    2[1]
+2[1]    2[4]
+1       57      2[1]
+
+{O}
+1       57      [1 - - -]
+]=],
+    },
+    {
+        year = 1945,
+        genre = "Soul/R&B",
+        subgenre = "Jump Blues",
+        artist = "Louis Jordan & His Tympany Five",
+        title = "Caldonia",
+        note = "Jump-blues shout chorus {C} demonstrates full-bar rests (-) and beat-1 hits ([1 - - -]) at 170 BPM.",
+        chart = [=[
+Title: Caldonia
+Writer: Fleecie Moore
+BPM: 170
+Meter: 4/4
+Key: G
+Swing: 100%
+Form: I V C V C S C O
+
+{I}
+2[57]   [1 - - -]       -
+
+{V}
+4[1]
+2[47]   2[1]
+57      47      1       [1 57]
+
+{C}
+[1 - - -]       -       [1 - - -]       -
+[47 - - -]      -       1               1
+57              47      1               [1 57]
+
+{S}
+4[1]
+2[47]   2[1]
+57      47      1       [1 57]
+
+{O}
+[57 47] [1 - - -]
+]=],
+    },
+    {
+        year = 1946,
+        genre = "Soul/R&B",
+        subgenre = "Trio Swing",
+        artist = "The Nat King Cole Trio",
+        title = "(Get Your Kicks on) Route 66",
+        note = "12-bar jazz-blues with a quick 49 move in bar 2, diminished passing chord (b3dim7), and stop-time hits in {V2}.",
+        chart = [=[
+Title: (Get Your Kicks on) Route 66
+Writer: Bobby Troup
+BPM: 150
+Meter: 4/4
+Key: G
+Swing: 100%
+Form: I V V V2 S V V2 O
+
+{I}
+2[16]   [2m7 57]        16
+
+{V}
+16      49      16      17
+2[49]   16      [3m7 67]
+2m7     57      [16 b3dim7]     [2m7 57]
+
+{V2}
+[16 - - -]      [2m7 - - -]     [16 - - -]      [17 - - -]
+2[49]           16              [3m7 67]
+2m7             57              [16 b3dim7]     [2m7 57]
+
+{S}
+16      49      16      17
+2[49]   16      [3m7 67]
+2m7     57      [16 b3dim7]     [2m7 57]
+
+{O}
+2m7     57      2m7     57      16      [16 - - -]
+]=],
+    },
+    {
+        year = 1947,
+        genre = "Blues",
+        subgenre = "West Coast Blues",
+        artist = "T-Bone Walker",
+        title = "Call It Stormy Monday (But Tuesday Is Just as Bad)",
+        note = "Original 1947 recording in 12/8 (four dotted-quarter pulses per bar, Swing: 0) using classic 19 - 49 - 59 harmony.",
+        chart = [=[
+Title: Call It Stormy Monday (But Tuesday Is Just as Bad)
+Writer: Aaron "T-Bone" Walker
+BPM: 66
+Meter: 12/8
+Key: G
+Swing: 0
+Form: I V V S V V O
+
+{I}
+19      49      19      [19 59]
+
+{V}
+19      49      2[19]
+2[49]   2[19]
+59      49      19      [19 59]
+
+{S}
+19      49      2[19]
+2[49]   2[19]
+59      49      19      [19 59]
+
+{O}
+59      [19 - - -]
+]=],
+    },
+    {
+        year = 1947,
+        genre = "Jazz",
+        subgenre = "Bebop Ballad",
+        artist = "Thelonious Monk",
+        title = "'Round Midnight",
+        note = "Recorded in Eb minor; charted in relative major Gb with 6m as tonal center. Features 2m-5 chains, hdim7 chords, and tritone substitutions.",
+        chart = [=[
+Title: 'Round Midnight
+Writer: Thelonious Monk
+BPM: 58
+Meter: 4/4
+Key: Gb
+Swing: 75%
+Form: I V V2 B V3 S O
+
+{I}
+2[6m7]  2[7m7]  [6m7 5m7]       [4m7 b77]
+[3m7 67]        [2hdim7 57]
+
+{V}
+[6m7 #4hdim7]   [7hdim7 37]     [6m7 27]        [4m7 b77]
+[3m7 67]        [2m7 57]        [47 37]         [77 37]
+
+{V2}
+[6m7 #4hdim7]   [7hdim7 37]     [6m7 27]        [4m7 b77]
+[3m7 67]        [2m7 57]        [47 37]         1j7
+
+{B}
+[#4hdim7 77]    [3m7 67]        [2m7 57]        1j7
+[#4hdim7 77]    37              2m7             [7hdim7 37]
+
+{V3}
+[6m7 #4hdim7]   [7hdim7 37]     [6m7 27]        [4m7 b77]
+[3m7 67]        [2m7 57]        [47 37]         6m6
+
+{S}
+[6m7 #4hdim7]   [7hdim7 37]     [6m7 27]        [4m7 b77]
+[3m7 67]        [2m7 57]        [47 37]         [77 37]
+[6m7 #4hdim7]   [7hdim7 37]     [6m7 27]        [4m7 b77]
+[3m7 67]        [2m7 57]        [47 37]         1j7
+[#4hdim7 77]    [3m7 67]        [2m7 57]        1j7
+[#4hdim7 77]    37              2m7             [7hdim7 37]
+[6m7 #4hdim7]   [7hdim7 37]     [6m7 27]        [4m7 b77]
+[3m7 67]        [2m7 57]        [47 37]         6m6
+
+{O}
+[47 37]         [2m7 57]        6m7             6m6
+]=],
+    },
+    {
+        year = 1948,
+        genre = "Rock",
+        subgenre = "Proto-Rock / Jump Blues",
+        artist = "Wynonie Harris",
+        title = "Good Rockin' Tonight",
+        note = "Relentless backbeat handclap shuffle at 150 BPM with stop-time breaks in {V2}.",
+        chart = [=[
+Title: Good Rockin' Tonight
+Writer: Roy Brown
+BPM: 150
+Meter: 4/4
+Key: Gb
+Swing: 100%
+Form: I V V2 S V2 S V2 O
+
+{I}
+2[1]    [57 - - -]      -
+
+{V}
+4[1]
+2[47]   2[1]
+57      47      1       [1 57]
+
+{V2}
+[1 - - -]       -       [1 - - -]       -
+2[47]           2[1]
+57              47      1               [1 57]
+
+{S}
+4[1]
+2[47]   2[1]
+57      47      1       [1 57]
+
+{O}
+57      [1 - - -]
+]=],
+    },
+    {
+        year = 1949,
+        genre = "Country",
+        subgenre = "Honky-Tonk",
+        artist = "Hank Williams",
+        title = "Lovesick Blues",
+        note = "28-bar main refrain {C} paired with a 16-bar minor-inflected verse {V} featuring 37 -> 6m and 67.",
+        chart = [=[
+Title: Lovesick Blues
+Writer: Cliff Friend, Irving Mills
+BPM: 126
+Meter: 4/4
+Key: F
+Swing: 0
+Form: I C V C O
+
+{I}
+27      57      2[1]
+
+{C}
+2[1]    2[57]   2[57]   1       17
+4       47      1       67      2[27]   57      1
+2[57]   57      37      4       47      1       67
+27      57      2[1]
+
+{V}
+37      6m      37      6m
+37      6m      27      57
+57      1       67      6m
+2[27]   2[57]
+
+{O}
+27      57      [1 4]   [1 - - -]
+]=],
+    },
+}

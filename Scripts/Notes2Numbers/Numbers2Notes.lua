@@ -1,8 +1,8 @@
 -- @description Numbers2Notes
--- @version 2.0.51
+-- @version 2.0.52
 -- @author Rock Kennedy
 -- @about
---   # Numbers2Notes 2.0.51
+--   # Numbers2Notes 2.0.52
 --   Nashville Number System Style Chord Charting for Reaper.
 --   Now includes automated setup wizard and non-destructive track handling.
 --   On Windows x64, includes N2N Core 0.3.0 with the integrated Harmony ruler.
@@ -20,6 +20,7 @@
 --   numbers2notes_track_review.lua
 --   numbers2notes_presets.lua
 --   [nomain] Presets/*/*.json
+--   [nomain] SongDatabase/*.txt
 --   numbers2notes_form.lua
 --   numbers2notes_gmem.lua
 --   [nomain] numbers2notes_playback.lua
@@ -37,6 +38,7 @@
 --   [darwin-arm64 extension] reaper_n2n_core.dylib https://raw.githubusercontent.com/rockumk/AHS_Music_Tech/b146afe455be9f061366bec9bd7af68bcf1db871/Extensions/N2NCore/releases/0.4.0-rc.1/mac-universal/reaper_n2n_core.dylib
 
 -- @changelog
+--   + Bundle SongDatabase text collections and open them by default in Theory.
 --   + Verify new Surge XT snapshots after setup without blocking the audio thread.
 --   + Include Surge XT CLAP and Vital VST3 factory snapshots. Personal snapshots take precedence.
 --   + Retry TCP embedding by FX GUID when Core cannot embed a new Harmony controller.
@@ -3988,6 +3990,9 @@ end
 -- Theory collection files are plain data. Never execute the supplied text.
 do
     local D={folder=script_path.."SongDatabase",query="",sort="year",desc=false}
+    D.default=D.folder
+    local stored=r.GetExtState("Numbers2Notes","SongDatabaseFolder")
+    if stored and stored~="" then D.folder=stored end
     N2N_Lifecycle.database=D
     local function fold(s) return s:lower():gsub("’","'") end
     function D.parse(text,source)
@@ -4031,7 +4036,7 @@ do
     function D.reload()
         D.all,D.errors,D.selected={},{},nil
         D.rev=(D.rev or 0)+1
-        r.RecursiveCreateDirectory(D.folder,0)
+        if D.folder==D.default then r.RecursiveCreateDirectory(D.folder,0) end
         r.EnumerateFiles(D.folder,-1)
         local i=0
         while true do
@@ -4082,7 +4087,7 @@ do
     function D.draw()
         if not D.rows then D.reload() end
         local width=N2N_Lifecycle.panelWidth(592)
-        r.ImGui_SetNextItemWidth(ctx,width-232)
+        r.ImGui_SetNextItemWidth(ctx,math.max(90,width-322))
         r.ImGui_PushStyleColor(ctx,r.ImGui_Col_Text(),0x101010FF)
         local changed,q=r.ImGui_InputTextWithHint(ctx,"##SongFilter","Search title, artist, year, genre or subgenre",D.query)
         r.ImGui_PopStyleColor(ctx)
@@ -4103,11 +4108,32 @@ do
         r.ImGui_SameLine(ctx)
         if r.ImGui_Button(ctx,"Reload") then D.reload() end
         r.ImGui_SameLine(ctx)
+        if r.ImGui_Button(ctx,"Folder...##collection") then
+            local ok,path
+            if r.JS_Dialog_BrowseForFolder then
+                ok,path=r.JS_Dialog_BrowseForFolder("Song Database folder",D.folder)
+                ok=ok==1 or ok==true
+            else
+                ok,path=r.GetUserInputs("Song Database",1,"Folder path,extrawidth=320",D.folder)
+            end
+            if ok and path and path~="" then
+                D.folder=path
+                r.SetExtState("Numbers2Notes","SongDatabaseFolder",path,true)
+                D.reload()
+            end
+        end
+        if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx,D.folder) end
+        r.ImGui_SameLine(ctx)
         r.ImGui_TextColored(ctx,0xFFFFFFFF,#D.rows.." / "..#D.all)
+        if D.folder~=D.default and r.ImGui_SmallButton(ctx,"Use bundled database") then
+            D.folder=D.default
+            r.SetExtState("Numbers2Notes","SongDatabaseFolder","",true)
+            D.reload()
+        end
         if #D.errors>0 then r.ImGui_TextColored(ctx,0xFFDBA6FF,"Check file format: "..table.concat(D.errors,", ")) end
         if #D.rows==0 then
-            r.ImGui_TextColored(ctx,0xFFFFFFFF,#D.all==0 and "Add collection .txt files to SongDatabase and click Reload." or "No matches. Try fewer search terms.")
-            return
+            r.ImGui_TextColored(ctx,0xFFFFFFFF,#D.all==0 and "Choose a folder containing collection .txt files, or copy them here and click Reload." or "No matches. Try fewer search terms.")
+            r.ImGui_TextWrapped(ctx,D.folder)
         end
         local flags=r.ImGui_TableFlags_ScrollY()|r.ImGui_TableFlags_RowBg()|r.ImGui_TableFlags_Resizable()
         r.ImGui_PushStyleColor(ctx,r.ImGui_Col_Text(),0xFFFFFFFF)
@@ -4147,6 +4173,7 @@ do
         end
         r.ImGui_PopStyleColor(ctx,5)
         local s=D.selected
+        if not s then return end
         r.ImGui_PushStyleColor(ctx,r.ImGui_Col_Text(),0xFFFFFFFF)
         r.ImGui_TextWrapped(ctx,s.title.."   •   "..s.artist.."   •   "..s.year.."   •   "..(s.subgenre or s.genre))
         r.ImGui_PopStyleColor(ctx)
