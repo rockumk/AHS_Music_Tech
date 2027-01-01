@@ -1,9 +1,9 @@
 // =========================================================================
-// N2N Cell FX v0.1.13 - PART 1 of 3 (Header, Sliders, & @init)
+// N2N Cell FX v0.1.14 - PART 1 of 3 (Header, Sliders, & @init)
 // =========================================================================
 desc: N2N Cell FX
-version: 0.1.13
-changelog: Drag effect names on rows 8-20 to reorder the top-to-bottom audio chain across all patterns. Adds grips, drop preview and edge scrolling.
+version: 0.1.14
+changelog: Replace unstable Frequency Shift filter with stereo all-pass quadrature processing.
 author: Rock Kennedy & Joep Vanlier (SEQS DSP)
 
 options:maxmem=56000000
@@ -21,7 +21,7 @@ slider1:127<1,127,1>-Default Step Probability
 slider2:0<0,25,1>-Global Humanize
 slider3:2<0,4,1{8,12,16,24,32}>-Global Subdiv
 slider4:4<1,4,1>-Global Bars
-slider5:1<1,512,1>-n2n/1/cell-fx/0.1.13/guide,bank
+slider5:1<1,512,1>-n2n/1/cell-fx/0.1.14/guide,bank
 slider6:0<0,100,1>-Global Swing
 slider7:20<1,20,1>-Visible Rows
 slider8:0<0,20,1>-View Scroll
@@ -78,7 +78,7 @@ slider65:0<-32,32,0.01>-Master Gain (dB)
 @init
 nb_kind=4;
 
-version_display = "v0.1.13";
+version_display = "v0.1.14";
 init_gate = 0;
 
 fontsize = 12;
@@ -1915,26 +1915,45 @@ instance(fft_mem1, fft_mem2, crossFadeSamples, readHeadSpeed, fadeCount, buffer,
     outL=L1; outR=R1;
   );
 );
-function quick_ellip(x) instance(y, s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11, s12, s13, s14, s15, s16) (
-  y=0.039744*x+s1; s1=0.114431*x+1.220979*y+s2; s2=0.410273*x-6.918940*y+s3; s3=0.825528*x+7.438409*y+s4;
-  s4=1.668983*x-20.476540*y+s5; s5=2.525675*x+19.217334*y+s6; s6=3.619377*x-33.694120*y+s7; s7=4.250404*x+27.235417*y+s8;
-  s8=4.641847*x-33.466804*y+s9; s9=4.250404*x+22.802173*y+s10; s10=3.619377*x-20.294447*y+s11; s11=2.525675*x+11.231791*y+s12;
-  s12=1.668983*x-7.173357*y+s13; s13=0.825528*x+2.995660*y+s14; s14=0.410273*x-1.286648*y+s15; s15=0.114431*x+0.330529*y+s16;
-  s16=0.039744*x-0.077454*y; y;
+// Stereo quadrature shifter. Two interleaved banks of second-order
+// allpasses approximate 90 degrees of separation, without translating
+// bass to a low-pass transition band. Each pole radius is below unity.
+function fs_allpass(x,a) instance(z1,z2) local(y) (
+  y=z2-a*x; z2=z1; z1=x+a*y; y;
 );
-function init_cheapest_freq_shifter(shift) instance(osc_coeff_t1, osc_coeff_t2, cos_t1_1, cos_t1_2, sin_t1_1, sin_t1_2, cos_t2_1, cos_t2_2, sin_t2_1, sin_t2_2, t1, t2, dt1, dt2) local(piblock, w) global(srate) (
-  piblock=200*$pi; dt1=2*$pi*0.251; dt2=dt1+2*$pi*shift/srate; t1>piblock?t1-=piblock; t2>piblock?t2-=piblock;
-  w=dt1; osc_coeff_t1=2*cos(w); t1+=dt1; cos_t1_1=sin(-w+t1); cos_t1_2=sin(-2*w+t1); sin_t1_1=-cos(-w+t1); sin_t1_2=-cos(-2*w+t1); t1-=dt1;
-  w=dt2; osc_coeff_t2=2*cos(w); t2+=dt2; cos_t2_1=sin(-w+t2); cos_t2_2=sin(-2*w+t2); sin_t2_1=-cos(-w+t2); sin_t2_2=-cos(-2*w+t2); t2-=dt2;
+function fs_channel(x,c,s) instance(prev) local(i,q) (
+  i=x; q=prev; prev=x;
+  // a=tanh((stage+0.5)*0.435/2), alternating between the two paths.
+  i=this.ap0.fs_allpass(i,0.1083233055272971);
+  q=this.ap1.fs_allpass(q,0.3151472212328451);
+  i=this.ap2.fs_allpass(i,0.4958213260912745);
+  q=this.ap3.fs_allpass(q,0.6418126466757005);
+  i=this.ap4.fs_allpass(i,0.7525242806245541);
+  q=this.ap5.fs_allpass(q,0.8325072003767371);
+  i=this.ap6.fs_allpass(i,0.8882878157902827);
+  q=this.ap7.fs_allpass(q,0.9262393879236113);
+  i=this.ap8.fs_allpass(i,0.9516280924632071);
+  q=this.ap9.fs_allpass(q,0.9684211667525608);
+  i=this.ap10.fs_allpass(i,0.9794456599199629);
+  q=this.ap11.fs_allpass(q,0.9866474974738352);
+  i=this.ap12.fs_allpass(i,0.9913369959588720);
+  q=this.ap13.fs_allpass(q,0.9943841632835987);
+  i=this.ap14.fs_allpass(i,0.9963614635216004);
+  q=this.ap15.fs_allpass(q,0.9976433916144811);
+  i=this.ap16.fs_allpass(i,0.9984740164140858);
+  q=this.ap17.fs_allpass(q,0.9990120188428139);
+  i=this.ap18.fs_allpass(i,0.9993604032568052);
+  q=this.ap19.fs_allpass(q,0.9995859649220623);
+  i=this.ap20.fs_allpass(i,0.9997319901523976);
+  q=this.ap21.fs_allpass(q,0.9998265184950471);
+  i=this.ap22.fs_allpass(i,0.9998877081157107);
+  q=this.ap23.fs_allpass(q,0.9999273159914180);
+  i=this.ap24.fs_allpass(i,0.9999529536062904);
+  q=this.ap25.fs_allpass(q,0.9999695482789663);
+  i*c-q*s;
 );
-function eval_cheapest_freq_shifter(dry, wet) instance(osc_coeff_t1, osc_coeff_t2, l1, r1, l2, r2, dt1, dt2, t1, t2, cos_t1_1, cos_t1_2, sin_t1_1, sin_t1_2, cos_t2_1, cos_t2_2, sin_t2_1, sin_t2_2) local(ct1, st1, ct2, st2) global(ssl, ssr) (
-  t1+=dt1; t2+=dt2;
-  ct1=osc_coeff_t1*cos_t1_1-cos_t1_2; cos_t1_2=cos_t1_1; cos_t1_1=ct1;
-  ct2=osc_coeff_t2*cos_t2_1-cos_t2_2; cos_t2_2=cos_t2_1; cos_t2_1=ct2;
-  st1=osc_coeff_t1*sin_t1_1-sin_t1_2; sin_t1_2=sin_t1_1; sin_t1_1=st1;
-  st2=osc_coeff_t2*sin_t2_1-sin_t2_2; sin_t2_2=sin_t2_1; sin_t2_1=st2;
-  ssl=dry*ssl + 2*wet*(l1.quick_ellip(ssl*ct1)*ct2 + l2.quick_ellip(ssl*st1)*st2);
-  ssr=dry*ssr + 2*wet*(r1.quick_ellip(ssr*ct1)*ct2 + r2.quick_ellip(ssr*st1)*st2);
+function fs_hz(p) global(srate) (
+  p==0.5 ? 0 : (p>0.5 ? 1 : -1)*5512.5*exp((1-2*abs(p-0.5))*log(1/srate));
 );
 
 // --- SEQS Time Functions, Sample Recorder/Player, Delay Times ---
@@ -2522,7 +2541,7 @@ function cb_service() local(b,a,op,t,token,reply,now) (
   current_playhead = 0; amp0 = 1; amp1 = 0;
 
   // =========================================================================
-  // N2N Cell FX v0.1.13 - PART 2 of 3 (@serialize, @slider, @block, @sample)
+  // N2N Cell FX v0.1.14 - PART 2 of 3 (@serialize, @slider, @block, @sample)
   // =========================================================================
 @serialize
 pm_loading=file_avail(0)>=0;
@@ -3358,20 +3377,25 @@ nb_managed && reg_ready && my_slot>=1 && my_slot<=512 && gmem[reg_base+my_slot]=
   );
   
   function process_freq_shifter()
-  instance(current, dry, wet, c_wet, c_dry, c_pitch, shift) global(log10d20_conversion, bigger_update, srate, ssl, ssr, freq_pitch_shifter_target, current_freq_shifter_pitch, current_freq_shifter_dry, current_freq_shifter_wet) (
-    current=0.994*current+0.006*freq_pitch_shifter_target;
-    current > .000000001 ? (
-      c_wet=0.994*c_wet+0.006*current_freq_shifter_wet; c_dry=0.994*c_dry+0.006*current_freq_shifter_dry;
-      dry=c_dry==-64?(1-current):exp(log10d20_conversion*c_dry)*current+(1-current);
-      wet=c_wet==-64?0:exp(log10d20_conversion*c_wet)*current;
-      bigger_update ? (
-        shift=current_freq_shifter_pitch>0.5 ? 0.25*22050*exp((2-2*current_freq_shifter_pitch)*log(1/srate)) : -0.25*22050*exp((2*current_freq_shifter_pitch)*log(1/srate));
-        this.init_cheapest_freq_shifter(shift);
-      );
-      this.eval_cheapest_freq_shifter(dry, wet);
-    );
+  instance(current,c_wet,c_dry,phase,inc,started)
+  local(dry,wet,c,s)
+  global(log10d20_conversion,bigger_update,srate,ssl,ssr,freq_pitch_shifter_target,current_freq_shifter_pitch,current_freq_shifter_dry,current_freq_shifter_wet) (
+    current+=.006*(freq_pitch_shifter_target-current);
+    current>0.000000001 ? (
+      !started ? (c_wet=current_freq_shifter_wet; c_dry=current_freq_shifter_dry;);
+      c_wet+=.006*(current_freq_shifter_wet-c_wet);
+      c_dry+=.006*(current_freq_shifter_dry-c_dry);
+      dry=1-current+(c_dry<=-63.999 ? 0 : exp(log10d20_conversion*c_dry)*current);
+      wet=c_wet<=-63.999 ? 0 : exp(log10d20_conversion*c_wet)*current;
+      bigger_update || !started ? (inc=2*$pi*fs_hz(current_freq_shifter_pitch)/srate; started=1;);
+      phase+=inc;
+      phase>$pi ? phase-=2*$pi : phase<-$pi ? phase+=2*$pi;
+      c=cos(phase); s=sin(phase);
+      ssl=dry*ssl+wet*this.left.fs_channel(ssl,c,s);
+      ssr=dry*ssr+wet*this.right.fs_channel(ssr,c,s);
+    ) : started=0;
   );
-  
+
   // --- Spectral FX #1: Spec Freeze (Modes: 1=Freeze, 2=Smear, 3=Shimmer, 4=Harm Gate) ---
   function process_spec_freeze()
   local(i, idx, w, re, im, mag, ph, sm, lp_bin, pk_thr, dry_l, dry_r, wet_l, wet_r, m2, env_g, wet_g)
@@ -3819,7 +3843,7 @@ nb_managed && reg_ready && my_slot>=1 && my_slot<=512 && gmem[reg_base+my_slot]=
   );
 
   // =========================================================================
-  // N2N Cell FX v0.1.13 - PART 3A of 3 (@gfx Core, Oscilloscopes & FX Grid)
+  // N2N Cell FX v0.1.14 - PART 3A of 3 (@gfx Core, Oscilloscopes & FX Grid)
   // =========================================================================
 @gfx 1420 780
 
@@ -5637,7 +5661,7 @@ hub_edit_addr=8300000+(my_slot-1)*2; hub_edit_cmd=gmem[hub_edit_addr+1];
   );
 
   // =========================================================================
-  // N2N Cell FX v0.1.13 - PART 3B of 3 (Bottom FX Detail Panel, Help & Tips)
+  // N2N Cell FX v0.1.14 - PART 3B of 3 (Bottom FX Detail Panel, Help & Tips)
   // =========================================================================
   
   // --- Widget Helpers (Font slots 2,3,5,6,7,8,9,11; isolated from N2N fonts 1 & 15) ---
@@ -6112,7 +6136,7 @@ hub_edit_addr=8300000+(my_slot-1)*2; hub_edit_cmd=gmem[hub_edit_addr+1];
           chorusDryKnob.knob_set_display(DB_SLIDER, fx_pwr_sel); chorusDryKnob.drawAndProcess(cX,cY,knobSize,"Dry","Dry level.",current_chorus_dry,0,1); cX+=86;
           chorusWetKnob.knob_set_display(DB_SLIDER, fx_pwr_sel); chorusWetKnob.drawAndProcess(cX,cY,knobSize,"Wet","Wet level.",current_chorus_wet,0,1);
       ) : (selected_details == 18) ? ( // Freq Shifter
-          p_sh = current_freq_shifter_pitch>0.5 ? 0.25*22050*exp((2-2*current_freq_shifter_pitch)*log(1/srate)) : -0.25*22050*exp((2*current_freq_shifter_pitch)*log(1/srate));
+          p_sh = fs_hz(current_freq_shifter_pitch);
           freqShifterPitchKnob.knob_set_display(sprintf(15,"%d Hz",p_sh), fx_pwr_sel);
           freqShifterPitchKnob.drawAndProcess(cX,cY,knobSize,"Shift","Bipolar Hilbert frequency shift.",current_freq_shifter_pitch,0,1);
           freqShifterPitchKnob.check_text_input(1) ? freqShifterPitchKnob.set_value_raw(to_normalized_freq_pitch(text_box.result)); cX+=88;

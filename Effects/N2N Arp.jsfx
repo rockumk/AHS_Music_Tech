@@ -1,9 +1,9 @@
 desc:N2N Arp
-version: 12.4.48
-changelog: Add row and ALL Push/Pull timing in milliseconds.
+version: 12.4.49
+changelog: Show Boost availability and describe temporary attenuation.
 author: Rock Kennedy
 about:
-  # N2N Arp v12.4.48
+  # N2N Arp v12.4.49
   - Shared song form, revised sections, independent OFF, and pattern library.
 provides:
   [main] .
@@ -37,7 +37,7 @@ nb_kind=1; // Available to the guide reader before the first audio block.
 boost_ticket=0; // Never restore an audition on reinitialization.
 scale_dirty = 0;
 last_input_mode = -1;
-thisversion = "v12.4.48";
+thisversion = "v12.4.49";
 
 
 fontsize = 12;       // use 12 for PC and 11 for Mac
@@ -3787,7 +3787,7 @@ function draw_boost_button(x,y) local(now,flags,ready,hit,session,active,addr,se
     seq=8330000;
     session=nb_managed ? nb_owner : 0;
     ready=flags>=0 && (flags&7)==7 && !mem[ui_power_off] && !(play_state&4) &&
-        !nb_blocked && reg_ready && my_slot>=1 && my_slot<=512 &&
+        session>0 && nb_seen>0 && !nb_blocked && reg_ready && my_slot>=1 && my_slot<=512 &&
         nb_kind>=1 && nb_kind<=3 && my_key>0 && gmem[reg_base+my_slot]==my_key;
     hit=mb && !p_mb && !rmb && capture_id==0 && !help_active &&
         !color_popup_active && !chan_popup_active &&
@@ -3830,7 +3830,8 @@ function draw_boost_button(x,y) local(now,flags,ready,hit,session,active,addr,se
     cx=x+25;
     gfx_triangle(cx-1,y+5,cx+5,y+5,cx,y+14,cx-6,y+14);
     gfx_triangle(cx-1,y+12,cx+6,y+12,cx-4,y+21);
-    tip_offer(x,y,51,26,"Boost request only. Audio response pending Core support.");
+    session<=0 ? tip_offer(x,y,51,26,"Boost needs a Numbers2Notes playback connection.") :
+      tip_offer(x,y,51,26,"Boost lowers other eligible Mix Meter tracks by 9 dB during playback. Click again or leave this FX to release.");
 );
 // Only display section usage verified for this instance.
 function guide_mark(t) local(bit) (
