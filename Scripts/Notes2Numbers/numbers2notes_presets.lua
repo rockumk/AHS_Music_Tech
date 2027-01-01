@@ -1,5 +1,5 @@
 -- @description Numbers2Notes - Preset snapshots
--- @version 1.0.0
+-- @version 1.1.0
 -- @author Rock Kennedy
 -- @noindex
 -- PresetCaptureApply flat JSON snapshots. The filename is the user's alias.
@@ -107,6 +107,8 @@ local function unpack_snapshot(s,p)
     end
     if valid(chunk) then return chunk,d end
 end
+-- Factory assets are read-only. Captures and overrides stay in the personal directory.
+local scriptDir=debug.getinfo(1,"S").source:match("^@(.+[\\/])")
 local function directory(p)
     return reaper.GetResourcePath().."/Scripts/Presets/"..p.name:gsub(":","_")
 end
@@ -141,6 +143,10 @@ function M.apply(t,i,search,alias)
     if not identified then return false,reason end
     local path=directory(p).."/"..alias..".json"
     local file,err,errno=io.open(path,"rb")
+    if not file and errno==2 and scriptDir then
+        path=scriptDir.."Presets/"..(p==surge and "SurgeXT-CLAP" or "Vital-VST3").."/"..alias..".json"
+        file,err,errno=io.open(path,"rb")
+    end
     if not file then
         if errno==2 and reaper.TrackFX_SetPreset(t,i,alias) then return true end
         return false,"Snapshot unavailable: "..(err or path)
