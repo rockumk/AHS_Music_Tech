@@ -1,8 +1,8 @@
 -- @description Numbers2Notes
--- @version 2.0.52
+-- @version 2.0.53
 -- @author Rock Kennedy
 -- @about
---   # Numbers2Notes 2.0.52
+--   # Numbers2Notes 2.0.53
 --   Nashville Number System Style Chord Charting for Reaper.
 --   Now includes automated setup wizard and non-destructive track handling.
 --   On Windows x64, includes N2N Core 0.3.0 with the integrated Harmony ruler.
@@ -20,6 +20,7 @@
 --   numbers2notes_track_review.lua
 --   numbers2notes_presets.lua
 --   [nomain] Presets/*/*.json
+--   [nomain] SongDatabase/*.txt
 --   numbers2notes_form.lua
 --   numbers2notes_gmem.lua
 --   [nomain] numbers2notes_playback.lua
@@ -37,6 +38,7 @@
 --   [darwin-arm64 extension] reaper_n2n_core.dylib https://raw.githubusercontent.com/rockumk/AHS_Music_Tech/b146afe455be9f061366bec9bd7af68bcf1db871/Extensions/N2NCore/releases/0.4.0-rc.1/mac-universal/reaper_n2n_core.dylib
 
 -- @changelog
+--   + Bundle SongDatabase text collections and open them by default in Theory.
 --   + Add optional SoundGrid tracks, persistent webcast preferences, database diagnostics and drum map reload.
 --   + Clarify History, show the running version in Help and add Clear to Render Feedback.
 --   + Verify new Surge XT snapshots after setup without blocking the audio thread.
@@ -4140,6 +4142,11 @@ do
         if r.ImGui_IsItemHovered(ctx) then r.ImGui_SetTooltip(ctx,D.folder) end
         r.ImGui_SameLine(ctx)
         r.ImGui_TextColored(ctx,0xFFFFFFFF,#D.rows.." / "..#D.all)
+        if D.folder~=D.default and r.ImGui_SmallButton(ctx,"Use bundled database") then
+            D.folder=D.default
+            r.SetExtState("Numbers2Notes","SongDatabaseFolder","",true)
+            D.reload()
+        end
         if #D.errors>0 then r.ImGui_TextColored(ctx,0xFFDBA6FF,"Check file format: "..table.concat(D.errors,", ")) end
         if #D.rows==0 then
             r.ImGui_TextColored(ctx,0xFFFFFFFF,#D.all==0 and "Choose a folder containing collection .txt files, or copy them here and click Reload." or "No matches. Try fewer search terms.")
