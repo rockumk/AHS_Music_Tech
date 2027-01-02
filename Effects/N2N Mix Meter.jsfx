@@ -1,6 +1,6 @@
 desc:N2N Mix Meter (Mix Stage)
-version: 0.2.4
-changelog: Show actual temporary Boost attenuation separately from mix gain.
+version: 0.2.5
+changelog: Accept direct Core Boost Trim commands without meter shared-memory messages.
 author: Rock Kennedy
 about:
   Stereo K-weighted gated energy measurement and gain control.
@@ -26,14 +26,16 @@ slider10:0<0,1,1{Off,On}>Limiting
 slider11:-2<-60,24,0.01>Limiter threshold (dBFS)
 slider12:0<-24,24,0.01>Output compensation (dB)
 slider13:80<20,500,1>Limiter release (ms)
+slider14:0<-15,1,1>-Boost Trim (dB)
 in_pin:Left
 in_pin:Right
 out_pin:Left
 out_pin:Right
 
 @init
-// Never serialize an audition. A fresh meter must be addressed by its own lease.
-boost_nonce=1+floor(time_precise()*1000000);
+// Trim lives only in DSP state. Parameter 14 is a momentary command, never Mix Gain.
+slider14=0;
+boost_db=0;
 boost_gain=1;
 ext_noinit=1;
 ext_nodenorm=1;
@@ -268,26 +270,20 @@ gain=1;
 reset_stage();
 
 @slider
+// A nonzero command is consumed once. +1 releases, zero is idle.
+// Changes to other controls must not cancel an audition.
+slider14 != 0 ? (
+  boost_db=(slider14==-9 || slider14==-15) ? slider14 : 0;
+  slider14=0;
+);
 gain_target=slider1<=-60 ? 0 : 10^(slider1/20);
 
 @block
-// Meter lease: nonce, final chain index, heartbeat, addressed nonce, grant time.
-boost_index=get_host_placement(boost_chain,boost_flags);
-boost_now=time_precise();
-boost_valid=boost_index>=0 && boost_index<4096 && boost_flags==0 && num_ch==2;
-boost_valid ? (
-  boost_box=800000+8*boost_index;
-  // Acknowledge only audio processed under this instance's own lease.
-  gmem[boost_box+5]=boost_gain;
-  gmem[boost_box+6]=boost_nonce;
-  gmem[boost_box+1]=boost_chain;
-  gmem[boost_box+2]=boost_now;
-  gmem[boost_box]=boost_nonce;
-);
-boost_age=boost_valid ? boost_now-gmem[boost_box+4] : 1;
-boost_safe=boost_valid && play_state==1 && gmem[0]==0;
+// No slot, chain-position, heartbeat, or meter address is required.
+boost_safe=play_state==1 && gmem[0]==0;
+play_state!=1 ? boost_db=0;
 !boost_safe ? boost_gain=1;
-boost_target=boost_safe && boost_age>=0 && boost_age<.20 && gmem[boost_box+3]==boost_nonce ? (gmem[boost_box+7]==15 ? 0.177827941 : 0.354813389) : 1;
+boost_target=!boost_safe ? 1 : boost_db==-15 ? .177827941 : boost_db==-9 ? .354813389 : 1;
 slot=floor(slider2+0.5);
 token=floor(slider3+0.5);
 armed=gmem[0]==1 && token>0 && gmem[1]==token && slot>=1 && slot<=256;
@@ -369,6 +365,10 @@ active ? (
 boost_gain+=(boost_target-boost_gain)*smooth;
 abs(boost_target-boost_gain)<.0000001 ? boost_gain=boost_target;
 spl0=stageOutL*boost_gain;spl1=stageOutR*boost_gain;
+
+@serialize
+// Never carry an audition into a recalled state or an offline project clone.
+file_avail(0)>=0 ? (slider14=0; boost_db=0; boost_target=boost_gain=1;);
 
 @gfx 480 220
 gfx_clear=0.1;
