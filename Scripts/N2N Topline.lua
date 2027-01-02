@@ -1,7 +1,8 @@
 -- @description N2N Topline
--- @version 6.3.1
+-- @version 6.3.2
 -- @author Rock Kennedy and Gemini 4 Hydrogen (which did an absolutely fabulous job of transforming the vision into solid Lua code)
 -- @changelog
+--   + Align guide fills with lanes, lift b5/b6 contrast and refresh manual Boost independently.
 --   + Paint grid lines over harmony and clean up rounded corners and section borders.
 --   + Show confirmed Boost attenuation and offer a stronger setting on right-click.
 --   + Add resolution hints, Zoom All, Zoom Selection and temporary output Boost.
@@ -180,7 +181,11 @@ local function get_step_colors(rel_step)
   local active, is_dia = STEP_COLORS[rel_step].active, CONFIG.step_definitions[rel_step].diatonic
   if CONFIG.dark_mode then
     local base = { 0.11, 0.12, 0.15 }
-    return { active=active, bg=mix_rgb(base,active,0.14), harmony=mix_rgb(base,CONFIG.guide_color(rel_step),0.34),
+    local fill=mix_rgb(base,CONFIG.guide_color(rel_step),0.34)
+    -- Lift only these two dark background guides. Keep the key and chord palette intact.
+    if rel_step==6 then fill=mix_rgb(base,active,.40)
+    elseif rel_step==8 then fill=mix_rgb(base,mix_rgb(active,{.67,.58,1},.42),.47) end
+    return { active=active, bg=mix_rgb(base,active,0.14), harmony=fill,
       harmony_dash=is_dia and mix_rgb(base,active,0.80) or mix_rgb(base,active,0.62),
       key_mid=mix_rgb(base,active,0.42), key_bright=mix_rgb(base,active,0.86) }
   else
@@ -443,7 +448,20 @@ local function get_grid_right_x(canvas_w) return canvas_w - state.vscroll_w - 2 
 local function get_rel_step(pitch) return (pitch - state.tonic_pc) % 12 end
 local function is_pitch_diatonic(pitch) return CONFIG.step_definitions[get_rel_step(pitch)].diatonic end
 local function get_effective_lane_h() return math.max(12, math.floor(state.in_scale_h * state.v_scale + 0.5)) end
-local function get_harmony_visual_h() return math.max(6, math.floor(get_effective_lane_h() * clamp(state.harm_h_frac or 0.84, 0.25, 1.0) + 0.5)) end
+local function get_harmony_visual_h()
+  local h=get_effective_lane_h()
+  if state.harmony_border_style=="none" then return h-2 end
+  return math.min(h-2,math.max(6,math.floor(h*clamp(state.harm_h_frac or .84,.25,1)+.5)))
+end
+
+-- Snap once and inset one pixel at each edge. Hidden accidentals straddle the seam.
+function state.lane_bounds(y,rh,limit)
+  local h=rh>0 and rh or get_effective_lane_h()
+  local top=math.floor(y+(rh-h)*.5+.5)+1
+  local room=h-2
+  local height=math.min(room,limit or room)
+  return top+math.floor((room-height)*.5),height
+end
 local function get_note_visual_h() return math.max(6, math.floor(get_effective_lane_h() * clamp(state.note_h_frac or 0.68, 0.25, 1.0) + 0.5)) end
 
 local function rebuild_row_layout()
@@ -1505,6 +1523,11 @@ end
 
 -- Core owns the audition. Topline can only request a depth for its own
 -- output. Read the last processed gain, never count a button press as audio.
+function state.load_boost_bridge()
+  local dir=debug.getinfo(1,"S").source:match("^@(.+[\\/])")
+  local loadBridge=dir and loadfile(dir.."Notes2Numbers/numbers2notes_gmem.lua")
+  if loadBridge then return loadBridge("N2N_MANUAL_BOOST_ONLY") end
+end
 function state.boost_report(owner)
   local r=reaper
   if not state.owned_boost then return end
@@ -1516,7 +1539,7 @@ function state.boost_report(owner)
   end
   local now=r.time_precise()
   if now<(state.boost_poll or 0) then return end
-  state.boost_poll=now+.10
+  state.boost_poll=now+.06
   local index=r.GetMediaTrackInfo_Value(owner,"IP_TRACKNUMBER")
   local depth=state.boost_depth or 9
   local count,meters,lowest,highest=0,0,100,0
@@ -1526,11 +1549,30 @@ function state.boost_report(owner)
     r.gmem_write(839000,index)
     r.gmem_write(839001,now)
   end
+  local bridge_error
+  local age=now-r.gmem_read(839007)
+  if r.N2N_BoostPulseV1 and (age<0 or age>.08 or r.gmem_read(839006)~=index) then
+    local ok,err=pcall(function()
+      if state.boost_bridge==nil then state.boost_bridge=state.load_boost_bridge() or false end
+      if state.boost_bridge then state.boost_bridge(r,owner_project,now,owner)
+      else bridge_error="Update Numbers2Notes and its gmem support file." end
+    end)
+    r.gmem_attach("N2N_Mix_Analysis_v1")
+    if not ok then bridge_error=tostring(err) end
+  end
+  local stamp=r.gmem_read(839002)
+  local linked=stamp>0 and math.abs(now-stamp)<.35 and r.gmem_read(839006)==index
+  local final,grants=r.gmem_read(839004),r.gmem_read(839005)
+  local analysis=r.gmem_read(0)~=0
+  state.boost_seen=state.boost_seen or {}
   for i=0,n-1 do
     local a=800000+i*8
     local nonce=r.gmem_read(a)
-    local age=now-r.gmem_read(a+2)
-    if i+1~=index and nonce>0 and age>=-.05 and age<.35 then
+    local beat=r.gmem_read(a+2)
+    local age=now-beat
+    local advanced=state.boost_seen[a] and state.boost_seen[a]~=beat
+    state.boost_seen[a]=beat
+    if i+1~=index and nonce>0 and ((age>=-.05 and age<.35) or (linked and advanced)) then
       meters=meters+1
       local gain=r.gmem_read(a+5)
       if nonce==r.gmem_read(a+6) and nonce==r.gmem_read(a+3) and gain>0 and gain<.98 then
@@ -1545,6 +1587,11 @@ function state.boost_report(owner)
   elseif count>0 then
     local range=lowest==highest and tostring(lowest) or lowest.."-"..highest
     state.boost_feedback=("Boost  |  %d %s down %s dB"):format(count,count==1 and "track" or "tracks",range)
+  elseif analysis then state.boost_feedback="Boost paused during Mix analysis."
+  elseif bridge_error then state.boost_feedback="Boost  |  "..bridge_error
+  elseif not linked and r.N2N_BoostPulseV1 then state.boost_feedback="Boost  |  No hub response. Check Numbers2Notes version and routing."
+  elseif linked and meters>0 and final==0 then state.boost_feedback="Boost  |  Mix Meter must be last in the FX chain."
+  elseif linked and final>0 and grants==0 then state.boost_feedback="Boost  |  No eligible stereo sources. Check routing and FX bypass."
   elseif meters==0 then state.boost_feedback="Boost  |  No other active Mix Meters detected."
   else state.boost_feedback="Boost  |  No reduction confirmed. Check routing and final Mix Meters." end
 end
@@ -2759,7 +2806,7 @@ end
 local function draw_harmony_span_block(cx, hy, cw, h_vis, cols, top_area, grid_bottom_y)
   local cy1, cy2 = math.max(top_area, hy), math.min(grid_bottom_y - 1, hy + h_vis); if cy2 <= cy1 + 2 then return end
   local rx, ry = math.floor(cx + 0.5), math.floor(cy1 + 0.5)
-  local rw, rh = math.max(1, math.floor(cw + 0.5)), math.max(1, math.floor((cy2 - cy1) + 0.5))
+  local rw, rh = math.max(1, math.floor(cw + 0.5)), math.max(1, math.floor(cy2 + 0.5)-ry)
   if state.harmony_border_style=="none" then
     set_col(cols.harmony,0.88)
     gfx.rect(rx,ry,math.max(1,math.floor(cx+cw+.5)-rx),rh,1)
@@ -2773,7 +2820,7 @@ local function draw_harmony_span_block(cx, hy, cw, h_vis, cols, top_area, grid_b
   else
     set_col(cols.harmony, 0.88); draw_filled_roundrect(rx, ry, rw, rh, hr)
     set_col(cols.harmony_dash, 0.95)
-    if state.harmony_border_style == "solid" then gfx.roundrect(rx, ry, rw, rh, hr, 1) else draw_dashed_roundrect(rx, ry, rw, rh, hr, 4, 3) end
+    if state.harmony_border_style == "solid" then gfx.roundrect(rx, ry, rw-1, rh-1, hr, 1) else draw_dashed_roundrect(rx, ry, rw, rh, hr, 4, 3) end
   end
 end
 
@@ -2948,7 +2995,8 @@ local function draw_grid_contents(opts)
   for p = 127, 0, -1 do
     local rh = state.row_h[p]
     if rh > 0 then
-      local sy = pitch_y(p); local cy1, cy2 = math.max(top_area, sy + 1), math.min(bot_y - 1, sy + rh - 1)
+      local sy, height = state.lane_bounds(pitch_y(p),rh)
+      local cy1,cy2=math.max(top_area,sy),math.min(bot_y-1,sy+height)
       if cy2 > cy1 then set_col(get_step_colors(get_rel_step(p)).bg); draw_filled_roundrect(left_x + 2, cy1, right_x - left_x - 4, cy2 - cy1, 5) end
     end
   end
@@ -3008,7 +3056,7 @@ local function draw_grid_contents(opts)
     for p = 127, 0, -1 do
       local rh = state.row_h[p]
       if (zero_h and rh == 0) or (not zero_h and rh > 0) then
-        local hy = pitch_cy(p) - h_vis * 0.5
+        local hy, h_vis = state.lane_bounds(pitch_y(p),rh,h_vis)
         if hy + h_vis > top_area and hy < bot_y then
           local pc, cols = p % 12, get_step_colors(get_rel_step(p))
           for _, g in ipairs(vis_guides[pc]) do local cx = math.max(left_x+2, qn_to_x(g.start_qn)+hpl); local cw = math.min(right_x-2, qn_to_x(g.end_qn)-hpr) - cx; if cw > (borderless and 0 or 3) then draw_harmony_span_block(cx, hy, cw, h_vis, cols, top_area, bot_y) end end
