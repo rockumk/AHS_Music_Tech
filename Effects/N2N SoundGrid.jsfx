@@ -1,6 +1,6 @@
 desc: N2N SoundGrid
-version: 1.1.2
-changelog: Enable temporary Boost through the Numbers2Notes Mix Meter receiver.
+version: 1.1.3
+changelog: Allow focused Boost through native Core without the Numbers2Notes hub.
 author: Rock Kennedy
 tags: instrument
 
@@ -3265,7 +3265,7 @@ function tip_offer(x,y,w,h,txt) (
         strcpy(#tip_current,txt);
     );
 );
-function draw_boost_button(x,y) local(now,flags,ready,hit,session,active,addr,seq,cx) (
+function draw_boost_button(x,y) local(now,flags,ready,hit,session,active,addr,seq,cx,direct,trackno,chainno,placement,heartbeat) (
     now=time_precise();
     flags=gfx_getchar(65536);
     seq=8330000;
@@ -3277,10 +3277,20 @@ function draw_boost_button(x,y) local(now,flags,ready,hit,session,active,addr,se
         !color_popup_active && !chan_popup_active &&
         mx>=x && mx<x+51 && my>=y && my<y+26;
     addr=seq+1+(my_slot-1)*8;
+    // Core advertises a dedicated, focus-checked request outside the 512 legacy slots.
+    heartbeat=gmem[seq+4108];
+    direct=heartbeat>0 && abs(now-heartbeat)<.5;
+    direct ? (
+        trackno=get_host_placement(chainno,placement);
+        ready=flags>=0 && (flags&7)==7 && !mem[ui_power_off] && !(play_state&4) &&
+            trackno>=0 && chainno>=0 && placement==0;
+        addr=seq+4100;
+        session=trackno+1;
+    );
     active=0;
     boost_ticket>0 ? (
-        active=ready && !hit && addr==boost_addr && my_key==boost_key &&
-            session==boost_session && nb_seen==boost_binding &&
+        active=ready && !hit && addr==boost_addr && session==boost_session &&
+            (direct ? (chainno+1==boost_binding) : (my_key==boost_key && nb_seen==boost_binding)) &&
             now>=boost_last && now-boost_last<0.5 &&
             atomic_get(gmem[seq])==boost_ticket && atomic_get(gmem[boost_addr])==boost_ticket;
         !active ? (
@@ -3293,7 +3303,7 @@ function draw_boost_button(x,y) local(now,flags,ready,hit,session,active,addr,se
         boost_addr=addr;
         boost_key=my_key;
         boost_session=session;
-        boost_binding=nb_seen;
+        boost_binding=direct ? chainno+1 : nb_seen;
         atomic_set(gmem[addr],0);
         gmem[addr+1]=boost_key;
         gmem[addr+2]=nb_kind;
@@ -3301,7 +3311,7 @@ function draw_boost_button(x,y) local(now,flags,ready,hit,session,active,addr,se
         gmem[addr+4]=boost_binding;
         gmem[addr+5]=now;
         gmem[addr+6]=now;
-        gmem[addr+7]=1;
+        gmem[addr+7]=direct ? 2 : 1;
         atomic_set(gmem[addr],boost_ticket);
         active=1;
     );
@@ -3314,7 +3324,7 @@ function draw_boost_button(x,y) local(now,flags,ready,hit,session,active,addr,se
     cx=x+25;
     gfx_triangle(cx-1,y+5,cx+5,y+5,cx,y+14,cx-6,y+14);
     gfx_triangle(cx-1,y+12,cx+6,y+12,cx-4,y+21);
-    session<=0 ? tip_offer(x,y,51,26,"Boost needs a Numbers2Notes playback connection.") :
+    !ready ? tip_offer(x,y,51,26,"Boost needs N2N Core or a Numbers2Notes playback connection.") :
       tip_offer(x,y,51,26,"Boost lowers other eligible Mix Meter tracks by 9 dB during playback. Click again or leave this FX to release.");
 );
 
