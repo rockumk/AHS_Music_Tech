@@ -1,11 +1,12 @@
 -- @description numbers2notes_gmem
--- @version 1.9.87
+-- @version 1.9.88
 -- @author Rock Kennedy
 -- @noindex
 -- @about
 --   # numbers2notes_gmem
 --   Numbers2Notes Support File.
 -- @changelog
+--   + Accept Boost from a verified SoundGrid instance on an ordinary track.
 --   + Handle a Boost ticket observed before its JSFX finishes publishing.
 --   + Include the active project Master FX chain in the sequencer inventory.
 --   + Restore the rendered source tonic for Topline without an optional relative grid.
@@ -1741,6 +1742,7 @@ end
 -- One owner in Core. Bridge only live UI requests to final source meters.
 do
     local seq,base=8330000,800000
+    local boostKinds={ARP=1,DRUM=2,STEP=3,SOUNDGRID=5}
     local last,slot,sourceGuid,sourceProject,searchUntil
     local previous={}
     local function sender(r,p,now,ticket)
@@ -1769,7 +1771,7 @@ do
         local ok,tr,item,_,fx,flag=r.GetTouchedOrFocusedFX(1)
         if not ok or item~=-1 or (flag&1)~=0 or tr~=read(box+2) or fx~=read(box+7) then return end
         for _,t in ipairs(list) do
-            if not t.master and t.id==slot and t.kind==({"ARP","DRUM","STEP"})[kind] and t.number==tr+1 and t.fx==fx
+            if not t.master and t.id==slot and boostKinds[t.kind]==kind and t.number==tr+1 and t.fx==fx
                 and (not sourceGuid or sourceGuid==t.guid) and locate(t)==fx
                 and r.TrackFX_GetEnabled(t.track,fx) and not r.TrackFX_GetOffline(t.track,fx)
                 and read(seq)==ticket and read(a)==ticket then
