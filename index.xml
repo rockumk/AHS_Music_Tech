@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<index version="1" name="AHS_Music_Tech" commit="b0e54eae848de56329da271d408a5ee5a32245a8">
+<index version="1" name="AHS_Music_Tech" commit="355f3a717ad1c7efb1a448cfcab48dc887040959">
   <category name="Data/DrumArranger">
     <reapack name="[8-BIT] 01 Game Over.txt" type="midinotenames">
       <version name="1.2" author="Rock Kennedy" time="2026-03-31T03:52:35Z">
@@ -3773,6 +3773,24 @@
 + Section click highlights without scrolling, double-click cues playback, and right-click zooms.]]></changelog>
         <source main="main">https://github.com/rockumk/AHS_Music_Tech/raw/914214bf52e618e7b42240a83d461bf7207dbc7a/Scripts/N2N%20Topline.lua</source>
       </version>
+      <version name="6.3.4" author="Rock Kennedy and Gemini 4 Hydrogen (which did an absolutely fabulous job of transforming the vision into solid Lua code)" time="2027-01-02T05:21:29Z">
+        <changelog><![CDATA[+ Use direct Core Boost Trim and report command status on supported hosts.
++ Keep harmony outlines inside the fill and preserve two-pixel lane gaps in every style.
++ Align guide fills with lanes, lift b5/b6 contrast and refresh manual Boost independently.
++ Paint grid lines over harmony and clean up rounded corners and section borders.
++ Show confirmed Boost attenuation and offer a stronger setting on right-click.
++ Add resolution hints, Zoom All, Zoom Selection and temporary output Boost.
++ Darken chromatic harmony and add borderless, edge-to-edge Mid None.
++ Follow N2N Ruler Control and earlier Ruler Display instances.
++ Read chord symbols and display choices directly from the N2N Harmony item.
++ Share pitch, section, transport and selection colors with Numbers2Notes.
++ Drag the full middle of wide notes to move. Narrow notes keep the upper/lower split.
++ Fix MIDI import calling the section overflow helper before its local declaration.
++ Faster note-link lookups, controller lanes, harmony guides and snapped drags.
++ Wider centered Nudge (-100 to +100 ms), with Earlier/Later labels; Diatonic for new projects.
++ Section click highlights without scrolling, double-click cues playback, and right-click zooms.]]></changelog>
+        <source main="main">https://github.com/rockumk/AHS_Music_Tech/raw/317615c8419f016de489245b3a4d0ee6f7c0970b/Scripts/N2N%20Topline.lua</source>
+      </version>
     </reapack>
     <reapack name="RestartRecording.lua" type="script" desc="RestartRecording">
       <metadata>
@@ -3912,8 +3930,8 @@
 {\colortbl;\red255\green0\blue0;\red0\green0\blue255;}
 \widowctrl\hyphauto
 
-{\pard \ql \f0 \sa180 \li0 \fi0 \outlinelevel0 \b \fs36 Numbers2Notes 2.0.62\par}
-{\pard \ql \f0 \sa180 \li0 \fi0 Nashville Number System Style Chord Charting for Reaper. Now includes automated setup wizard and non-destructive track handling. On Windows x64, includes N2N Core 0.4.0-rc.2 with Boost and the integrated Harmony ruler. On macOS, includes universal N2N Core 0.4.0-rc.1 (ad hoc signed, not notarized). This Mac RC needs live REAPER testing; macOS may block downloaded native code. Restart REAPER after installing or updating the native extension.\par}
+{\pard \ql \f0 \sa180 \li0 \fi0 \outlinelevel0 \b \fs36 Numbers2Notes 2.0.63\par}
+{\pard \ql \f0 \sa180 \li0 \fi0 Nashville Number System Style Chord Charting for Reaper. Now includes automated setup wizard and non-destructive track handling. On Windows x64, includes N2N Core 0.4.0-rc.3 with Boost and the integrated Harmony ruler. On macOS, includes universal N2N Core 0.4.0-rc.1 (ad hoc signed, not notarized). This Mac RC needs live REAPER testing; macOS may block downloaded native code. Restart REAPER after installing or updating the native extension.\par}
 }
 ]]></description>
       </metadata>
@@ -5346,6 +5364,51 @@ Auto Reload of Last Numbers2Notes Session]]></changelog>
         <source file="numbers2notes_songs.lua">https://github.com/rockumk/AHS_Music_Tech/raw/c1f5e661c917d66ed8b1ed8dffb9eefd638bcac7/Scripts/Notes2Numbers/numbers2notes_songs.lua</source>
         <source file="numbers2notes_spectrum.lua">https://github.com/rockumk/AHS_Music_Tech/raw/c1f5e661c917d66ed8b1ed8dffb9eefd638bcac7/Scripts/Notes2Numbers/numbers2notes_spectrum.lua</source>
         <source platform="win64" type="extension" file="reaper_n2n_core.dll">https://raw.githubusercontent.com/rockumk/AHS_Music_Tech/c1f5e661c917d66ed8b1ed8dffb9eefd638bcac7/Extensions/N2NCore/releases/0.4.0-rc.2/win64/reaper_n2n_core.dll</source>
+        <source platform="darwin64" type="extension" file="reaper_n2n_core.dylib">https://raw.githubusercontent.com/rockumk/AHS_Music_Tech/b146afe455be9f061366bec9bd7af68bcf1db871/Extensions/N2NCore/releases/0.4.0-rc.1/mac-universal/reaper_n2n_core.dylib</source>
+        <source platform="darwin-arm64" type="extension" file="reaper_n2n_core.dylib">https://raw.githubusercontent.com/rockumk/AHS_Music_Tech/b146afe455be9f061366bec9bd7af68bcf1db871/Extensions/N2NCore/releases/0.4.0-rc.1/mac-universal/reaper_n2n_core.dylib</source>
+      </version>
+      <version name="2.0.63" author="Rock Kennedy" time="2027-01-02T05:21:55Z">
+        <source main="main">https://github.com/rockumk/AHS_Music_Tech/raw/355f3a717ad1c7efb1a448cfcab48dc887040959/Scripts/Notes2Numbers/Numbers2Notes.lua</source>
+        <source file="numbers2notes_chart.lua">https://github.com/rockumk/AHS_Music_Tech/raw/355f3a717ad1c7efb1a448cfcab48dc887040959/Scripts/Notes2Numbers/numbers2notes_chart.lua</source>
+        <source file="numbers2notes_webcast.png">https://github.com/rockumk/AHS_Music_Tech/raw/355f3a717ad1c7efb1a448cfcab48dc887040959/Scripts/Notes2Numbers/numbers2notes_webcast.png</source>
+        <source file="numbers2notes_project_state.lua">https://github.com/rockumk/AHS_Music_Tech/raw/355f3a717ad1c7efb1a448cfcab48dc887040959/Scripts/Notes2Numbers/numbers2notes_project_state.lua</source>
+        <source file="numbers2notes_project_editor.lua">https://github.com/rockumk/AHS_Music_Tech/raw/355f3a717ad1c7efb1a448cfcab48dc887040959/Scripts/Notes2Numbers/numbers2notes_project_editor.lua</source>
+        <source file="numbers2notes_advanced_user_setup.lua">https://github.com/rockumk/AHS_Music_Tech/raw/355f3a717ad1c7efb1a448cfcab48dc887040959/Scripts/Notes2Numbers/numbers2notes_advanced_user_setup.lua</source>
+        <source file="numbers2notes_colors.lua">https://github.com/rockumk/AHS_Music_Tech/raw/355f3a717ad1c7efb1a448cfcab48dc887040959/Scripts/Notes2Numbers/numbers2notes_colors.lua</source>
+        <source file="numbers2notes_config.lua">https://github.com/rockumk/AHS_Music_Tech/raw/355f3a717ad1c7efb1a448cfcab48dc887040959/Scripts/Notes2Numbers/numbers2notes_config.lua</source>
+        <source file="numbers2notes_track_review.lua">https://github.com/rockumk/AHS_Music_Tech/raw/355f3a717ad1c7efb1a448cfcab48dc887040959/Scripts/Notes2Numbers/numbers2notes_track_review.lua</source>
+        <source file="numbers2notes_presets.lua">https://github.com/rockumk/AHS_Music_Tech/raw/355f3a717ad1c7efb1a448cfcab48dc887040959/Scripts/Notes2Numbers/numbers2notes_presets.lua</source>
+        <source file="Presets/SurgeXT-CLAP/N2N Crisp Noise Brass.json">https://github.com/rockumk/AHS_Music_Tech/raw/355f3a717ad1c7efb1a448cfcab48dc887040959/Scripts/Notes2Numbers/Presets/SurgeXT-CLAP/N2N%20Crisp%20Noise%20Brass.json</source>
+        <source file="Presets/SurgeXT-CLAP/N2N Step.json">https://github.com/rockumk/AHS_Music_Tech/raw/355f3a717ad1c7efb1a448cfcab48dc887040959/Scripts/Notes2Numbers/Presets/SurgeXT-CLAP/N2N%20Step.json</source>
+        <source file="Presets/SurgeXT-CLAP/N2N_Ambient.json">https://github.com/rockumk/AHS_Music_Tech/raw/355f3a717ad1c7efb1a448cfcab48dc887040959/Scripts/Notes2Numbers/Presets/SurgeXT-CLAP/N2N_Ambient.json</source>
+        <source file="Presets/SurgeXT-CLAP/N2N_Ambient2.json">https://github.com/rockumk/AHS_Music_Tech/raw/355f3a717ad1c7efb1a448cfcab48dc887040959/Scripts/Notes2Numbers/Presets/SurgeXT-CLAP/N2N_Ambient2.json</source>
+        <source file="Presets/SurgeXT-CLAP/N2N_Bass 1.json">https://github.com/rockumk/AHS_Music_Tech/raw/355f3a717ad1c7efb1a448cfcab48dc887040959/Scripts/Notes2Numbers/Presets/SurgeXT-CLAP/N2N_Bass%201.json</source>
+        <source file="Presets/SurgeXT-CLAP/N2N_Bass.json">https://github.com/rockumk/AHS_Music_Tech/raw/355f3a717ad1c7efb1a448cfcab48dc887040959/Scripts/Notes2Numbers/Presets/SurgeXT-CLAP/N2N_Bass.json</source>
+        <source file="Presets/SurgeXT-CLAP/N2N_Blips.json">https://github.com/rockumk/AHS_Music_Tech/raw/355f3a717ad1c7efb1a448cfcab48dc887040959/Scripts/Notes2Numbers/Presets/SurgeXT-CLAP/N2N_Blips.json</source>
+        <source file="Presets/SurgeXT-CLAP/N2N_Chill.json">https://github.com/rockumk/AHS_Music_Tech/raw/355f3a717ad1c7efb1a448cfcab48dc887040959/Scripts/Notes2Numbers/Presets/SurgeXT-CLAP/N2N_Chill.json</source>
+        <source file="Presets/SurgeXT-CLAP/N2N_Chords.json">https://github.com/rockumk/AHS_Music_Tech/raw/355f3a717ad1c7efb1a448cfcab48dc887040959/Scripts/Notes2Numbers/Presets/SurgeXT-CLAP/N2N_Chords.json</source>
+        <source file="Presets/SurgeXT-CLAP/N2N_Delay Pops 2.json">https://github.com/rockumk/AHS_Music_Tech/raw/355f3a717ad1c7efb1a448cfcab48dc887040959/Scripts/Notes2Numbers/Presets/SurgeXT-CLAP/N2N_Delay%20Pops%202.json</source>
+        <source file="Presets/SurgeXT-CLAP/N2N_Distort.json">https://github.com/rockumk/AHS_Music_Tech/raw/355f3a717ad1c7efb1a448cfcab48dc887040959/Scripts/Notes2Numbers/Presets/SurgeXT-CLAP/N2N_Distort.json</source>
+        <source file="Presets/SurgeXT-CLAP/N2N_Like.json">https://github.com/rockumk/AHS_Music_Tech/raw/355f3a717ad1c7efb1a448cfcab48dc887040959/Scripts/Notes2Numbers/Presets/SurgeXT-CLAP/N2N_Like.json</source>
+        <source file="Presets/SurgeXT-CLAP/N2N_Pie.json">https://github.com/rockumk/AHS_Music_Tech/raw/355f3a717ad1c7efb1a448cfcab48dc887040959/Scripts/Notes2Numbers/Presets/SurgeXT-CLAP/N2N_Pie.json</source>
+        <source file="Presets/SurgeXT-CLAP/N2N_Plucks.json">https://github.com/rockumk/AHS_Music_Tech/raw/355f3a717ad1c7efb1a448cfcab48dc887040959/Scripts/Notes2Numbers/Presets/SurgeXT-CLAP/N2N_Plucks.json</source>
+        <source file="Presets/Vital-VST3/N2N Step.json">https://github.com/rockumk/AHS_Music_Tech/raw/355f3a717ad1c7efb1a448cfcab48dc887040959/Scripts/Notes2Numbers/Presets/Vital-VST3/N2N%20Step.json</source>
+        <source file="Presets/Vital-VST3/N2N Vital Default.json">https://github.com/rockumk/AHS_Music_Tech/raw/355f3a717ad1c7efb1a448cfcab48dc887040959/Scripts/Notes2Numbers/Presets/Vital-VST3/N2N%20Vital%20Default.json</source>
+        <source file="SongDatabase/1940s.txt">https://github.com/rockumk/AHS_Music_Tech/raw/355f3a717ad1c7efb1a448cfcab48dc887040959/Scripts/Notes2Numbers/SongDatabase/1940s.txt</source>
+        <source file="SongDatabase/1950s.txt">https://github.com/rockumk/AHS_Music_Tech/raw/355f3a717ad1c7efb1a448cfcab48dc887040959/Scripts/Notes2Numbers/SongDatabase/1950s.txt</source>
+        <source file="numbers2notes_form.lua">https://github.com/rockumk/AHS_Music_Tech/raw/355f3a717ad1c7efb1a448cfcab48dc887040959/Scripts/Notes2Numbers/numbers2notes_form.lua</source>
+        <source file="numbers2notes_gmem.lua">https://github.com/rockumk/AHS_Music_Tech/raw/355f3a717ad1c7efb1a448cfcab48dc887040959/Scripts/Notes2Numbers/numbers2notes_gmem.lua</source>
+        <source file="numbers2notes_playback.lua">https://github.com/rockumk/AHS_Music_Tech/raw/355f3a717ad1c7efb1a448cfcab48dc887040959/Scripts/Notes2Numbers/numbers2notes_playback.lua</source>
+        <source file="N2N_API.lua">https://github.com/rockumk/AHS_Music_Tech/raw/355f3a717ad1c7efb1a448cfcab48dc887040959/Scripts/Notes2Numbers/N2N_API.lua</source>
+        <source file="numbers2notes_edit.lua">https://github.com/rockumk/AHS_Music_Tech/raw/355f3a717ad1c7efb1a448cfcab48dc887040959/Scripts/Notes2Numbers/numbers2notes_edit.lua</source>
+        <source file="numbers2notes_drum_sync.lua">https://github.com/rockumk/AHS_Music_Tech/raw/355f3a717ad1c7efb1a448cfcab48dc887040959/Scripts/Notes2Numbers/numbers2notes_drum_sync.lua</source>
+        <source file="numbers2notes_protection.lua">https://github.com/rockumk/AHS_Music_Tech/raw/355f3a717ad1c7efb1a448cfcab48dc887040959/Scripts/Notes2Numbers/numbers2notes_protection.lua</source>
+        <source file="numbers2notes_regions.lua">https://github.com/rockumk/AHS_Music_Tech/raw/355f3a717ad1c7efb1a448cfcab48dc887040959/Scripts/Notes2Numbers/numbers2notes_regions.lua</source>
+        <source file="numbers2notes_help.lua">https://github.com/rockumk/AHS_Music_Tech/raw/355f3a717ad1c7efb1a448cfcab48dc887040959/Scripts/Notes2Numbers/numbers2notes_help.lua</source>
+        <source file="numbers2notes_musictheory.lua">https://github.com/rockumk/AHS_Music_Tech/raw/355f3a717ad1c7efb1a448cfcab48dc887040959/Scripts/Notes2Numbers/numbers2notes_musictheory.lua</source>
+        <source file="numbers2notes_songs.lua">https://github.com/rockumk/AHS_Music_Tech/raw/355f3a717ad1c7efb1a448cfcab48dc887040959/Scripts/Notes2Numbers/numbers2notes_songs.lua</source>
+        <source file="numbers2notes_spectrum.lua">https://github.com/rockumk/AHS_Music_Tech/raw/355f3a717ad1c7efb1a448cfcab48dc887040959/Scripts/Notes2Numbers/numbers2notes_spectrum.lua</source>
+        <source platform="win64" type="extension" file="reaper_n2n_core.dll">https://raw.githubusercontent.com/rockumk/AHS_Music_Tech/355f3a717ad1c7efb1a448cfcab48dc887040959/Extensions/N2NCore/releases/0.4.0-rc.3/win64/reaper_n2n_core.dll</source>
         <source platform="darwin64" type="extension" file="reaper_n2n_core.dylib">https://raw.githubusercontent.com/rockumk/AHS_Music_Tech/b146afe455be9f061366bec9bd7af68bcf1db871/Extensions/N2NCore/releases/0.4.0-rc.1/mac-universal/reaper_n2n_core.dylib</source>
         <source platform="darwin-arm64" type="extension" file="reaper_n2n_core.dylib">https://raw.githubusercontent.com/rockumk/AHS_Music_Tech/b146afe455be9f061366bec9bd7af68bcf1db871/Extensions/N2NCore/releases/0.4.0-rc.1/mac-universal/reaper_n2n_core.dylib</source>
       </version>
