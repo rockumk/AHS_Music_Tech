@@ -1,11 +1,12 @@
 -- @description numbers2notes_gmem
--- @version 1.9.91
+-- @version 1.9.92
 -- @author Rock Kennedy
 -- @noindex
 -- @about
 --   # numbers2notes_gmem
 --   Numbers2Notes Support File.
 -- @changelog
+--   + Publish chord membership and service precise pattern, bar and chord playback requests.
 --   + Avoid competing meter writes when Core owns Boost.
 --   + Share the validated meter service with Topline and tolerate asynchronous meter updates.
 --   + Honor a temporary strong Boost request for the active Topline output.
@@ -587,6 +588,7 @@ do
     local r = reaper
     local BASE, EVENTS = 6020000, 6025000
     local previous = {}
+    -- Code 61 has no label or chord mask. Unknown extensions must not imply major.
     local suffix = {}
     for i,name in ipairs({"","m","7","maj7","m7","dim","dim7","%7","m11","m13","m6","m9","madd2","madd4","maddb2","mb6","mmaj7","+","+7","+maj7","11","13","5","57","59","5b9","5maj7","6","7+","7aug7","7sus","7sus2","7sus24","7sus4","9","add2","add4","aug","aug7","augmaj7","b6","b9","maj7+","maj7aug","maj7sus","maj7sus2","maj7sus24","maj7sus4","sus","sus2","sus24","sus247","sus24maj7","sus27","sus2maj7","sus4","sus47","sus4maj7","sus7","susmaj7","u"}) do
         suffix[name]=i-1
@@ -631,7 +633,7 @@ do
                     local pc,name=degree(root)
                     local low=degree(bass=="" and root or bass)
                     if not low then return end
-                    events[#events+1]={a,b,pc,low,name,suffix[alias[ext] or ext] or 0}
+                    events[#events+1]={a,b,pc,low,name,suffix[alias[ext] or ext] or 61}
                 end
             end
         end
@@ -672,7 +674,7 @@ do
                     local low=degree(bass=="" and root or bass)
                     if finish>start and low then
                         events[#events+1]={r.TimeMap2_timeToQN(project,start),r.TimeMap2_timeToQN(project,finish),
-                            pc,low,spelling,suffix[alias[ext] or ext] or 0}
+                            pc,low,spelling,suffix[alias[ext] or ext] or 61}
                     end
                 end
             end
@@ -843,6 +845,18 @@ do
         write(BASE+2,session)
         write(BASE+3,#events)
         write(BASE+4,1)
+        -- Relative pitch masks by extension, in the gap following the display palette.
+        -- Versioned with the same guide snapshot. Do not infer a triad from MIDI roots.
+        local theory=package.loaded.numbers2notes_musictheory
+        local types=theory and theory.type_table or {}
+        write(6024299,rev)
+        for name,code in pairs(suffix) do
+            local mask=0
+            for _,interval in ipairs(types[name=="" and "z" or name] or {}) do
+                mask=mask | (1 << (interval%12))
+            end
+            write(6024300+code,mask)
+        end
         for id=1,512 do
             local addr=BASE+8*id
             local record=records[id]
@@ -1676,6 +1690,32 @@ local function service_pending_arranger_play(project,now)
     r.SetEditCurPos2(project,p.target,true,false)
     r.Main_OnCommand(1007,0)
 end
+local function arranger_launch(project,id,key,stamp,payload,target)
+    local r=reaper
+    if (r.GetPlayStateEx(project)&4)~=0 then return end
+    pending_arranger_play=nil
+    if r.GetPlayStateEx(project)~=0 then
+        r.Main_OnCommand(1016,0)
+        local now=r.time_precise()
+        pending_arranger_play={project=project,id=id,key=key,stamp=stamp,payload=payload,
+            target=target,ready=now+0.05,deadline=now+2}
+    else
+        r.SetEditCurPos2(project,target,true,false)
+        r.Main_OnCommand(1007,0)
+    end
+end
+-- Commands 9..11 use the visible absolute quarter-note position, including
+-- fractional attacks and repeat passes. Count back real project measures.
+local function arranger_position(project,id,key,stamp,q,pre)
+    local r=reaper
+    if not (q>=0 and q<1.1e7) or (r.GetPlayStateEx(project)&4)~=0 then return end
+    local bar=r.TimeMap_QNToMeasures(project,q+1e-7)
+    if not bar or bar<0 then return end
+    local target
+    if pre>0 then target=r.TimeMap_GetMeasureInfo(project,math.max(0,bar-pre))
+    else target=r.TimeMap2_QNToTime(project,q) end
+    if target and target>=0 then arranger_launch(project,id,key,stamp,q,target) end
+end
 local function play_arranger_section(project, id, key, stamp, payload, stretched_index, seek_only)
     local r=reaper
     -- Old clients send an integer. Song buttons include a one-based measure
@@ -1731,16 +1771,7 @@ local function play_arranger_section(project, id, key, stamp, payload, stretched
         r.SetEditCurPos2(project,target,true,false)
         return
     end
-    pending_arranger_play=nil
-    if r.GetPlayStateEx(project)~=0 then
-        r.Main_OnCommand(1016,0)
-        local now=r.time_precise()
-        pending_arranger_play={project=project,id=id,key=key,stamp=stamp,payload=payload,
-            target=target,ready=now+0.05,deadline=now+2}
-    else
-        r.SetEditCurPos2(project,target,true,false)
-        r.Main_OnCommand(1007,0)
-    end
+    arranger_launch(project,id,key,stamp,payload,target)
 end
 -- One owner in Core. Bridge only live UI requests to final source meters.
 do
@@ -1911,21 +1942,24 @@ function export.ServiceArrangerUIRequests(stretched_index,panic)
         if cmd~=0 then
             local key,stamp,payload=r.gmem_read(base),r.gmem_read(base+2),r.gmem_read(base+3)
             r.gmem_write(base+1,0)
-            if (cmd==1 or cmd==2 or cmd==3 or cmd==4 or cmd==5 or cmd==6 or cmd==7 or cmd==8) and key>0 and key==r.gmem_read(REG_BASE+id) and math.abs(now-stamp)<2 then
+            if (cmd==1 or cmd==2 or cmd==3 or cmd==4 or cmd==5 or cmd==6 or cmd==7 or cmd==8 or cmd==9 or cmd==10 or cmd==11) and key>0 and key==r.gmem_read(REG_BASE+id) and math.abs(now-stamp)<2 then
                 local inventory,counts=scan(project,true,true)
                 if inventory and counts[id]==1 then
                     for _,t in ipairs(inventory) do
                         if t.id==id and not (cmd==1 and t.insert) and locate(t) then
                             if cmd==2 then raise=true
                             elseif cmd==3 then mix=true
+                            elseif cmd>=9 then arranger_position(project,id,key,stamp,payload,cmd-9)
                             elseif cmd==4 then play_arranger_section(project,id,key,stamp,payload,stretched_index)
                             elseif cmd==8 then play_arranger_section(project,id,key,stamp,payload,stretched_index,true)
                             elseif cmd==7 then
                                 if type(panic)=="function" then panic(false) end
                             elseif cmd==5 then
                                 pending_arranger_play=nil
-                                r.Main_OnCommand(1016,0)
-                                if type(panic)=="function" then panic(true) end
+                                if (r.GetPlayStateEx(project)&4)==0 then
+                                    r.Main_OnCommand(1016,0)
+                                    if type(panic)=="function" then panic(true) end
+                                end
                             elseif cmd==6 then
                                 pending_arranger_play=nil
                                 local state=r.GetPlayStateEx(project)

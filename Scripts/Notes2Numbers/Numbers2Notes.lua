@@ -1,8 +1,8 @@
 -- @description Numbers2Notes
--- @version 2.0.63
+-- @version 2.0.64
 -- @author Rock Kennedy
 -- @about
---   # Numbers2Notes 2.0.63
+--   # Numbers2Notes 2.0.64
 --   Nashville Number System Style Chord Charting for Reaper.
 --   Now includes automated setup wizard and non-destructive track handling.
 --   On Windows x64, includes N2N Core 0.4.0-rc.3 with Boost and the integrated Harmony ruler.
@@ -38,6 +38,7 @@
 --   [darwin-arm64 extension] reaper_n2n_core.dylib https://raw.githubusercontent.com/rockumk/AHS_Music_Tech/b146afe455be9f061366bec9bd7af68bcf1db871/Extensions/N2NCore/releases/0.4.0-rc.1/mac-universal/reaper_n2n_core.dylib
 
 -- @changelog
+--   + Include JSFX timeline navigation and Step chord membership support.
 --   + Include Windows Core with direct temporary Boost Trim control.
 --   + Delegate Boost to native Core when available.
 --   + Refresh Boost commands independently of the mixer and report meter response.
