@@ -29,6 +29,7 @@ int position(HMENU m,const string& name) {
 }
 bool limited=false;
 double now=100, drumLoadTime=0;
+bool switchTake=false; int discards=0,restarts=0;
 int playing=0, slot=6, launches=0, drumRuns=0;
 int nativeKits=0, undoStarts=0;
 int focusedFX=-1, focusFlags=0, focusItem=-1, chainFX=-1, hiddenLauncher=0;
@@ -97,6 +98,13 @@ void* resolve(const char* key) {
     HOST(GetTrackGUID,[](MediaTrack* t){return reviewCount?reinterpret_cast<GUID*>(t):&ids[0];});
     HOST(GetTrackName,[](MediaTrack*,char* buf,int n){snprintf(buf,n,"%s",reviewCount?"N2N Arp Chord 1":"Test");return true;});
     HOST(GetProjectStateChangeCount,[](ReaProject*){return 17;});
+    HOST(GetCursorPositionEx,[](ReaProject*){return 12.5;});
+    HOST(SetEditCurPos2,[](ReaProject*,double q,bool,bool){CHECK(q==12.5);});
+    HOST(Main_OnCommandEx,[](int id,int,ReaProject* p){
+        CHECK(p==active);
+        if(id==40668){ CHECK(playing&4); ++discards; playing=0; if(switchTake)active=project(1); }
+        else { CHECK(id==1013 && !playing); ++restarts; playing=5; }
+    });
     HOST(GetPlayStateEx,[](ReaProject*){return playing;});
     HOST(GetMediaTrackInfo_Value,[](MediaTrack*,const char*){return 1.;});
     HOST(GetSetMediaTrackInfo_String,[](MediaTrack* t,const char* k,char* s,bool write){
@@ -229,7 +237,7 @@ int main(int argc,char** argv) {
     auto fixed=count_if(commands.begin(),commands.end(),[](const auto& p){
         return p.first.find("N2NCOREMenu")!=0;
     });
-    CHECK(fixed==(baseline?15:limited?21:24));
+    CHECK(fixed==(baseline?15:limited?25:28));
     if(!baseline){
         for(const auto* key:{"pcmsrc","API_N2N_HarmonyBuildV1","API_N2N_HarmonyBuildV2",
                 "API_N2N_HarmonyBuildV3","API_N2N_HarmonyColorsV1","API_N2N_HarmonyColorsV2"})
@@ -238,6 +246,32 @@ int main(int argc,char** argv) {
     auto timer=reinterpret_cast<void(*)()>(hooks.at("timer"));
     auto menu=reinterpret_cast<void(*)(const char*,HMENU,int)>(hooks.at("hookcustommenu"));
     auto action=reinterpret_cast<bool(*)(int,int)>(hooks.at("hookcommand"));
+    if(!baseline){
+        for(auto k:{"GetVersion","GetCapabilities","QueryContextV1","ReadRenderPageV1"})
+            CHECK(hooks.count(string("API_N2N_")+k) && hooks.count(string("APIvararg_N2N_")+k));
+        CHECK(string(reinterpret_cast<const char*(*)()>(hooks.at("API_N2N_GetVersion"))())=="0.4.0-rc.1");
+        auto capabilities=reinterpret_cast<const char*(*)()>(hooks.at("API_N2N_GetCapabilities"));
+        CHECK((string(capabilities()).find("chart-history-v1")!=string::npos)==!limited);
+        CHECK(!api("RetryTake") && !api("CancelTake") && !discards);
+        playing=5;
+        CHECK(action(commands.at("N2NCORERetryTake"),0));
+        CHECK(discards==1 && restarts==1 && playing==5);
+        CHECK(api("CancelTake") && playing==0 && discards==2);
+        switchTake=true;playing=5;
+        for(auto k:{"GetVersion","GetCapabilities","QueryContextV1","ReadRenderPageV1"})
+            CHECK(hooks.count(string("API_N2N_")+k) && hooks.count(string("APIvararg_N2N_")+k));
+        CHECK(string(reinterpret_cast<const char*(*)()>(hooks.at("API_N2N_GetVersion"))())=="0.4.0-rc.1");
+        CHECK(!api("RetryTake") && discards==3 && restarts==1);
+        active=project(0);switchTake=false;
+        auto pulse=reinterpret_cast<MediaTrack*(*)(MediaTrack*,int)>(hooks.at("API_N2N_BoostPulseV1"));
+        auto source=reinterpret_cast<MediaTrack*>(&track);
+        CHECK(!pulse(source,11) && pulse(source,12)==source);
+        CHECK(!pulse(nullptr,12) && !pulse(source,12));
+        CHECK(pulse(source,13)==source);
+        playing=5; CHECK(!pulse(source,13));playing=0;
+        CHECK(!pulse(source,13) && pulse(source,14)==source);
+        CHECK(api("ClearBoost") && !pulse(source,14));
+    }
     auto popup=CreatePopupMenu();CHECK(popup);
     AppendMenuA(popup,MF_STRING|MF_GRAYED,1234,"Unrelated");
     menu("Main extensions",popup,0);
@@ -396,6 +430,19 @@ int main(int argc,char** argv) {
             };
             int initial=dirtyCount;
             CHECK(submit(cells,"CapturePlaybackV1"));
+            {
+                using Call=void*(*)(void**,int);
+                const auto context=reinterpret_cast<Call>(hooks.at("APIvararg_N2N_QueryContextV1"));
+                const auto page=reinterpret_cast<Call>(hooks.at("APIvararg_N2N_ReadRenderPageV1"));
+                const string ctx=static_cast<const char*>(context(nullptr,0));
+                CHECK(ctx.rfind(stamp+"/",0)==0);
+                void* args[]={nullptr};
+                CHECK(string(static_cast<const char*>(page(args,1)))==cells);
+                args[0]=reinterpret_cast<void*>(1);
+                CHECK(string(static_cast<const char*>(page(args,1))).empty());
+                CHECK(string(static_cast<const char*>(context(nullptr,0)))==ctx);
+                CHECK(dirtyCount==initial);
+            }
             Capture legacyOnly;saving=active;
             cfg->SaveExtensionConfig(&legacyOnly,false,cfg);saving=nullptr;
             CHECK(legacyOnly.lines.size()==1 && dirtyCount==initial);

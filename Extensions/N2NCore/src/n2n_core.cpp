@@ -73,7 +73,7 @@ namespace n2n_ruler { int connect(reaper_plugin_info_t*); }
 namespace {
 namespace fs = std::filesystem;
 const char* harmonyStatus="unavailable";
-constexpr const char* kVersion = "0.3.0-dev.2 + Harmony";
+constexpr const char* kVersion = "0.4.0-rc.1 + Harmony";
 constexpr const char* kV2 = "N2N_CORE_REGISTRY_V2";
 unsigned menuDisplays=0, menuMatches=0, menuErrors=0;
 constexpr const char* kControl = "N2N_CORE_STAGE1";
@@ -271,7 +271,12 @@ bool apiCapturePlayback();
 bool apiPlaybackV1();
 bool apiReadDraft();
 bool apiWriteDraft();
+std::string guid(const GUID*);
+#include "audition.hpp"
 const ApiEntry apis[]={
+    {"N2N_RetryTake",audition::retry,vararg0<audition::retry>,"bool\0\0\0Discard active take and restart native recording."},
+    {"N2N_CancelTake",audition::cancel,vararg0<audition::cancel>,"bool\0\0\0Stop and discard active take."},
+    {"N2N_ClearBoost",audition::release,vararg0<audition::release>,"bool\0\0\0End temporary source audition."},
     {"N2N_PlaybackV1",apiPlaybackV1,vararg0<apiPlaybackV1>,"bool\0\0\0Exchange a validated playback bank while managed transports are stopped."},
     {"N2N_RestoreRenderV1",apiRestoreRender,vararg0<apiRestoreRender>,"bool\0\0\0Restore a matching saved render into an empty stopped session."},
     {"N2N_CommitRenderV1",apiCommitRender,vararg0<apiCommitRender>,"bool\0\0\0Commit a completed render for the current project."},
@@ -291,7 +296,10 @@ const ApiEntry apis[]={
     {"N2N_IsRunning",running,vararg0<running>,"bool\0\0\0Return whether a current Numbers2Notes heartbeat exists."},
     {"N2N_IsGUIOpen",guiOpen,vararg0<guiOpen>,"bool\0\0\0Return whether the managed Numbers2Notes GUI is open."}
 };
+namespace queries {void bindings(bool);}
 void registerApis(bool add) {
+    queries::bindings(add);
+    audition::bindings(add);
     for(const auto& api:apis) {
         const std::string prefix=add?"":"-";
         reg((prefix+"API_"+api.name).c_str(),reinterpret_cast<void*>(api.function));
@@ -398,6 +406,7 @@ bool apiDraftContext() {
 }
 constexpr const char* playbackSection="N2N_CORE_PLAYBACK_V1";
 n2n::BankBridge playbackBanks;
+#include "queries.hpp"
 bool captureFrame(bool completed) {
     auto input=ext(playbackSection,"request");
     clear(playbackSection,"request");
@@ -882,7 +891,7 @@ void diagnostics() {
 }
 
 enum ActionIndex { Open, Mix, Topline, Close, Start, Quit, Restart, Status,
-                   BindOpen, BindMix, BindTopline, OpenTracks, BindTracks, ToggleGUI, BindToggle, RefreshActions, CustomizeActions, BackupPatterns, RestorePatterns, BackupSongPatterns, RestoreSongPatterns, ActionCount };
+                   BindOpen, BindMix, BindTopline, OpenTracks, BindTracks, ToggleGUI, BindToggle, RefreshActions, CustomizeActions, BackupPatterns, RestorePatterns, BackupSongPatterns, RestoreSongPatterns, RetryTake, CancelTake, ToggleBoost, ClearBoost, ActionCount };
 struct Action { const char* key; const char* description; gaccel_register_t accel{}; int id=0; bool registered=false; };
 Action actions[ActionCount]={
     {"N2NCOREOpenGUI","Numbers2Notes: Open Numbers2Notes"},
@@ -905,7 +914,11 @@ Action actions[ActionCount]={
     {"N2NCOREBackupPatterns","Numbers2Notes: Back Up All Patterns"},
     {"N2NCORERestorePatterns","Numbers2Notes: Restore Pattern Backup"},
     {"N2NCOREBackupSongPatterns","Numbers2Notes: Back Up All Patterns and Chart"},
-    {"N2NCORERestoreSongPatterns","Numbers2Notes: Restore All Patterns and Chart"}
+    {"N2NCORERestoreSongPatterns","Numbers2Notes: Restore All Patterns and Chart"},
+    {"N2NCORERetryTake","Numbers2Notes: Retry Take"},
+    {"N2NCORECancelTake","Numbers2Notes: Cancel Take"},
+    {"N2NCOREToggleBoost","Numbers2Notes: Toggle Boost on selected track"},
+    {"N2NCOREClearBoost","Numbers2Notes: Clear Boost"}
 };
 bool registerActions() {
     for(auto& action:actions) {
@@ -1064,6 +1077,10 @@ bool commandHook(int id,int) {
     for(int i=0;i<ActionCount;++i) if(actions[i].id==id) {
         if(!actionAvailable(i)) return true;
         switch(i) {
+        case RetryTake: audition::retry();break;
+        case CancelTake: audition::cancel();break;
+        case ToggleBoost: audition::toggle();break;
+        case ClearBoost: audition::release();break;
         case Open: if(!apiOpen()) notifyFailure(lastStatus);break;
         case Mix: openMix();break;
         case Topline: openTopline();break;
@@ -1280,6 +1297,7 @@ void poll(double now) {
 
 #include "track_review.hpp"
 void timer() {
+    audition::watch();
     if(drum_sync::dispatching || track_review::running || topline_opener::opening) return;
     action_menu::poll();
     refreshRegistry();

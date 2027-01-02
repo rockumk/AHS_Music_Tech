@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(N2NCore VERSION 0.3.0 LANGUAGES CXX)
+project(N2NCore VERSION 0.4.0 LANGUAGES CXX)
 if(NOT WIN32 AND NOT APPLE)
   message(FATAL_ERROR "Stage 1 targets Windows x64 and macOS only")
 endif()
@@ -54,17 +54,27 @@ install(TARGETS n2n_core LIBRARY DESTINATION UserPlugins RUNTIME DESTINATION Use
 install(FILES
   "${CMAKE_CURRENT_SOURCE_DIR}/../../Scripts/Notes2Numbers/Numbers2Notes.lua"
   "${CMAKE_CURRENT_SOURCE_DIR}/../../Scripts/Notes2Numbers/numbers2notes_gmem.lua"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../Scripts/Notes2Numbers/numbers2notes_drum_sync.lua"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../Scripts/Notes2Numbers/N2N_API.lua"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../Scripts/Notes2Numbers/numbers2notes_edit.lua"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../Scripts/Notes2Numbers/numbers2notes_project_editor.lua"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../Scripts/Notes2Numbers/numbers2notes_project_state.lua"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../Scripts/Notes2Numbers/numbers2notes_colors.lua"
   DESTINATION ReplacementScripts/Notes2Numbers)
+install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/../../Scripts/N2N SoundGrid - Load Directory.lua" DESTINATION ReplacementScripts)
 install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../../Scripts/N2N Factory Actions" DESTINATION ReplacementScripts)
-install(FILES README.md DESTINATION .)
+install(FILES README.md "${CMAKE_CURRENT_SOURCE_DIR}/../../docs/N2N_API.md" DESTINATION .)
 
-install(FILES tests/N2N_Core_Smoke_Test.lua tests/N2N_Registry_V2_Test.lua DESTINATION Tests)
+install(FILES tests/N2N_RC_Check.lua tests/N2N_Core_Smoke_Test.lua tests/N2N_Registry_V2_Test.lua DESTINATION Tests)
 
 # Matched development sequencers. Resource files come from the base installation.
 install(FILES
   "${CMAKE_CURRENT_SOURCE_DIR}/../../Effects/N2N Arp.jsfx"
   "${CMAKE_CURRENT_SOURCE_DIR}/../../Effects/N2N Drum Arranger.jsfx"
   "${CMAKE_CURRENT_SOURCE_DIR}/../../Effects/N2N Step.jsfx"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../Effects/N2N Cell FX.jsfx"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../Effects/N2N SoundGrid.jsfx"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../Effects/N2N Mix Meter.jsfx"
   DESTINATION ReplacementEffects)
 
 install(FILES harmony/DejaVu-LICENSE.txt DESTINATION .)

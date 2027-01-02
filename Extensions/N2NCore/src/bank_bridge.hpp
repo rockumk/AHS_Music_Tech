@@ -11,7 +11,7 @@ class BankBridge {
     using Id=PlaybackPolicy::Id;
     using Ticket=PlaybackPolicy::Ticket;
     static constexpr size_t maxCells=40+4096*3+24997*4+8192*2;
-    struct Snapshot { Id revision; std::string encoded; };
+    struct Snapshot { Id revision; std::string encoded; std::uint64_t fingerprint; };
     std::map<Id,Snapshot> snapshots;
     PlaybackPolicy policy;
     unsigned page=0;
@@ -69,6 +69,15 @@ public:
         return "revision "+std::to_string(i->second.revision)+", "+
                std::to_string(i->second.encoded.size()/16)+" cells";
     }
+    std::uint64_t fingerprint(Id id) const {
+        auto it=snapshots.find(id);
+        return it==snapshots.end()?0:it->second.fingerprint;
+    }
+    std::string pageText(Id id,size_t start,size_t length) const {
+        auto it=snapshots.find(id);
+        return it==snapshots.end() || start>=it->second.encoded.size()
+            ? std::string{} : it->second.encoded.substr(start,length);
+    }
     Id revision(Id id) const {
         auto it=snapshots.find(id);
         return it==snapshots.end()?0:it->second.revision;
@@ -102,7 +111,10 @@ public:
             auto i=snapshots.find(s);
             if(i==snapshots.end() || i->second.encoded!=data){
                 if(staging.session==s)cancel();
-                snapshots.insert_or_assign(s,Snapshot{++sequence,std::move(data)});
+                // Match optional chart labels to the exact validated bank across project opens.
+                std::uint64_t hash=14695981039346656037ULL;
+                for(unsigned char b:data) hash=(hash^b)*1099511628211ULL;
+                snapshots.insert_or_assign(s,Snapshot{++sequence,std::move(data),hash});
             }
             return "ok";
         }

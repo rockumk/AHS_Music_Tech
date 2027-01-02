@@ -1,4 +1,38 @@
-# N2N Core
+# N2N Core 0.4.0-rc.1
+
+The native source for Windows x64 and universal macOS lives in `Extensions/N2NCore`. It includes the Harmony ruler, Retry and Cancel Take, Boost ownership, and the native interfaces used by the Lua chart editor. The matching Lua client is `Scripts/Notes2Numbers/N2N_API.lua` version 0.3.0. See `docs/N2N_API.md` in the repository for API usage.
+
+## Build from the repository root
+
+Use CMake 3.21 or later, Git, and a C++17 toolchain. CMake fetches pinned REAPER SDK and WDL revisions. Keep the directory structure intact so the install step can find the current scripts, effects and documentation.
+
+### Windows x64
+
+Run in a Visual Studio 2022 developer shell with the C++ workload.
+
+```powershell
+cmake -S Extensions/N2NCore -B build/n2n-core -G "Visual Studio 17 2022" -A x64
+cmake --build build/n2n-core --config Release --parallel
+ctest --test-dir build/n2n-core -C Release --output-on-failure
+cmake --install build/n2n-core --config Release --prefix stage
+```
+
+The test extension is `stage/UserPlugins/reaper_n2n_core.dll`.
+
+### macOS
+
+With Xcode Command Line Tools and CMake installed, run `bash mac/build.sh`. The script builds arm64 and x86_64 for macOS 11 or later, runs CTest, verifies both entry points, and ad hoc signs the extension. The ZIP in `out/` contains `UserPlugins/reaper_n2n_core.dylib`. Developer ID signing and notarization are separate release steps.
+
+### Verification and distribution
+
+- Run `lua5.4 tests/chart_edit.lua` from the repository root for chart editing tests. The Mac script runs these when Lua 5.4 is available.
+- For live testing, close REAPER and back up a test profile with the current Numbers2Notes package installed. Replace only the Core binary in its UserPlugins directory. Restart REAPER and run `Extensions/N2NCore/tests/N2N_RC_Check.lua` via Actions. Restore the backup to roll back.
+- The existing **N2N Core with Harmony** GitHub Actions workflow can also be dispatched manually on master.
+- Building leaves the published files in `Extensions/N2NCore/releases/` unchanged. A new release requires separately publishing the binaries and updating the package references in Numbers2Notes.lua. Files under `Development/N2NCore` are historical snapshots.
+
+## Earlier development notes
+
+The following material describes earlier milestones. Use the build and installation steps above for 0.4.0-rc.1.
 
 ## 0.3.0-dev.2 · Harmony integration on LastDayOf26
 
