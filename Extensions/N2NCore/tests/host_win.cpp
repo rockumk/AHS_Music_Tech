@@ -27,7 +27,10 @@ int position(HMENU m,const string& name) {
     }
     return -1;
 }
-bool nativeTest=false;
+bool nativeTest=false,rendering=false;
+double trimDb=0;
+int writes=0,routeCase=0,rev=17;
+
 double *mixPages[512]{},*ecoPages[512]{},**mixView=mixPages,**ecoView=ecoPages;
 double mixBlock[65536]{},mixZero[65536]{},ecoData[128][65536]{};
 double& mixSlot(int i){return mixPages[i>>16][i&65535];}
@@ -98,17 +101,23 @@ void* resolve(const char* key) {
         CHECK(string(name)=="N2N_Ecosystem_RSKennedy");return &ecoView;
     });
     HOST(GetTrackSendInfo_Value,[](MediaTrack*,int,int,const char*){return -1.;});
+    if(k=="TrackFX_SetParam" && !nativeTest) return nullptr;
+    HOST(TrackFX_SetParam,[](MediaTrack* t,int fx,int param,double value){
+        CHECK(t==testTrack(1) && fx==0 && param==13);
+        CHECK(value==1. || value==-9. || value==-15.);
+        ++writes;trimDb=value==1.?0:value;return true;
+    });
     HOST(AddExtensionsMainMenu,[](){return true;});
     HOST(time_precise,[](){return now;});
     HOST(GetResourcePath,[](){return resource.c_str();});
     HOST(GetCurrentProjectInLoadSave,[](){return saving;});
     HOST(MarkProjectDirty,[](ReaProject* p){CHECK(p==active);++dirtyCount;});
-    HOST(EnumProjects,[](int i,char*,int){return i<0 ? active : i<2 ? project(i) : nullptr;});
-    HOST(CountTracks,[](ReaProject* p){return p==project(0)?(nativeTest?2:1):reviewCount;});
+    HOST(EnumProjects,[](int i,char*,int){return i==0x40000000 && rendering ? active : i<0 ? active : i<2 ? project(i) : nullptr;});
+    HOST(CountTracks,[](ReaProject* p){return p==project(0)?(nativeTest?4:1):reviewCount;});
     HOST(GetTrack,[](ReaProject* p,int i){return (p==project(1) || (nativeTest && i))?testTrack(i):reinterpret_cast<MediaTrack*>(&track);});
     HOST(GetTrackGUID,[](MediaTrack* t){return nativeTest && t==testTrack(1)?&ids[2]:reviewCount?reinterpret_cast<GUID*>(t):&ids[0];});
     HOST(GetTrackName,[](MediaTrack*,char* buf,int n){snprintf(buf,n,"%s",reviewCount?"N2N Arp Chord 1":"Test");return true;});
-    HOST(GetProjectStateChangeCount,[](ReaProject*){return 17;});
+    HOST(GetProjectStateChangeCount,[](ReaProject*){return rev;});
     HOST(GetCursorPositionEx,[](ReaProject*){return 12.5;});
     HOST(SetEditCurPos2,[](ReaProject*,double q,bool,bool){CHECK(q==12.5);});
     HOST(Main_OnCommandEx,[](int id,int,ReaProject* p){
@@ -128,9 +137,22 @@ void* resolve(const char* key) {
         if(reviewCount && string(k)=="P_EXT:N2N:ID") strcpy_s(s,32,reviewRoles[trackNumber(t)].c_str());
         return true;
     });
-    HOST(GetParentTrack,[](MediaTrack*)->MediaTrack*{return nullptr;});
-    HOST(GetTrackNumSends,[](MediaTrack* t,int){return t==testTrack(0)?int(destinations.size()):0;});
-    HOST(GetSetTrackSendInfo,[](MediaTrack*,int,int i,const char*,void*)->void*{return destinations.at(i);});
+    HOST(GetParentTrack,[](MediaTrack* t)->MediaTrack*{
+        if(routeCase==3 && t==reinterpret_cast<MediaTrack*>(&track)) return testTrack(1);
+        if(routeCase==4 && (t==testTrack(1) || t==reinterpret_cast<MediaTrack*>(&track))) return testTrack(2);
+        return nullptr;});
+    HOST(GetTrackNumSends,[](MediaTrack* t,int cat){
+        if(nativeTest && cat==0) {
+            if(routeCase==1 || routeCase==2) return int(t==testTrack(2) || t==(routeCase==1?testTrack(1):reinterpret_cast<MediaTrack*>(&track)));
+            if(routeCase==5) return int(t==testTrack(2) || t==testTrack(3));
+        }
+        return t==testTrack(0)?int(destinations.size()):0;});
+    HOST(GetSetTrackSendInfo,[](MediaTrack* t,int,int i,const char*,void*)->void*{
+        if(nativeTest) {
+            if(routeCase==5) return t==testTrack(2)?testTrack(3):testTrack(2);
+            return t==testTrack(2)?(routeCase==1?reinterpret_cast<MediaTrack*>(&track):testTrack(1)):testTrack(2);
+        }
+        return destinations.at(i);});
     HOST(CreateTrackSend,[](MediaTrack* t,MediaTrack* dst){
         CHECK(t==testTrack(0) && routeDepth==1 && playing==0);
         ++addedRoutes;destinations.push_back(dst);return int(destinations.size()-1);
@@ -163,9 +185,9 @@ void* resolve(const char* key) {
         CHECK(fx==3 && mode==(floatingFX?2:0));++hiddenLauncher;
     });
     HOST(TrackFX_GetInstrument,[](MediaTrack*){return -1;});
-    HOST(TrackFX_GetCount,[](MediaTrack* t){return nativeTest && t==testTrack(1)?1:reviewCount?0:4;});
-    HOST(TrackFX_GetFXGUID,[](MediaTrack*,int i){return &ids[i+1];});
-    HOST(TrackFX_GetNumParams,[](MediaTrack*,int){return 12;});
+    HOST(TrackFX_GetCount,[](MediaTrack* t){return nativeTest && t==testTrack(1)?2:nativeTest && (t==testTrack(2)||t==testTrack(3))?0:reviewCount?0:4;});
+    HOST(TrackFX_GetFXGUID,[](MediaTrack* t,int i){return nativeTest && t==testTrack(1)?&reviewIds[i]:&ids[i+1];});
+    HOST(TrackFX_GetNumParams,[](MediaTrack* t,int){return nativeTest && t==testTrack(1)?16:12;});
     HOST(TrackFX_GetFormattedParamValue,[](MediaTrack*,int i,int p,char* buf,int n){
         CHECK(i==1 && p==9);
         snprintf(buf,n,"%s",drumMap.c_str());return true;
@@ -175,14 +197,14 @@ void* resolve(const char* key) {
     });
     HOST(TrackFX_GetParam,[](MediaTrack*,int i,int p,double*,double*){CHECK(p==4);return double(i==2?slot:i+1);});
     HOST(TrackFX_GetParamName,[](MediaTrack* t,int i,int p,char* s,int n){
-        if(nativeTest && t==testTrack(1)){snprintf(s,n,"Drive (dB)");return true;}
+        if(nativeTest && t==testTrack(1)){snprintf(s,n,"%s",p==13?"Boost Trim (dB)":"Drive (dB)");return true;}
         CHECK(p==4);snprintf(s,n,"%s",i==3?"N2N/1/keys/1.2/sections":"Instance ID");return true;
     });
-    HOST(TrackFX_GetFXName,[](MediaTrack* t,int i,char* s,int n){if(nativeTest && t==testTrack(1)){snprintf(s,n,"JS: N2N Mix Meter");return true;} if(i==3 && !drumPlugin.empty()) snprintf(s,n,"%s",drumPlugin.c_str());
+    HOST(TrackFX_GetFXName,[](MediaTrack* t,int i,char* s,int n){if(nativeTest && t==testTrack(1)){snprintf(s,n,"%s",i==0?"JS: N2N Mix Meter":"JS: Other");return true;} if(i==3 && !drumPlugin.empty()) snprintf(s,n,"%s",drumPlugin.c_str());
         else snprintf(s,n,"JS: %s",names[i]);
         return true;});
     HOST(TrackFX_GetNamedConfigParm,[](MediaTrack* t,int i,const char*,char* s,int n){
-        if(nativeTest && t==testTrack(1)){snprintf(s,n,"Effects/N2N Mix Meter.jsfx");return true;}
+        if(nativeTest && t==testTrack(1)){snprintf(s,n,"%s",i==0?"Effects/N2N Mix Meter.jsfx":"other.jsfx");return true;}
         snprintf(s,n,"AHS/Effects/%s.jsfx",names[i]);return true;
     });
     HOST(GetExtState,[](const char* s,const char* k){return values[string(s)+"/"+k].c_str();});
@@ -269,7 +291,7 @@ int main(int argc,char** argv) {
     if(!baseline){
         for(auto k:{"GetVersion","GetCapabilities","QueryContextV1","ReadRenderPageV1"})
             CHECK(hooks.count(string("API_N2N_")+k) && hooks.count(string("APIvararg_N2N_")+k));
-        CHECK(string(reinterpret_cast<const char*(*)()>(hooks.at("API_N2N_GetVersion"))())=="0.4.0-rc.2");
+        CHECK(string(reinterpret_cast<const char*(*)()>(hooks.at("API_N2N_GetVersion"))())=="0.4.0-rc.3");
         auto capabilities=reinterpret_cast<const char*(*)()>(hooks.at("API_N2N_GetCapabilities"));
         CHECK((string(capabilities()).find("chart-history-v1")!=string::npos)==!limited);
         CHECK(!api("RetryTake") && !api("CancelTake") && !discards);
@@ -280,7 +302,7 @@ int main(int argc,char** argv) {
         switchTake=true;playing=5;
         for(auto k:{"GetVersion","GetCapabilities","QueryContextV1","ReadRenderPageV1"})
             CHECK(hooks.count(string("API_N2N_")+k) && hooks.count(string("APIvararg_N2N_")+k));
-        CHECK(string(reinterpret_cast<const char*(*)()>(hooks.at("API_N2N_GetVersion"))())=="0.4.0-rc.2");
+        CHECK(string(reinterpret_cast<const char*(*)()>(hooks.at("API_N2N_GetVersion"))())=="0.4.0-rc.3");
         CHECK(!api("RetryTake") && discards==3 && restarts==1);
         active=project(0);switchTake=false;
         auto pulse=reinterpret_cast<MediaTrack*(*)(MediaTrack*,int)>(hooks.at("API_N2N_BoostPulseV1"));
@@ -290,34 +312,37 @@ int main(int argc,char** argv) {
             auto boost=reinterpret_cast<bool(*)(MediaTrack*)>(hooks.at("API_N2N_BoostTrack"));
             auto current=reinterpret_cast<MediaTrack*(*)()>(hooks.at("API_N2N_GetBoostedTrack"));
             CHECK(boost(source) && current()==source && !launches);
-            constexpr int a=800008;
-            mixSlot(a)=82;mixSlot(a+1)=0;mixSlot(a+6)=82;
-            auto frame=[&](){now+=.04;mixSlot(a+2)=now+120;timer();};
-            playing=1;frame();frame();
-            CHECK(mixSlot(a+3)==82 && mixSlot(a+7)==9 && !mixSlot(800003) && !launches);
-            mixSlot(839000)=1;mixSlot(839001)=now;mixSlot(a+5)=.355;frame();
-            CHECK(mixSlot(a+7)==15 && mixSlot(839005)==1);
-            playing=0;frame();CHECK(current()==source);
-            playing=5;frame();CHECK(!current() && !mixSlot(a+3));
-            playing=1;CHECK(boost(source));frame();
-            mixSlot(0)=1;frame();CHECK(!current() && !mixSlot(a+3));mixSlot(0)=0;
-            CHECK(boost(source));frame();now+=.24;timer();CHECK(!mixSlot(a+3));
-            frame();CHECK(mixSlot(a+3)==82);
-            CHECK(api("ClearBoost") && !mixSlot(a+3));
+            reviewIds[0].Data1=9801;reviewIds[1].Data1=9802;
+            auto frame=[&](){now+=.04;timer();};
+            auto strong=reinterpret_cast<bool(*)(bool)>(hooks.at("API_N2N_BoostStrong"));
+            playing=1;frame();frame();CHECK(trimDb==-9 && writes==1 && !launches);
+            CHECK(strong(true));frame();CHECK(trimDb==-15);
+            for(int i=1;i<=5;i++) {
+                routeCase=i;++rev;frame();
+                CHECK(trimDb==(i<=3?0:-15));
+            }
+            routeCase=0;++rev;
+            playing=0;frame();CHECK(current()==source && trimDb==0);
+            playing=1;frame();CHECK(trimDb==-15);
+            playing=5;frame();CHECK(!current() && !trimDb);
+            playing=1;CHECK(boost(source));frame();CHECK(trimDb==-9);
+            rendering=true;frame();CHECK(!current() && !trimDb);rendering=false;
+            CHECK(boost(source));frame();CHECK(trimDb==-9);
+            CHECK(api("ClearBoost") && !trimDb);
             focusedFX=0;focusItem=-1;focusFlags=0;
             int b=4300032,q=8330001;
             ecoSlot(8330000)=ecoSlot(q)=44;ecoSlot(q+1)=ecoSlot(b+1)=ecoSlot(8000001)=11;
             ecoSlot(q+2)=ecoSlot(b+3)=1;ecoSlot(q+3)=ecoSlot(b+6)=23;
             ecoSlot(q+4)=ecoSlot(b)=ecoSlot(b+5)=24;ecoSlot(q+6)=now;ecoSlot(q+7)=1;
-            frame();CHECK(current()==source && mixSlot(a+3)==82);
-            focusedFX=-1;frame();CHECK(!current() && !mixSlot(a+3) && !launches);
+            frame();CHECK(current()==source && trimDb==-9);
+            focusedFX=-1;frame();CHECK(!current() && !trimDb && !launches);
             CHECK(ecoSlot(8334108)==now);
             focusedFX=0;ecoSlot(8330000)=ecoSlot(8334100)=45;
             ecoSlot(8334102)=ecoSlot(8334103)=ecoSlot(8334104)=1;
             ecoSlot(8334106)=now;ecoSlot(8334107)=2;
-            frame();CHECK(current()==source && mixSlot(a+3)==82 && !launches);
-            ecoSlot(8334100)=0;frame();CHECK(!current() && !mixSlot(a+3));
-            puts("PASS native Boost with no scripts, depth, timeout, stop, recording, analysis, sequencer and focus");
+            frame();CHECK(current()==source && trimDb==-9 && !launches);
+            ecoSlot(8334100)=0;frame();CHECK(!current() && !trimDb);
+            puts("PASS native Boost with no scripts, depth, routing, stop, recording, render, sequencer and focus");
             entry(lib,nullptr);FreeLibrary(lib);fs::remove_all(temp);return 0;
         }
         CHECK(!pulse(source,11) && pulse(source,12)==source);
@@ -331,7 +356,7 @@ int main(int argc,char** argv) {
     AppendMenuA(popup,MF_STRING|MF_GRAYED,1234,"Unrelated");
     menu("Main extensions",popup,0);
     auto root=GetSubMenu(popup,1);CHECK(root);
-    CHECK(position(root,"N2N Core Version 0.4.0-rc.2")==position(root,"System Status / Diagnostics")+1);
+    CHECK(position(root,"N2N Core Version 0.4.0-rc.3")==position(root,"System Status / Diagnostics")+1);
     auto enabled=[&](const string& suffix) {
         auto state=GetMenuState(root,commands.at("N2NCORE"+suffix),MF_BYCOMMAND);
         CHECK(state!=UINT(-1));return !(state&(MF_GRAYED|MF_DISABLED));
