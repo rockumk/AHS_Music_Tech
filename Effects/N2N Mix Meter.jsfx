@@ -1,6 +1,6 @@
 desc:N2N Mix Meter (Mix Stage)
-version: 0.2.3
-changelog: Report applied Boost gain and support temporary 15 dB attenuation from Topline.
+version: 0.2.4
+changelog: Show actual temporary Boost attenuation separately from mix gain.
 author: Rock Kennedy
 about:
   Stereo K-weighted gated energy measurement and gain control.
@@ -376,6 +376,9 @@ gfx_set(0.85,0.85,0.85,1);gfx_setfont(1,"Arial",20,'b');
 gfx_x=18;gfx_y=12;gfx_drawstr("N2N Mix Stage");
 gfx_setfont(2,"Arial",15);
 gfx_x=18;gfx_y=45;gfx_printf("Mix gain: %+.2f dB",slider1);
+boost_gain<.98 ? gfx_set(.4,1,.62,1);
+gfx_x=225;gfx_y=45;gfx_printf("Boost trim: %+.1f dB",8.685889638*log(max(.00001,boost_gain)));
+gfx_set(.85,.85,.85,1);
 gfx_x=18;gfx_y=68;gfx_printf("Enhancement: %s",slider4>0.5 ? "ON" : "OFF");
 gfx_x=18;gfx_y=91;gfx_printf("Drive: %+.2f dB   Trim: %+.2f dB",slider5,slider12);
 gfx_x=18;gfx_y=114;gfx_printf("Saturation: %.0f%%   Clip: %s   Limit: %s",slider7,slider8>0.5?"ON":"OFF",slider10>0.5?"ON":"OFF");
