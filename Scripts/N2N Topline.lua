@@ -1,7 +1,9 @@
 -- @description N2N Topline
--- @version 6.2.3
+-- @version 6.3.0
 -- @author Rock Kennedy and Gemini 4 Hydrogen (which did an absolutely fabulous job of transforming the vision into solid Lua code)
 -- @changelog
+--   + Add resolution hints, Zoom All, Zoom Selection and temporary output Boost.
+--   + Darken chromatic harmony and add borderless, edge-to-edge Mid None.
 --   + Follow N2N Ruler Control and earlier Ruler Display instances.
 --   + Read chord symbols and display choices directly from the N2N Harmony item.
 --   + Share pitch, section, transport and selection colors with Numbers2Notes.
@@ -151,6 +153,8 @@ do
   local loadColors=dir and loadfile(dir.."Notes2Numbers/numbers2notes_colors.lua")
   local palette=loadColors and loadColors()
   CONFIG.accents={}
+  local guides=palette and palette.guides or {diatonic=375,chromatic=575}
+  CONFIG.chromatic_factor=guides.diatonic/guides.chromatic
   if palette then
     CONFIG.sectionRGB=palette.sectionRGB
     for _,def in pairs(CONFIG.step_definitions) do
@@ -165,17 +169,22 @@ end
 local STEP_COLORS = {}
 for s = 0, 11 do STEP_COLORS[s] = { active = hex_to_rgb(CONFIG.step_definitions[s].hex) } end
 
+function CONFIG.guide_color(step)
+  local c=STEP_COLORS[step].active
+  if CONFIG.step_definitions[step].diatonic then return c end
+  return mix_rgb({0,0,0},c,CONFIG.chromatic_factor)
+end
 local function get_step_colors(rel_step)
   local active, is_dia = STEP_COLORS[rel_step].active, CONFIG.step_definitions[rel_step].diatonic
   if CONFIG.dark_mode then
     local base = { 0.11, 0.12, 0.15 }
-    return { active=active, bg=mix_rgb(base,active,0.14), harmony=mix_rgb(base,active,0.34),
-      harmony_dash=is_dia and mix_rgb(base,active,0.80) or mix_rgb(active,{0.92,0.94,0.98},0.58),
+    return { active=active, bg=mix_rgb(base,active,0.14), harmony=mix_rgb(base,CONFIG.guide_color(rel_step),0.34),
+      harmony_dash=is_dia and mix_rgb(base,active,0.80) or mix_rgb(base,active,0.62),
       key_mid=mix_rgb(base,active,0.42), key_bright=mix_rgb(base,active,0.86) }
   else
     local white = { 0.99, 0.99, 0.99 }
-    return { active=active, bg=mix_rgb(white,active,0.11), harmony=mix_rgb(white,active,0.30),
-      harmony_dash=is_dia and mix_rgb(white,active,0.65) or mix_rgb(active,{0.98,0.98,0.99},0.54),
+    return { active=active, bg=mix_rgb(white,active,0.11), harmony=mix_rgb(white,CONFIG.guide_color(rel_step),is_dia and 0.30 or 0.51),
+      harmony_dash=is_dia and mix_rgb(white,active,0.65) or mix_rgb(white,CONFIG.guide_color(rel_step),0.80),
       key_mid=mix_rgb(white,active,0.40), key_bright=mix_rgb(white,active,0.88) }
   end
 end
@@ -197,7 +206,7 @@ local state = {
   nns_chart_items={}, letter_chart_items={}, has_nns_chart=false, has_letter_chart=false, chord_lane_h=24, last_chart_poll=0,
   view_mode="diatonic", tonic_pc=0, mode_idx=1, sync_key_from_gmem=true,
   gmem_tonic_pc=0, gmem_modal_center=0, gmem_has_key=false,
-  in_scale_h=39, harmony_border_style="dotted",
+  in_scale_h=39, resolution_hints=true, harmony_border_style="dotted",
   harm_h_frac=0.98, harm_pad_l=0, harm_pad_r=0, harm_round=4,
   note_h_frac=0.74, note_pad_l=0, note_pad_r=-1, note_round_frac=0,
 
@@ -251,7 +260,7 @@ function state.load_session_view()
   local a,b,c,d=reaper.GetExtState(EXT_GLOBAL_SEC,state.view_key()):match("^(%S+) (%S+) (%S+) (%S+)$")
   a,b,c,d=tonumber(a),tonumber(b),tonumber(c),tonumber(d)
   if a and b and c and d then
-    state.px_per_qn=clamp(a,20,480);state.v_scale=clamp(b,.45,3)
+    state.px_per_qn=clamp(a,0.015625,480);state.v_scale=clamp(b,.45,3)
     state.scroll_x_qn=math.max(0,c);state.scroll_y_px=math.max(0,d);state.has_saved_view=true
   end
 end
@@ -262,7 +271,7 @@ local function save_global_prefs()
   s("use_frameless", state.use_frameless and "1" or "0"); s("phrase_paste_mode", state.phrase_paste_mode)
   s("loupe_size_pct_v2", state.loupe_size_pct); s("show_vel_lane", state.show_vel_lane and "1" or "0"); s("show_drawer", state.show_drawer and "1" or "0")
   s("lane_mode", state.lane_mode); s("lane_cc_num", state.lane_cc_num)
-  s("harmony_border_style", state.harmony_border_style); s("grid_idx", state.grid_idx)
+  s("resolution_hints",state.resolution_hints and "1" or "0"); s("harmony_border_style", state.harmony_border_style); s("grid_idx", state.grid_idx)
   s("triplet", state.triplet and "1" or "0"); s("snap", state.snap and "1" or "0")
   s("mpe_release_tail_ms", state.mpe_release_tail_ms); s("in_scale_h", state.in_scale_h)
   s("harm_h_frac", state.harm_h_frac); s("harm_pad_l", state.harm_pad_l)
@@ -291,7 +300,8 @@ local function load_global_prefs()
   if g("show_drawer")=="1" then state.show_drawer=true end
   local lm = g("lane_mode"); if lm=="velocity" or lm=="cc" or lm=="pc" then state.lane_mode=lm end
   local lcc = tonumber(g("lane_cc_num")); if lcc and lcc>=0 and lcc<=127 then state.lane_cc_num=math.floor(lcc) end
-  if g("harmony_border_style")=="solid" or g("harmony_border_style")=="dotted" then state.harmony_border_style=g("harmony_border_style") end
+  state.resolution_hints=g("resolution_hints")~="0"
+  if g("harmony_border_style")=="none" or g("harmony_border_style")=="solid" or g("harmony_border_style")=="dotted" then state.harmony_border_style=g("harmony_border_style") end
   local gi=tonumber(g("grid_idx")); if gi and gi>=1 and gi<=#CONFIG.grid_options then state.grid_idx=math.floor(gi) end
   if g("triplet")=="1" then state.triplet=true end; if g("snap")=="0" then state.snap=false end
   local rt=tonumber(g("mpe_release_tail_ms")); if rt and rt>=50 and rt<=5000 then state.mpe_release_tail_ms=math.floor(rt) end
@@ -314,7 +324,7 @@ local function load_global_prefs()
   local wx, wy, ww, wh = tonumber(g(window_prefix .. "win_x")), tonumber(g(window_prefix .. "win_y")), tonumber(g(window_prefix .. "win_w")), tonumber(g(window_prefix .. "win_h"))
   if g(window_prefix .. "win_pos_v3") == "1" and wx and wy then state.win_x, state.win_y = math.floor(wx), math.floor(wy); state.has_saved_win_pos = true end
   if ww and wh then state.win_w, state.win_h = math.max(MIN_WIN_W, math.floor(ww)), math.max(MIN_WIN_H, math.floor(wh)) end
-  state.px_per_qn=clamp(tonumber(g("px_per_qn")) or state.px_per_qn,20,480)
+  state.px_per_qn=clamp(tonumber(g("px_per_qn")) or state.px_per_qn,0.015625,480)
   state.v_scale=clamp(tonumber(g("v_scale")) or state.v_scale,0.45,3.0)
   local function rm(k, d) local v=g(k); return (v and v~="") and v or d end
   state.wheel_mods.v_scroll=rm("mod_vscroll","Shift"); state.wheel_mods.h_scroll=rm("mod_hscroll","None")
@@ -388,7 +398,7 @@ local function load_project_state()
   if data.harmony_source then state.harmony_source=data.harmony_source end; if data.clip_guides then state.clip_guides=data.clip_guides end; state.harmony_track_guid=data.harmony_track_guid or ""
   if data.scroll_x_qn then state.scroll_x_qn=data.scroll_x_qn; state.has_saved_view=true end
   if data.scroll_y_px then state.scroll_y_px=data.scroll_y_px; state.has_saved_view=true end
-  if data.px_per_qn then state.px_per_qn=clamp(data.px_per_qn,20,480) end; if data.v_scale then state.v_scale=clamp(data.v_scale,0.45,3.0) end
+  if data.px_per_qn then state.px_per_qn=clamp(data.px_per_qn,0.015625,480) end; if data.v_scale then state.v_scale=clamp(data.v_scale,0.45,3.0) end
   state.sections={}
   if data.sections then for _, s in ipairs(data.sections) do
     table.insert(state.sections,{uid=s.uid,markrgn_num=s.markrgn_num,name=s.name or "Section",start_qn=s.start_qn or 0,end_qn=s.end_qn or 16,
@@ -1379,7 +1389,7 @@ do
   local function color(s)
     local accidental,n=s:gsub("♭","b"):gsub("♯","#"):match("^%s*([b#]?)([1-7])")
     if not n then return {0.34,0.36,0.39} end
-    return STEP_COLORS[(roots[tonumber(n)]+(accidental=="b" and -1 or accidental=="#" and 1 or 0))%12].active
+    return CONFIG.guide_color((roots[tonumber(n)]+(accidental=="b" and -1 or accidental=="#" and 1 or 0))%12)
   end
   local function label(hex,slot)
     local offset=slot*96
@@ -1479,7 +1489,33 @@ local function apply_auto_arm_if_enabled(tr)
   reaper.SetMediaTrackInfo_Value(tr, "I_RECMON", 1); reaper.SetMediaTrackInfo_Value(tr, "I_RECARM", 1)
 end
 
+-- Boost belongs to the actual output, including when auditioning the hidden draft.
+function state.boost_owner()
+  if reaper.N2N_GetBoostedTrack then return reaper.N2N_GetBoostedTrack() end
+end
+function state.release_boost()
+  if state.owned_boost and state.boost_owner()==state.owned_boost and reaper.N2N_ClearBoost then
+    reaper.N2N_ClearBoost()
+  end
+  state.owned_boost=nil
+end
+function state.toggle_boost()
+  local t=state.output_track
+  if not (reaper.N2N_BoostTrack and reaper.N2N_GetBoostedTrack and reaper.N2N_ClearBoost) then
+    state.status_msg="Boost needs N2N Core 0.4.0-rc.1 or later. Restart REAPER after updating."
+  elseif not t or not reaper.ValidatePtr2(owner_project,t,"MediaTrack*") then
+    state.status_msg="Choose a Topline output track before using Boost."
+  elseif state.boost_owner()==t then
+    reaper.N2N_ClearBoost(); state.owned_boost=nil; state.status_msg="Boost off"
+  elseif (reaper.GetPlayState()&4)~=0 then
+    state.status_msg="Boost is unavailable while recording."
+  elseif reaper.N2N_BoostTrack(t) then
+    state.owned_boost=t
+    state.status_msg="Boost on. Other eligible Mix Meter tracks play 9 dB lower."
+  else state.status_msg="Boost unavailable. Check Numbers2Notes and the output track." end
+end
 local function select_output_track(tr)
+  if tr~=state.output_track then state.release_boost() end
   if state.stop_preview_notes then state.stop_preview_notes() end
   if tr and reaper.ValidatePtr2(0, tr, "MediaTrack*") then local _, tn = reaper.GetTrackName(tr); if tn == HIDDEN_TRACK_NAME then return end end
   if not tr or not reaper.ValidatePtr2(0, tr, "MediaTrack*") then
@@ -1633,6 +1669,7 @@ end
 local function on_script_exit()
   if hub_exited then return end
   hub_exited=true
+  state.release_boost()
   if state.live_record and state.finish_live_record then
     if reaper.EnumProjects(-1,"")==owner_project then reaper.OnStopButton() end
     state.finish_live_record()
@@ -1987,7 +2024,7 @@ function state.capture_piano(pitch)
     local sec=find_section_at_qn(old.qn)
     push_undo()
     state.notes[#state.notes+1]=make_default_note({id=state.next_note_id,start_qn=old.qn,end_qn=math.max(old.qn+0.015625,q),pitch=old.pitch,vel=old.vel,section_uid=sec and sec.uid or state.selected_section_uid})
-    state.invalidate_note_index(); state.next_note_id=state.next_note_id+1; state.piano_capture=nil
+    state.hint_note=state.notes[#state.notes]; state.invalidate_note_index(); state.next_note_id=state.next_note_id+1; state.piano_capture=nil
     compute_section_overflows()
     if rec then state.piano_capture_dirty=true; save_project_state()
     else state.piano_capture_dirty=nil; sync_section_clips() end
@@ -2348,8 +2385,8 @@ end
 
 function state.update_toolbar_layout()
   -- Leave room for the right-aligned Preferences button at every supported width.
-  local leading = 844 + (state.snap and 72 or 100)
-  local trailing = 212
+  local leading = 844 + 64 + (state.snap and 72 or 100)
+  local trailing = 212 + 84 + 122 + 72
   for _, sec in ipairs(state.sections) do if sec.deleted then trailing=trailing+84; break end end
   local limit = gfx.w - 98
   state.toolbar_wrap_nudge = leading + 242 > limit
@@ -2369,6 +2406,9 @@ local function draw_toolbar()
   register_btn("out_track",x,y,114,h,"Outputs",state.output_track~=nil,function(bx,by,bw,bh)
     state.open_outputs_menu(bx,by,bw,bh)
   end); x=x+118
+  local owner=state.boost_owner()
+  if state.owned_boost and owner~=state.owned_boost then state.owned_boost=nil end
+  register_btn("boost",x,y,60,h,"Boost",owner~=nil and owner==state.output_track,state.toggle_boost,{1,.40,.04}); x=x+64
   register_btn("open_instrument", x, y, 116, h, "Open Instrument", false, state.open_instrument); x=x+120
 
   local cm_lbl, cm_col, cm_act = "Commit", nil, false
@@ -2438,6 +2478,13 @@ local function draw_toolbar()
   register_btn("autoscroll_btn", x, y, 74, h, "AutoScroll", state.auto_scroll, function() state.auto_scroll = not state.auto_scroll; save_global_prefs() end); x = x + 78
   register_btn("clear_sel_btn", x, y, 66, h, "Clear Sel", false, function() deselect_all(); state.status_msg = "Selection cleared" end); x = x + 70
 
+  register_btn("zoom_all",x,y,80,h,"Zoom All",false,function() state.zoom_fit(false) end); x=x+84
+  register_btn("zoom_selection",x,y,118,h,"Zoom Selection",false,function() state.zoom_fit(true) end); x=x+122
+  register_btn("resolution",x,y,68,h,"Hints",state.resolution_hints,function()
+    state.resolution_hints=not state.resolution_hints
+    state.status_msg=state.resolution_hints and "Resolution hints on" or "Resolution hints off"
+    save_global_prefs()
+  end); x=x+72
   local deleted_secs = {}; for _, s in ipairs(state.sections) do if s.deleted then table.insert(deleted_secs, s) end end
   if #deleted_secs > 0 then
     register_btn("orphan_btn", x, y, 80, h, "Orphan(" .. #deleted_secs .. ")", true, function(bx, by, bw, bh)
@@ -2588,9 +2635,13 @@ local function draw_ruler(canvas_w)
   set_col(bg); gfx.rect(state.keyboard_w, ry, right_x - state.keyboard_w, state.ruler_h, 1)
   if state.selected_phrase then local psx, pex = math.max(state.keyboard_w, qn_to_screen_x(state.selected_phrase.start_qn)), math.min(right_x, qn_to_screen_x(state.selected_phrase.end_qn)); if pex > psx then set_col({0.95,0.78,0.18}, 0.28); gfx.rect(psx, ry, pex-psx, state.ruler_h, 1) end end
   gfx.setfont(1, "Segoe UI", 13)
-  for qn = math.max(0, math.floor(state.scroll_x_qn)), math.ceil(screen_x_to_qn(right_x) + 1) do
+  local stride=state.px_per_qn>=10 and 1 or 4
+  while stride*state.px_per_qn<10 do stride=stride*2 end
+  local labels=4
+  while labels*state.px_per_qn<42 do labels=labels*2 end
+  for qn = math.max(0, math.floor(state.scroll_x_qn/stride)*stride), math.ceil(screen_x_to_qn(right_x) + 1),stride do
     local sx = qn_to_screen_x(qn)
-    if sx >= state.keyboard_w and sx <= right_x then local is_bar = (qn % 4 == 0); set_col(txt, is_bar and 0.9 or 0.45); gfx.line(sx, ry + (is_bar and 3 or 12), sx, ry + state.ruler_h); if is_bar then gfx.x, gfx.y = sx + 5, ry + 2; gfx.drawstr(tostring(math.floor(qn / 4) + 1)) end end
+    if sx >= state.keyboard_w and sx <= right_x then local is_bar = (qn % 4 == 0); set_col(txt, is_bar and 0.9 or 0.45); gfx.line(sx, ry + (is_bar and 3 or 12), sx, ry + state.ruler_h); if is_bar and qn%labels==0 then gfx.x, gfx.y = sx + 5, ry + 2; gfx.drawstr(tostring(math.floor(qn / 4) + 1)) end end
   end
   set_col(bg); gfx.rect(0, ry, state.keyboard_w, state.ruler_h, 1)
   set_col(txt, 0.85); draw_text_left("Pitch", 12, ry, 70, state.ruler_h); draw_text_right("NNS", 12, ry, state.keyboard_w - 24, state.ruler_h)
@@ -2616,6 +2667,11 @@ local function draw_harmony_span_block(cx, hy, cw, h_vis, cols, top_area, grid_b
   local cy1, cy2 = math.max(top_area, hy), math.min(grid_bottom_y - 1, hy + h_vis); if cy2 <= cy1 + 2 then return end
   local rx, ry = math.floor(cx + 0.5), math.floor(cy1 + 0.5)
   local rw, rh = math.max(1, math.floor(cw + 0.5)), math.max(1, math.floor((cy2 - cy1) + 0.5))
+  if state.harmony_border_style=="none" then
+    set_col(cols.harmony,0.88)
+    gfx.rect(rx,ry,math.max(1,math.floor(cx+cw+.5)-rx),rh,1)
+    return
+  end
   local hr = math.floor(clamp(state.harm_round or 0, 0, 16) + 0.5)
   if hr <= 1 then
     set_col(cols.harmony, 0.88); gfx.rect(rx, ry, rw, rh, 1)
@@ -2669,13 +2725,130 @@ local function compute_bass_segments(guide_list, view_start_qn, view_end_qn)
   return segs
 end
 
+-- Thin visual grid lines in overview without changing note snapping.
+function state.draw_grid_spacing(pixels)
+  local q=get_grid_qn()
+  if q*pixels<3 then q=1; while q*pixels<3 do q=q*2 end end
+  return q
+end
+-- Resolution hints are transient. The note object follows mouse edits and
+-- expires on replacement, deletion or reload. No MIDI events are generated.
+function state.resolution_targets(n,source)
+  local pitch=n.pitch
+  local q=math.max(n.start_qn,n.end_qn-.00001)
+  local chord,landing={},{}
+  local function collect(g,exclude)
+    local pc=g.pc
+    if not pc then return end
+    if g.start_qn<=q and q<g.end_qn then chord[pc]=not exclude end
+    if g.start_qn<=n.end_qn and n.end_qn<g.end_qn then landing[pc]=not exclude end
+  end
+  if source then
+    for _,g in ipairs(source) do collect(g,false) end
+  elseif state.harmony_source=="triad_1" then
+    for _,d in ipairs({0,4,7}) do local k=(state.tonic_pc+d)%12; chord[k]=true; landing[k]=true end
+  end
+  for _,g in ipairs(state.harmony_exclusions) do collect(g,true) end
+  for _,g in ipairs(state.manual_harmony_notes) do collect(g,false) end
+  local count=0
+  for pc=0,11 do if chord[pc] then count=count+1 end end
+  if count<2 then return end
+  local pc,degree=pitch%12,get_rel_step(pitch)
+  local function usable(p) return p>=0 and p<=127 end
+  local function down()
+    for d=1,2 do
+      local p=pitch-d
+      if usable(p) and landing[p%12] and not chord[p%12] then return p end
+    end
+    for d=1,2 do
+      local p=pitch-d
+      if usable(p) and is_pitch_diatonic(p) then return p end
+    end
+  end
+  if chord[pc] then
+    -- A complete dominant seventh also identifies these tendencies in
+    -- imported MIDI, even when there is no Nashville label.
+    if count==4 then
+      for root=0,11 do
+        if chord[root] and chord[(root+4)%12] and chord[(root+7)%12] and chord[(root+10)%12] then
+          if pc==(root+10)%12 then return down() end
+          if pc==(root+4)%12 and usable(pitch+1) then return pitch+1 end
+        end
+      end
+    end
+    -- A seventh is a chord member with a downward tendency. Confirm its
+    -- root from the Nashville row so inversions and slash bass are safe.
+    if state.harmony_source=="gmem" then
+      for _,it in ipairs(state.nns_chart_items) do
+        if it.start_qn<=q and q<it.end_qn then
+          local acc,num,suffix=it.text:gsub("♭","b"):gsub("♯","#"):match("^%s*([b#]?)([1-7])([^/]*)")
+          if num then
+            local root=(state.tonic_pc+({0,2,4,5,7,9,11})[tonumber(num)]+(acc=="b" and -1 or acc=="#" and 1 or 0))%12
+            local interval=(pc-root)%12
+            if chord[root] and (interval==10 or interval==11 or (interval==9 and suffix:find("dim7",1,true))) and
+              (suffix:find("[79]") or suffix:find("11") or suffix:find("13") or suffix:find("⁷",1,true)) then
+              return down()
+            end
+          end
+          break
+        end
+      end
+    end
+    return
+  end
+  if degree==11 and usable(pitch+1) then return pitch+1 end
+  local best,second,score,runner=nil,nil,-1,-1
+  for _,step in ipairs({-1,1,-2,2}) do
+    local p=pitch+step
+    if usable(p) and (landing[p%12] or chord[p%12]) then
+      local weight=(landing[p%12] and 4 or 0)+(math.abs(step)==1 and 2 or 1)
+      if degree==5 and step==-1 then weight=weight+3 end
+      if weight>score then second,runner,best,score=best,score,p,weight
+      elseif weight>runner then second,runner=p,weight end
+    end
+  end
+  if not best and degree==5 then return down() end
+  return best,second
+end
+
+function state.draw_resolution(opts,source)
+  local n=state.hint_note
+  if not state.resolution_hints or not n or n.muted then return end
+  if get_note_by_id(n.id)~=n then state.hint_note=nil; return end
+  local first=math.max(opts.left_x,opts.qn_to_x(n.end_qn))
+  local last=opts.right_x
+  if first>=last then return end
+  for _,other in ipairs(state.notes) do
+    if other~=n and not other.muted and other.start_qn>n.start_qn+.00001 then
+      last=math.min(last,opts.qn_to_x(other.start_qn))
+    end
+  end
+  if last<=first then return end
+  local p1,p2=state.resolution_targets(n,source)
+  local function glow(p,strength)
+    if not p then return end
+    local cy=opts.pitch_cy(p)
+    local radius=math.max(3,state.row_h[p]*.46)
+    local ink=mix_rgb(STEP_COLORS[get_rel_step(p)].active,CONFIG.dark_mode and {1,1,1} or {0,0,0},.36)
+    for i=5,1,-1 do
+      local h=radius*i/5
+      local y1,y2=math.max(opts.top_y,cy-h),math.min(opts.bot_y,cy+h)
+      if y2>y1 then
+        set_col(ink,strength*(i==1 and .38 or .13))
+        gfx.rect(first,y1,last-first,y2-y1,1)
+      end
+    end
+  end
+  glow(p1,1); glow(p2,.52)
+end
+
 local function draw_grid_contents(opts)
   local top_area, bot_y = opts.top_y, opts.bot_y
   local left_x, right_x = opts.left_x, opts.right_x
   local qn_to_x, x_to_qn = opts.qn_to_x, opts.x_to_qn
   local pitch_y, pitch_cy, pitch_fy = opts.pitch_y, opts.pitch_cy, opts.pitch_fy
 
-  local grid_qn = get_grid_qn()
+  local grid_qn = state.draw_grid_spacing(math.max(.01,qn_to_x(1)-qn_to_x(0)))
   local view_start_qn, view_end_qn = math.max(0, x_to_qn(left_x)), x_to_qn(right_x)
   local min_qn, max_qn = math.max(0, snap_floor_qn(view_start_qn)), view_end_qn + grid_qn
 
@@ -2726,6 +2899,8 @@ local function draw_grid_contents(opts)
 
   local h_vis = get_harmony_visual_h()
   local hpl, hpr = state.harm_pad_l or 2, state.harm_pad_r or 2
+  local borderless=state.harmony_border_style=="none"
+  if borderless then hpl,hpr=0,0 end
   local guide_list = (state.harmony_source == "gmem") and state.gmem_guides or ((state.harmony_source == "clip_pulled" or state.harmony_source == "track_pulled") and state.clip_guides or nil)
   local vis_guides, vis_manual, exclusions = {}, {}, {}
   for pc = 0, 11 do vis_guides[pc], vis_manual[pc], exclusions[pc] = {}, {}, {} end
@@ -2764,13 +2939,14 @@ local function draw_grid_contents(opts)
         local hy = pitch_cy(p) - h_vis * 0.5
         if hy + h_vis > top_area and hy < bot_y then
           local pc, cols = p % 12, get_step_colors(get_rel_step(p))
-          for _, g in ipairs(vis_guides[pc]) do local cx = math.max(left_x+2, qn_to_x(g.start_qn)+hpl); local cw = math.min(right_x-2, qn_to_x(g.end_qn)-hpr) - cx; if cw > 3 then draw_harmony_span_block(cx, hy, cw, h_vis, cols, top_area, bot_y) end end
-          for _, mh in ipairs(vis_manual[pc]) do local cx = math.max(left_x+2, qn_to_x(mh.start_qn)+hpl); local cw = math.min(right_x-2, qn_to_x(mh.end_qn)-hpr) - cx; if cw > 3 then draw_harmony_span_block(cx, hy, cw, h_vis, cols, top_area, bot_y) end end
+          for _, g in ipairs(vis_guides[pc]) do local cx = math.max(left_x+2, qn_to_x(g.start_qn)+hpl); local cw = math.min(right_x-2, qn_to_x(g.end_qn)-hpr) - cx; if cw > (borderless and 0 or 3) then draw_harmony_span_block(cx, hy, cw, h_vis, cols, top_area, bot_y) end end
+          for _, mh in ipairs(vis_manual[pc]) do local cx = math.max(left_x+2, qn_to_x(mh.start_qn)+hpl); local cw = math.min(right_x-2, qn_to_x(mh.end_qn)-hpr) - cx; if cw > (borderless and 0 or 3) then draw_harmony_span_block(cx, hy, cw, h_vis, cols, top_area, bot_y) end end
         end
       end
     end
   end
   draw_h_pass(false); draw_h_pass(true)
+  state.draw_resolution(opts,guide_list)
 
   local n_vis, now_t = get_note_visual_h(), reaper.time_precise()
   local npl, npr = state.note_pad_l or 0, state.note_pad_r or 0
@@ -2937,7 +3113,7 @@ function state.draw_pedal_lane(canvas_w, pedal_y)
 
   local view_start_qn = math.max(0, screen_x_to_qn(left_x))
   local view_end_qn = screen_x_to_qn(right_x)
-  local grid_qn = get_grid_qn()
+  local grid_qn = state.draw_grid_spacing(state.px_per_qn)
   local g_start, g_end = math.floor(snap_floor_qn(view_start_qn) / grid_qn), math.ceil((view_end_qn + grid_qn) / grid_qn)
   for gi = g_start, g_end do
     local qn = gi * grid_qn
@@ -3099,7 +3275,7 @@ function state.draw_cc_pc_lane(left_x, right_x, vel_y, lane_h)
   local uh = math.max(10, lane_bot - lane_top)
   local view_start_qn = math.max(0, screen_x_to_qn(left_x))
   local view_end_qn = screen_x_to_qn(right_x)
-  local grid_qn = get_grid_qn()
+  local grid_qn = state.draw_grid_spacing(state.px_per_qn)
   local g_start, g_end = math.floor(snap_floor_qn(view_start_qn) / grid_qn), math.ceil((view_end_qn + grid_qn) / grid_qn)
   local gcol = CONFIG.dark_mode and {1,1,1} or {0.42,0.44,0.48}
   for gi = g_start, g_end do
@@ -3397,11 +3573,54 @@ function state.highlight_section(sec)
   state.status_msg="Active Section: "..sec.name
   state.section_hover=nil
 end
+function state.zoom_fit(selection)
+  local a,b,lo,hi=math.huge,-math.huge,128,-1
+  local function include(s,e)
+    a=math.min(a,s); b=math.max(b,e)
+  end
+  for _,n in ipairs(state.notes) do
+    if not selection or n.selected then
+      include(n.start_qn,n.end_qn)
+      lo=math.min(lo,n.pitch); hi=math.max(hi,n.pitch)
+    end
+  end
+  if not selection then
+    include(0,state.gmem_song_end_qn or 0)
+    for _,sec in ipairs(state.sections) do if not sec.deleted then include(sec.start_qn,sec.end_qn) end end
+    for _,list in ipairs({state.clip_guides,state.manual_harmony_notes,state.nns_chart_items,state.letter_chart_items}) do
+      for _,g in ipairs(list) do include(g.start_qn,g.end_qn) end
+    end
+    for _,list in ipairs({state.cc_events,state.pc_events}) do
+      for _,e in ipairs(list) do include(e.qn,e.qn+.125) end
+    end
+    if b<=0 then b=get_max_timeline_qn() end
+  elseif hi<0 then
+    local phrase=state.selected_phrase
+    local sec=get_section_by_uid(state.selected_section_uid)
+    if phrase then include(phrase.start_qn,phrase.end_qn)
+    elseif sec and not sec.deleted then include(state.section_member_bounds(sec))
+    else state.status_msg="Select notes, a phrase or a section to zoom."; return end
+  end
+  local w=math.max(40,get_grid_right_x(gfx.w-(state.show_drawer and state.drawer_w or 0))-state.keyboard_w)
+  local pad=math.min(24,w*.05)
+  state.px_per_qn=clamp((w-2*pad)/math.max(.125,b-a),.015625,480)
+  state.scroll_x_qn=math.max(0,(a+b-w/state.px_per_qn)*.5)
+  if hi>=0 then
+    local h=math.max(40,gfx.h-state.transport_h-state.param_bar_h-(state.show_vel_lane and state.vel_lane_h or 0)
+      -state.hscroll_h-(state.nav_bottom_h or 0)-state.pedal_lane_h-get_top_area_y())
+    local rows=(state.row_y[lo]+state.row_h[lo]-state.row_y[hi])/get_effective_lane_h()+2
+    state.v_scale=clamp(math.min(state.v_scale,math.floor(h/rows)/state.in_scale_h),.45,3)
+    rebuild_row_layout()
+    state.scroll_y_px=clamp((state.row_y[hi]+state.row_y[lo]+state.row_h[lo]-h)*.5,0,math.max(0,state.total_h-h))
+  end
+  state.auto_scroll=false
+  state.save_session_view(); save_project_state()
+end
 function state.zoom_section(sec)
   local a, b = state.section_member_bounds(sec)
   local canvas_w = state.show_drawer and (gfx.w-state.drawer_w) or gfx.w
   local w = math.max(40, get_grid_right_x(canvas_w)-state.keyboard_w-8)
-  state.px_per_qn = clamp(w/math.max(.125,b-a),20,480)
+  state.px_per_qn = clamp(w/math.max(.125,b-a),0.015625,480)
   state.scroll_x_qn = a
   state.auto_scroll = false
   state.highlight_section(sec)
@@ -3579,7 +3798,7 @@ function state.capture_live_event(r,msg,dev,pos)
     local sec=find_section_at_qn(q)
     local n=make_default_note({id=state.next_note_id,start_qn=q,end_qn=q+0.001,pitch=p,vel=v,chan=ch,
       section_uid=sec and sec.uid or state.selected_section_uid})
-    state.next_note_id=state.next_note_id+1; state.notes[#state.notes+1]=n; state.invalidate_note_index()
+    state.next_note_id=state.next_note_id+1; state.notes[#state.notes+1]=n; state.hint_note=n; state.invalidate_note_index()
     r.pending[key]=n; r.notes=r.notes+1
   elseif kind==0x80 or (kind==0x90 and v==0) then
     local n=r.pending[key]
@@ -3757,7 +3976,11 @@ local function draw_lanes_drawer()
 
   register_btn("theme_btn", dx + 14, y, hw, 23, "Theme: " .. (CONFIG.dark_mode and "Dark" or "Light"), CONFIG.dark_mode, function() CONFIG.dark_mode = not CONFIG.dark_mode; save_global_prefs() end)
   register_btn("frameless_btn", dx + 20 + hw, y, hw, 23, "Dark Bar: " .. (state.use_frameless and "ON" or "OFF"), state.use_frameless, function() state.use_frameless = not state.use_frameless; apply_window_frame_style(); save_global_prefs() end); y = y + 26
-  register_btn("harm_border_style", dx + 14, y, hw, 23, "Mid: " .. (state.harmony_border_style == "dotted" and "Dotted" or "Solid"), state.harmony_border_style == "solid", function() state.harmony_border_style = (state.harmony_border_style == "dotted") and "solid" or "dotted"; save_global_prefs() end)
+  local mid={dotted="Dotted",solid="Solid",none="None"}
+  register_btn("harm_border_style",dx+14,y,hw,23,"Mid: "..mid[state.harmony_border_style],state.harmony_border_style~="dotted",function()
+    state.harmony_border_style=({dotted="solid",solid="none",none="dotted"})[state.harmony_border_style]
+    save_global_prefs()
+  end)
   register_btn("phrase_mode_btn", dx + 20 + hw, y, hw, 23, "Paste: " .. (state.phrase_paste_mode == "replace" and "Replace" or "Merge"), state.phrase_paste_mode == "replace", function() state.phrase_paste_mode = (state.phrase_paste_mode == "replace") and "merge" or "replace"; save_global_prefs() end); y = y + 26
 
 
@@ -3781,7 +4004,7 @@ local function draw_lanes_drawer()
   register_btn("geom_reset", dx + state.drawer_w - 66, y - 1, 52, 17, "Reset", false, function()
     state.harm_h_frac, state.harm_pad_l, state.harm_pad_r, state.harm_round = 0.98, 0, 0, 4
     state.note_h_frac, state.note_pad_l, state.note_pad_r, state.note_round_frac = 0.74, 0, -1, 0
-    state.harmony_border_style = "dotted"
+    state.resolution_hints=true; state.harmony_border_style = "dotted"
     save_global_prefs()
   end); y = y + 18
 
@@ -4128,7 +4351,7 @@ local function handle_mouse()
       -- Keep the exact unsnapped musical time beneath the pointer fixed.
       local anchor_x = clamp(mx - state.keyboard_w, 0, gw)
       local anchor_qn = state.scroll_x_qn + anchor_x / state.px_per_qn
-      local new_scale = clamp(state.px_per_qn * (1.15^steps), 20, 480)
+      local new_scale = clamp(state.px_per_qn * (1.15^steps),0.015625,480)
       if new_scale ~= state.px_per_qn then
         state.px_per_qn = new_scale
         state.scroll_x_qn = math.max(0, anchor_qn - anchor_x / new_scale)
@@ -4434,7 +4657,7 @@ local function handle_mouse()
               if math.abs(t_qn-qn)<1e-4 then primary = nn end
             end
             state.invalidate_note_index()
-            primary = primary or batch[1]; trigger_preview_note(p, primary.vel, primary.chan, 0.22)
+            primary = primary or batch[1]; state.hint_note=primary; trigger_preview_note(p, primary.vel, primary.chan, 0.22)
             state.drag = { type="create_batch", primary=primary, batch=batch, anchor_qn=qn, step_qn=g }
           end
         else
@@ -4512,10 +4735,10 @@ local function handle_mouse()
       state.scroll_x_qn = clamp(d.orig_scroll + ((mx-d.start_mx)/d.hs.w)*d.hs.max_qn, 0, math.max(0, d.hs.max_qn-d.hs.visible_qn))
     elseif d.type == "hscroll_left" and l_down then
       local nl = clamp(((mx-d.hs.x)/d.hs.w)*d.hs.max_qn, 0, d.right_qn - math.max(1.0, d.grid_w/480.0))
-      state.px_per_qn = clamp(d.grid_w/(d.right_qn-nl), 20, 480); state.scroll_x_qn = math.max(0, d.right_qn - d.grid_w/state.px_per_qn)
+      state.px_per_qn = clamp(d.grid_w/(d.right_qn-nl),0.015625,480); state.scroll_x_qn = math.max(0, d.right_qn - d.grid_w/state.px_per_qn)
     elseif d.type == "hscroll_right" and l_down then
       local nr = clamp(((mx-d.hs.x)/d.hs.w)*d.hs.max_qn, d.left_qn + math.max(1.0, d.grid_w/480.0), d.hs.max_qn*1.4)
-      state.px_per_qn = clamp(d.grid_w/(nr-d.left_qn), 20, 480)
+      state.px_per_qn = clamp(d.grid_w/(nr-d.left_qn),0.015625,480)
     elseif d.type == "vscroll_pan" and l_down then
       state.scroll_y_px = clamp(d.orig_scroll + ((my-d.start_my)/d.vs.h)*d.vs.total_h, 0, math.max(0, d.vs.total_h-d.vs.h))
     elseif d.type == "vscroll_top" and l_down then
