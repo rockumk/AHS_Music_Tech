@@ -1,5 +1,6 @@
 desc:N2N Mix Meter (Mix Stage)
-version: 0.2.2
+version: 0.2.3
+changelog: Report applied Boost gain and support temporary 15 dB attenuation from Topline.
 author: Rock Kennedy
 about:
   Stereo K-weighted gated energy measurement and gain control.
@@ -276,6 +277,9 @@ boost_now=time_precise();
 boost_valid=boost_index>=0 && boost_index<4096 && boost_flags==0 && num_ch==2;
 boost_valid ? (
   boost_box=800000+8*boost_index;
+  // Acknowledge only audio processed under this instance's own lease.
+  gmem[boost_box+5]=boost_gain;
+  gmem[boost_box+6]=boost_nonce;
   gmem[boost_box+1]=boost_chain;
   gmem[boost_box+2]=boost_now;
   gmem[boost_box]=boost_nonce;
@@ -283,7 +287,7 @@ boost_valid ? (
 boost_age=boost_valid ? boost_now-gmem[boost_box+4] : 1;
 boost_safe=boost_valid && play_state==1 && gmem[0]==0;
 !boost_safe ? boost_gain=1;
-boost_target=boost_safe && boost_age>=0 && boost_age<.20 && gmem[boost_box+3]==boost_nonce ? 0.354813389 : 1;
+boost_target=boost_safe && boost_age>=0 && boost_age<.20 && gmem[boost_box+3]==boost_nonce ? (gmem[boost_box+7]==15 ? 0.177827941 : 0.354813389) : 1;
 slot=floor(slider2+0.5);
 token=floor(slider3+0.5);
 armed=gmem[0]==1 && token>0 && gmem[1]==token && slot>=1 && slot<=256;
