@@ -1,12 +1,14 @@
-# N2N Core 0.4.0-rc.2
+# N2N Core 0.4.0-rc.3
 
 The native source for Windows x64 and universal macOS lives in `Extensions/N2NCore`. It includes the Harmony ruler, Retry and Cancel Take, Boost ownership, and the native interfaces used by the Lua chart editor. The matching Lua client is `Scripts/Notes2Numbers/N2N_API.lua` version 0.3.0. See `docs/N2N_API.md` in the repository for API usage.
 
 ## Native Boost
 
-Core services manual and focused auditions on its timer. The selected output stays at unity trim while other eligible stereo tracks use a live final N2N Mix Meter. The mixer and Numbers2Notes can both be closed. Recording, rendering, Mix analysis and project changes release the audition. The Diagnostics report shows observed, eligible and responding meter counts.
+Core drives parameter 14 on N2N Mix Meter 0.2.5 directly. The meter consumes a -9 or -15 dB command, or +1 to release, and returns the command parameter to zero. The displayed Boost trim follows the smoothed audio gain. Mix Gain and all previous parameter numbers are unchanged. Neither the mixer nor the chart window is required. The existing analysis bus is used only for mix analysis.
 
-The optional REAPER eel_gmem_attach interface uses the named WDL memory layout. Core touches only existing pages. In the ecosystem bus, 8334100 through 8334107 hold a focused request and 8334108 carries the Core heartbeat. Managed legacy tickets remain supported. In the Mix analysis bus each meter has eight cells starting at 800000 + 8 * track index. Only a moving heartbeat and a matching meter nonce qualify. A grant expires after 200 ms without renewal. Older hosts without native access use the legacy Lua service.
+Core follows ordinary sends and enabled folder routing in each direction from the selected track. It skips that entire signal path and addresses one enabled, compatible meter per remaining track, anywhere in the normal chain. It does not traverse FX containers. The status reports parameter commands, not audio measurements. Stop clears attenuation while retaining a manual selection for the next play. Recording, rendering and project changes release Boost. The JSFX also clears its runtime trim on state recall and suspends it during mix analysis.
+
+Topline uses N2N_BoostStrong(bool) and N2N_BoostStatus(). Shared memory is used only for sequencer button requests. In the ecosystem bus, 8334100 through 8334107 hold a focused request and 8334108 carries the Core heartbeat. Managed legacy tickets remain supported. Deploy this Core and the updated meter together.
 
 ## Build from the repository root
 
@@ -38,7 +40,7 @@ With Xcode Command Line Tools and CMake installed, run `bash mac/build.sh`. The 
 
 ## Earlier development notes
 
-The following material describes earlier milestones. Use the build and installation steps above for 0.4.0-rc.2.
+The following material describes earlier milestones. Use the build and installation steps above for 0.4.0-rc.3.
 
 ## 0.3.0-dev.2 · Harmony integration on LastDayOf26
 
