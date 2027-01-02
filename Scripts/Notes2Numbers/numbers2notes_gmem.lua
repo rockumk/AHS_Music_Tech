@@ -1,11 +1,12 @@
 -- @description numbers2notes_gmem
--- @version 1.9.90
+-- @version 1.9.91
 -- @author Rock Kennedy
 -- @noindex
 -- @about
 --   # numbers2notes_gmem
 --   Numbers2Notes Support File.
 -- @changelog
+--   + Avoid competing meter writes when Core owns Boost.
 --   + Share the validated meter service with Topline and tolerate asynchronous meter updates.
 --   + Honor a temporary strong Boost request for the active Topline output.
 --   + Accept Boost from a verified SoundGrid instance on an ordinary track.
@@ -1859,6 +1860,7 @@ do
     -- Called only by the manual owner when the hub heartbeat is missing.
     -- This must never claim a sequencer ticket or touch the saved mix.
     function export.ManualBoost(r,p,now,track)
+        if r.N2N_NativeBoostV1 and r.N2N_NativeBoostV1() then return end
         if not track or r.EnumProjects(-1,"")~=p or r.N2N_GetBoostedTrack()~=track then return end
         if r.gmem_read(0)~=0 or (r.GetPlayStateEx(p)&4)~=0 or r.EnumProjects(0x40000000,"") then
             r.N2N_ClearBoost()
@@ -1882,6 +1884,7 @@ do
         r.gmem_write(839007,now) -- hub only, never refreshed by manual fallback
     end
     function export.ServiceBoost(r,p,now)
+        if r.N2N_NativeBoostV1 and r.N2N_NativeBoostV1() then return end
         if not r.N2N_BoostPulseV1 then return end
         local ok,err=pcall(tick,r,p,now)
         r.gmem_attach("N2N_Ecosystem_RSKennedy")

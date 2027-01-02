@@ -1,11 +1,11 @@
 -- @description Numbers2Notes
--- @version 2.0.61
+-- @version 2.0.62
 -- @author Rock Kennedy
 -- @about
---   # Numbers2Notes 2.0.61
+--   # Numbers2Notes 2.0.62
 --   Nashville Number System Style Chord Charting for Reaper.
 --   Now includes automated setup wizard and non-destructive track handling.
---   On Windows x64, includes N2N Core 0.4.0-rc.1 with Boost and the integrated Harmony ruler.
+--   On Windows x64, includes N2N Core 0.4.0-rc.2 with Boost and the integrated Harmony ruler.
 --   On macOS, includes universal N2N Core 0.4.0-rc.1 (ad hoc signed, not notarized).
 --   This Mac RC needs live REAPER testing; macOS may block downloaded native code.
 --   Restart REAPER after installing or updating the native extension.
@@ -33,11 +33,12 @@
 --   numbers2notes_musictheory.lua
 --   numbers2notes_songs.lua
 --   numbers2notes_spectrum.lua
---   [win64 extension] reaper_n2n_core.dll https://raw.githubusercontent.com/rockumk/AHS_Music_Tech/$commit/Extensions/N2NCore/releases/0.4.0-rc.1/win64/reaper_n2n_core.dll
+--   [win64 extension] reaper_n2n_core.dll https://raw.githubusercontent.com/rockumk/AHS_Music_Tech/$commit/Extensions/N2NCore/releases/0.4.0-rc.2/win64/reaper_n2n_core.dll
 --   [darwin64 extension] reaper_n2n_core.dylib https://raw.githubusercontent.com/rockumk/AHS_Music_Tech/b146afe455be9f061366bec9bd7af68bcf1db871/Extensions/N2NCore/releases/0.4.0-rc.1/mac-universal/reaper_n2n_core.dylib
 --   [darwin-arm64 extension] reaper_n2n_core.dylib https://raw.githubusercontent.com/rockumk/AHS_Music_Tech/b146afe455be9f061366bec9bd7af68bcf1db871/Extensions/N2NCore/releases/0.4.0-rc.1/mac-universal/reaper_n2n_core.dylib
 
 -- @changelog
+--   + Delegate Boost to native Core when available.
 --   + Refresh Boost commands independently of the mixer and report meter response.
 --   + Support optional stronger Topline Boost on eligible Mix Meter tracks.
 --   + Enable temporary SoundGrid Boost alongside Arp, Drum Arranger and Step.
