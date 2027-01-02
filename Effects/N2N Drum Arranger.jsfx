@@ -1,9 +1,9 @@
 desc: N2N Drum Arranger
-version: 7.8.54
-changelog: Use velocity ALL to adjust kit timing without changing row offsets.
+version: 7.8.55
+changelog: Require a live playback connection for Boost and update the tooltip.
 author: Rock Kennedy
 about:
-  # N2N Drum Arranger v7.8.54 -
+  # N2N Drum Arranger v7.8.55 -
   GMEM song-form following, independent power switch, and pattern library.
 provides:
   [data] ../Data/DrumArranger/Busk Stop - Default.txt > AHS_Music_Tech/DrumArranger/Busk Stop - Default.txt
@@ -167,7 +167,7 @@ slider20:0<-100,100,1>-Global Push/Pull (ms)
 @init
 nb_kind=2; // Available to the guide reader before the first audio block.
 boost_ticket=0; // Never restore an audition on reinitialization.
-version_display = "v7.8.54";
+version_display = "v7.8.55";
 kit_load_requested = 0;
 
 fontsize = 12; // use 16 for PC and 11 for Mac
@@ -4010,8 +4010,8 @@ function draw_boost_button(x,y) local(now,flags,ready,hit,session,active,addr,se
     seq=8330000;
     session=nb_managed ? nb_owner : 0;
     ready=flags>=0 && (flags&7)==7 && !mem[ui_power_off] && !(play_state&4) &&
-        !nb_blocked && reg_ready && my_slot>=1 && my_slot<=512 &&
-        nb_kind>=1 && nb_kind<=3 && my_key>0 && gmem[reg_base+my_slot]==my_key;
+        session>0 && nb_seen>0 && !nb_blocked && reg_ready && my_slot>=1 && my_slot<=512 &&
+        nb_kind==2 && my_key>0 && gmem[reg_base+my_slot]==my_key;
     hit=mb && !p_mb && !rmb && capture_id==0 && !help_active &&
         !color_popup_active && !chan_popup_active &&
         mx>=x && mx<x+51 && my>=y && my<y+26;
@@ -4053,7 +4053,8 @@ function draw_boost_button(x,y) local(now,flags,ready,hit,session,active,addr,se
     cx=x+25;
     gfx_triangle(cx-1,y+5,cx+5,y+5,cx,y+14,cx-6,y+14);
     gfx_triangle(cx-1,y+12,cx+6,y+12,cx-4,y+21);
-    tip_offer(x,y,51,26,"Boost request only. Audio response pending Core support.");
+    session<=0 ? tip_offer(x,y,51,26,"Boost needs a Numbers2Notes playback connection.") :
+      tip_offer(x,y,51,26,"Boost lowers other eligible Mix Meter tracks by 9 dB during playback. Click again or leave this FX to release.");
 );
 // Only display section usage verified for this instance.
 function guide_mark(t) local(bit) (
