@@ -1,6 +1,6 @@
 desc: N2N Drum Arranger
-version: 7.8.57
-changelog: Repeat duration drags across matching beats and bars using the paint modifiers.
+version: 7.8.58
+changelog: Add pattern and bar transport, chord navigation and row selection.
 author: Rock Kennedy
 about:
   # N2N Drum Arranger v7.8.55 -
@@ -3787,6 +3787,38 @@ function ed_key(key) local(dx,dy) (
     dx || dy ? ed_move(dx,dy,0);
   );
 );
+function ed_header_menu(r) local(choice,i,c,inherited) (
+  gfx_x=mx; gfx_y=my;
+  inherited=is_ghosting && fb_tab>0 && fb_tab!=t_e;
+  strcpy(#row_actions,inherited ? "Use Inherited Pattern to Edit" :
+         "Select Row Items|Add Row Items to Existing Selection|Deselect All");
+  strcat(#row_actions,"||Change Row Name...");
+  choice=gfx_showmenu(#row_actions);
+  choice>0 ? (
+    choice==(inherited?2:4) ? (
+      gfx_x=mx;gfx_y=my;choice=gfx_showmenu(#name_menu);
+      choice>0 ? (mem[row_name_idx+r]=choice-1;strcpy(STRING_SLOT_ID,""););
+    ) :
+    inherited ? (
+      ed_float=0; ed_save(); ed_clear();
+      memcpy(curr_pat_v_ptr,fb_pat_v_ptr,vel_stride_tab);
+      memcpy(curr_pat_g_ptr,fb_pat_g_ptr,vel_stride_tab);
+      memcpy(curr_pat_l_ptr,fb_pat_l_ptr,vel_stride_tab);
+      
+      mem[tab_mute_base+t_e]=0; is_ghosting=0; ed_commit(); ed_notice("COPIED");
+    ) : (
+      ed_float=0; choice!=2 ? ed_clear();
+      choice<=2 ? (
+        c=0;
+        loop(min(st_v,vel_stride_row),
+          i=r*vel_stride_row+c;
+          mt_on(c) && mem[curr_pat_g_ptr+i] && !mem[ed_sel+i] ? (mem[ed_sel+i]=1;ed_count+=1;);
+          c+=1;
+        );
+      );
+    );
+  );
+);
 function ed_input() local(c,r,y,i,h,k,b,over,down,special,held,dx,dy,dist,n,p,q,flags,allow,sy,menu) (
   flags=gfx_getchar(65536);
   allow=(! (flags&1) || (flags&2)) && !help_active && !chan_popup_active && !color_popup_active;
@@ -3799,6 +3831,8 @@ function ed_input() local(c,r,y,i,h,k,b,over,down,special,held,dx,dy,dist,n,p,q,
   c=max(0,min(st_v-1,n2n_grid_pick(mx-ed_x,ed_cw)));
   y=ed_top+min(ed_vis-1,max(0,floor((my-grid_y)/ed_h)));r=ed_row(y);
   
+  allow && rmb && !p_rmb && !capture_id && !ed_drag && mx>=0 && mx<ed_x &&
+  my>=grid_y && my<grid_y+ed_vis*ed_h && r>=0 && r<ed_limit ? ed_header_menu(r);
   ed_request ? (ed_key(ed_request);ed_request=0;);
   n=0;while(
     k=gfx_getchar();
@@ -4193,7 +4227,7 @@ function guide_matches(t,slot) (
 );
 function guide_window(t) local(at,len,q,k) (
     guide_start=0; guide_stop=0;
-    guide_ok && guide_events>0 && t>0 ? (
+    guide_ok && t>0 ? (
         at=-1; q=mt_now;
         (t==26 || (play_state&1)) ? at=form_find(q);
         sv_view==2 && hub_browse && sv_focus>=0 && sv_focus<sv_size &&
@@ -4218,8 +4252,44 @@ function guide_window(t) local(at,len,q,k) (
             guide_stop=min(guide_start+len,mem[form_cache+3*at+1]);
         );
     );
-    mt_ui && guide_ok && guide_events>0 ? (guide_start=mt_q(mt_begin);guide_stop=mt_q(mt_end);guide_span=guide_stop-guide_start;);
+    mt_ui && guide_ok ? (guide_start=mt_q(mt_begin);guide_stop=mt_q(mt_end);guide_span=guide_stop-guide_start;);
     guide_stop>guide_start && gmem[6020000]==guide_rev;
+);
+// All positions are absolute project QN. Never change the lock or write a pattern.
+function lane_seek(q,pre) (
+  !(play_state&4) && q>=0 ? (
+    mix_request(9+pre,q) ? (
+      hub_browse=0; sv_pin=0; gfx_follow_target=-1; jump_wait=0;
+      mt_ui ? (audition_target=mt_find(q);audition_expiry=time_precise()+2;);
+    ) : ed_notice("N2N OFFLINE");
+  );
+);
+function lane_menu(label,bar) local(head,n,choice,q,blocked) (
+  head=bar<0; n=head?4:2; blocked=play_state&4;
+  head ? strcpy(#lane_menu,blocked?"#Play|#Play -1 Bar|#Play -2 Bars|#Stop||":"Play|Play -1 Bar|Play -2 Bars|Stop||")
+       : strcpy(#lane_menu,blocked?"#Play|#Stop||":"Play|Stop||");
+  strcat(#lane_menu,label);
+  
+  choice=gfx_showmenu(#lane_menu);
+  
+  choice>0 && choice<=n && !blocked ? (
+    choice==n ? ( !mix_request(5,0) ? ed_notice("N2N OFFLINE"); ) : (
+      q=mt_ui ? (mt_begin+max(0,bar)<mt_end ? mt_q(mt_begin+max(0,bar)) : -1) :
+        guide_show ? guide_start+4*max(0,bar) : -1;
+      q>=0 && (!guide_show || q<guide_stop) ? lane_seek(q,choice-1) : ed_notice("NO SONG POSITION");
+    );
+  );
+  max(0,choice-n);
+);
+function lane_chord(event,q) local(now) (
+  now=time_precise();
+  !(play_state&4) && lane_click_at>0 && now-lane_click_at<.36 && lane_click_event==event &&
+  lane_click_q==q && lane_click_rev==guide_rev && abs(mx-lane_click_x)<6 && abs(my-lane_click_y)<6 ? (
+    lane_click_at=0; lane_seek(q,0);
+  ) : (
+    lane_click_at=(play_state&4)?0:now; lane_click_event=event; lane_click_q=q;
+    lane_click_x=mx; lane_click_y=my; lane_click_rev=guide_rev;
+  );
 );
 function guide_draw(x,w,y,bottom) local(lo,hi,i,a,b,pc,bass,name,ext,lft,rt,width,tw,th,ink) (
     w>0 ? (
@@ -4242,6 +4312,8 @@ function guide_draw(x,w,y,bottom) local(lo,hi,i,a,b,pc,bass,name,ext,lft,rt,widt
             // One dark pixel per written attack, even between identical chords.
             width=max(0,rt-lft-1);
             width>0 ? (
+                mb && !p_mb && !rmb && !capture_id && !help_active && !color_popup_active && !chan_popup_active &&
+                mx>=lft && mx<lft+width && my>=y && my<y+17 ? lane_chord(i,max(guide_start,gmem[a]));
                 pc=gmem[a+2]; bass=gmem[a+3]; name=gmem[a+4]; ext=gmem[a+5];
                 guide_rgb(bass); gfx_rect(lft,bottom,width,5);
                 guide_rgb(pc); gfx_rect(lft,y,width,17);
@@ -5459,7 +5531,7 @@ t_e = mem[ui_edit_tab];
     // LIBRARY: match the drawn width of Intro A (tab allocation minus its gap).
     item_w=mem[tab_w_base+1]-ui_gap_small;
     tip_offer(draw_x,draw_y,item_w,btn_h,"Save, load or browse patterns, complete sets.");
-centered_btn(draw_x,draw_y,item_w,"LIBRARY") ? (
+centered_btn(draw_x,draw_y,item_w,"LIB") ? (
         gfx_x=draw_x; gfx_y=draw_y+20;
         show_pattern_library(t_e);
     );
@@ -5757,7 +5829,7 @@ ty = draw_y;
     dr_p(705, ty-upser, "HUM:", row_human_base+sel_r, -1, 100, 85);
     mem[ui_vel_edit_all] ? (
         tip_offer(820,ty-upser-3,164,20,"All rows in milliseconds. Negative pushes, positive delays. Row timing is preserved.");
-        dr_glob(20,820,ty-upser-3,164,"ALL PUSH/PULL ms",slider20,-100,100,0,0,-1,1,20);
+        dr_glob(20,820,ty-upser-3,164,"PUSH/PULL ALL ms",slider20,-100,100,0,0,-1,1,20);
     ) : (
         tip_offer(820,ty-upser,135,20,"Selected row in percent of a beat. Use velocity ALL for the kit offset in ms.");
         dr_p(820, ty-upser, "PUSH/PULL:", row_offs_base+sel_r, -50, 60, 135);
@@ -6085,7 +6157,7 @@ gx_s=220;
         gfx_setfont(1,os_font,fontsize,'b');
         ((mb && !p_mb)||(rmb && !p_rmb)) && capture_id==0 && mx>=n2n_pat_x && mx<n2n_pat_x+n2n_pat_w && my>=ruler_y && my<ruler_y+ruler_h ? (
             gfx_x=mx; gfx_y=my;
-            n2n_pat_menu=gfx_showmenu("Copy Pattern|Paste Pattern|Clear Pattern||Copy Selected Notes (C)|Paste Notes (V)|Cancel or Deselect (X)|Select All (A)");
+            n2n_pat_menu=lane_menu("Copy Pattern|Paste Pattern|Clear Pattern||Copy Selected Notes (C)|Paste Notes (V)|Cancel or Deselect (X)|Select All (A)",-1);
             n2n_pat_menu>=4 ? ed_request=(n2n_pat_menu==4?3:n2n_pat_menu==5?22:n2n_pat_menu==6?27:1) :
             n2n_pat_menu==1 ? n2n_copy_pattern() :
             n2n_pat_menu==2 ? n2n_paste_pattern() :
@@ -6109,7 +6181,7 @@ gx_s=220;
         (((mb && !p_mb)||(rmb && !p_rmb)) && capture_id==0 && (!mt_ui || mem[mt_bptr+2]>0) && mx >= bx && mx < bx + bar_px && my >= ruler_y && my < ruler_y + ruler_h) ? (
             gfx_x = mx; 
             gfx_y = my;
-            sel_menu = gfx_showmenu("Copy Bar|Paste Bar|Clear Bar");
+            sel_menu=lane_menu("Copy Bar|Paste Bar|Clear Bar",b_idx);
             op_len = mt_ui?mem[mt_bptr+2]:vis_steps_per_bar;
             op_start = mt_start;
             sel_menu == 1 ? (
@@ -6273,15 +6345,7 @@ circle_hit = (
             
             
             
-            // FIX: Added p_rmb==0 and capture_id==0 protection
-            (rmb && p_rmb==0 && capture_id==0 && mx>=60 && mx<gx_s && my>=ry && my<ry+row_h) ? (
-            c_sel = gfx_showmenu(#name_menu);
-            c_sel > 0 ? (
-            mem[row_name_idx+r_g] = c_sel-1;
-            strcpy(STRING_SLOT_ID, "");
-            ); 
-        );
-        (mb && p_mb == 0 && capture_id == 0 && !color_popup_active && mx<gx_s && my>=ry && my<ry+row_h && !rmb && !(mx>=48 && mx<58) && !(mx>=65 && mx<165)) ? ( 
+            (mb && p_mb == 0 && capture_id == 0 && !color_popup_active && mx<gx_s && my>=ry && my<ry+row_h && !rmb && !(mx>=48 && mx<58) && !(mx>=65 && mx<165)) ? ( 
             mx<28 ? mem[row_mute_base+r_g] = !mem[row_mute_base+r_g] : 
             mx<45 ? mem[row_solo_base+r_g] = !mem[row_solo_base+r_g] : 
             ( 

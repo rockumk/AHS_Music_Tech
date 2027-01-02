@@ -1,6 +1,6 @@
 desc: N2N Step
-version: 0.1.50
-changelog: Repeat duration drags across matching beats and bars using the paint modifiers.
+version: 0.1.51
+changelog: Add pattern and bar transport, chord navigation and row selection. Add chord shading and resolution hints.
 author: Rock Kennedy
 about:
   # N2N Step v0.1.48 -
@@ -36,6 +36,8 @@ slider20:1<0,2,1{Note,Number,Both}>-Note Labels
 slider21:0<-3,3,1>-Global Octave Transpose
 slider22:0<0,1,1{Manual,Follow N2N}>-Step Key Source
 slider23:0<0,11,1{C,Db,D,Eb,E,F,F#,G,Ab,A,Bb,B}>-N2N Section Key
+slider24:1<0,1,1{Off,On}>-Chord Shading
+slider25:1<0,1,1{Off,On}>-Resolution Hints
 
 @init
 nb_kind=3; // Available to the guide reader before the first audio block.
@@ -3208,7 +3210,18 @@ function ed_repeat(a,b,bar,across,beats) local(unit,p,q) (
   (across || floor(a/bar)==floor(b/bar)) &&
   (beats ? a%unit==b%unit : a%bar==b%bar););
 );
+function hint_mark(i) (
+  hint_index=i;hint_tab=t_e;hint_until=slider25?time_precise()+5:0;
+);
+function hint_selected() local(i) (
+  hint_until=0;
+  ed_count==1 ? (
+    i=0;while(i<vel_stride_tab && !mem[ed_sel+i])(i+=1;);
+    i<vel_stride_tab ? hint_mark(i);
+  );
+);
 function ed_clear() (
+  hint_until=0;
   memset(ed_sel,0,vel_stride_tab); ed_count=0;
 );
 function ed_row(y) local(r) (
@@ -3467,6 +3480,7 @@ function ed_paint(r,c) local(k,i) (
           mem[curr_pat_l_ptr+i]=1;
           mem[curr_pat_v_ptr+i]<=0 ? mem[curr_pat_v_ptr+i]=slider1;
           mem[curr_pat_g_ptr+i]=ed_lockpaint?2+max(0,step_pc):1;
+          k==c ? hint_mark(i);
         );
       ) : i>=0 ? ed_erase(i);
     );k+=1;
@@ -3509,6 +3523,35 @@ function ed_key(key) local(dx,dy) (
     dx || dy ? ed_move(dx,dy,0);
   );
 );
+function ed_header_menu(r) local(choice,i,c,inherited) (
+  gfx_x=mx; gfx_y=my;
+  inherited=is_ghosting && fb_tab>0 && fb_tab!=t_e;
+  strcpy(#row_actions,inherited ? "Use Inherited Pattern to Edit" :
+         "Select Row Items|Add Row Items to Existing Selection|Deselect All");
+  
+  choice=gfx_showmenu(#row_actions);
+  choice>0 ? (
+    
+    inherited ? (
+      ed_float=0; ed_save(); ed_clear();
+      memcpy(curr_pat_v_ptr,fb_pat_v_ptr,vel_stride_tab);
+      memcpy(curr_pat_g_ptr,fb_pat_g_ptr,vel_stride_tab);
+      memcpy(curr_pat_l_ptr,fb_pat_l_ptr,vel_stride_tab);
+      
+      mem[tab_mute_base+t_e]=0; is_ghosting=0; ed_commit(); ed_notice("COPIED");
+    ) : (
+      ed_float=0; choice!=2 ? ed_clear();
+      choice<=2 ? (
+        c=0;
+        loop(min(st_v,vel_stride_row),
+          i=r*vel_stride_row+c;
+          mt_on(c) && mem[curr_pat_g_ptr+i] && !mem[ed_sel+i] ? (mem[ed_sel+i]=1;ed_count+=1;);
+          c+=1;
+        );
+      );
+    );
+  );
+);
 function ed_input() local(c,r,y,i,h,k,b,over,down,special,held,dx,dy,dist,n,p,q,flags,allow,sy,menu) (
   flags=gfx_getchar(65536);
   allow=(! (flags&1) || (flags&2)) && !help_active && !chan_popup_active && !color_popup_active;
@@ -3530,6 +3573,8 @@ function ed_input() local(c,r,y,i,h,k,b,over,down,special,held,dx,dy,dist,n,p,q,
     );
   );
 
+  allow && rmb && !p_rmb && !capture_id && !ed_drag && mx>=0 && mx<ed_x &&
+  my>=grid_y && my<grid_y+ed_vis*ed_h && r>=0 && r<ed_limit ? (ed_header_menu(r);hint_selected(););
   ed_request ? (ed_key(ed_request);ed_request=0;);
   n=0;while(
     k=gfx_getchar();
@@ -3552,7 +3597,7 @@ function ed_input() local(c,r,y,i,h,k,b,over,down,special,held,dx,dy,dist,n,p,q,
     !ed_lockpaint && (rmb || special || (ed_group && !shift_dn && !ctrl_dn)) ? (
       ed_button=rmb?2:1;
       h>=0 ? (
-        ed_drag=2;ed_h0=h;ed_toggle=rmb||special;memcpy(ed_prior,curr_pat_l_ptr,vel_stride_tab);ed_resize_targets(h);
+        hint_mark(h);ed_drag=2;ed_h0=h;ed_toggle=rmb||special;memcpy(ed_prior,curr_pat_l_ptr,vel_stride_tab);ed_resize_targets(h);
       ) : (
         ctrl_dn && !special ? (
           gfx_x=mx;gfx_y=my;
@@ -3606,6 +3651,7 @@ function ed_input() local(c,r,y,i,h,k,b,over,down,special,held,dx,dy,dist,n,p,q,
       ed_lastc=c;ed_lastr=r;ed_lasty=y;
     ) : (
       ed_drag==2 ? (ed_moved ? ed_commit() : ed_toggle ? ed_special(ed_h0););
+      ed_drag==3 ? hint_selected();
       ed_saved=ed_drag=ed_boxdraw=capture_id=0;
     );
   );
@@ -3947,7 +3993,7 @@ function guide_matches(t,slot) (
 );
 function guide_window(t) local(at,len,q,k) (
     guide_start=0; guide_stop=0;
-    guide_ok && guide_events>0 && t>0 ? (
+    guide_ok && t>0 ? (
         at=-1; q=mt_now;
         (t==26 || (play_state&1)) ? at=form_find(q);
         sv_view==2 && hub_browse && sv_focus>=0 && sv_focus<sv_size &&
@@ -3972,8 +4018,165 @@ function guide_window(t) local(at,len,q,k) (
             guide_stop=min(guide_start+len,mem[form_cache+3*at+1]);
         );
     );
-    mt_ui && guide_ok && guide_events>0 ? (guide_start=mt_q(mt_begin);guide_stop=mt_q(mt_end);guide_span=guide_stop-guide_start;);
+    mt_ui && guide_ok ? (guide_start=mt_q(mt_begin);guide_stop=mt_q(mt_end);guide_span=guide_stop-guide_start;);
     guide_stop>guide_start && gmem[6020000]==guide_rev;
+);
+// All positions are absolute project QN. Never change the lock or write a pattern.
+function lane_seek(q,pre) (
+  !(play_state&4) && q>=0 ? (
+    mix_request(9+pre,q) ? (
+      hub_browse=0; sv_pin=0; gfx_follow_target=-1; jump_wait=0;
+      mt_ui ? (audition_target=mt_find(q);audition_expiry=time_precise()+2;);
+    ) : ed_notice("N2N OFFLINE");
+  );
+);
+function lane_menu(label,bar) local(head,n,choice,q,blocked) (
+  head=bar<0; n=head?4:2; blocked=play_state&4;
+  head ? strcpy(#lane_menu,blocked?"#Play|#Play -1 Bar|#Play -2 Bars|#Stop||":"Play|Play -1 Bar|Play -2 Bars|Stop||")
+       : strcpy(#lane_menu,blocked?"#Play|#Stop||":"Play|Stop||");
+  strcat(#lane_menu,label);
+  head ? (
+    strcat(#lane_menu,slider24?"||!Chord Shading":"||Chord Shading");
+    strcat(#lane_menu,slider25?"|!Resolution Hints":"|Resolution Hints");
+  );
+  choice=gfx_showmenu(#lane_menu);
+  head && choice==20 ? (slider24=!slider24;sliderchange(slider24);choice=0;);
+  head && choice==21 ? (slider25=!slider25;sliderchange(slider25);hint_until=0;choice=0;);
+  choice>0 && choice<=n && !blocked ? (
+    choice==n ? ( !mix_request(5,0) ? ed_notice("N2N OFFLINE"); ) : (
+      q=mt_ui ? (mt_begin+max(0,bar)<mt_end ? mt_q(mt_begin+max(0,bar)) : -1) :
+        guide_show ? guide_start+4*max(0,bar) : -1;
+      q>=0 && (!guide_show || q<guide_stop) ? lane_seek(q,choice-1) : ed_notice("NO SONG POSITION");
+    );
+  );
+  max(0,choice-n);
+);
+function lane_chord(event,q) local(now) (
+  now=time_precise();
+  !(play_state&4) && lane_click_at>0 && now-lane_click_at<.36 && lane_click_event==event &&
+  lane_click_q==q && lane_click_rev==guide_rev && abs(mx-lane_click_x)<6 && abs(my-lane_click_y)<6 ? (
+    lane_click_at=0; lane_seek(q,0);
+  ) : (
+    lane_click_at=(play_state&4)?0:now; lane_click_event=event; lane_click_q=q;
+    lane_click_x=mx; lane_click_y=my; lane_click_rev=guide_rev;
+  );
+);
+// Read-only chord overlay. Both graphics use the exact same guide snapshot as the strip.
+function sh_mask(a) (
+  a>=6025000 && a<sh_stop && gmem[a+4]>0 && gmem[a+5]<=60 ? gmem[6024300+gmem[a+5]] : 0;
+);
+function sh_has(a,p) (
+  sh_mask(a) & (1<<((p+24-gmem[a+2])%12));
+);
+function sh_edge(c,last) local(b) (
+  mt_ui ? (
+    b=mt_bars+8*mem[mt_grid+6*c];
+    mem[b+6]+(mem[b+7]-mem[b+6])*(c+last-mem[b])/max(1,mem[b+2]);
+  ) : guide_start+guide_span*(c+last)/st_v;
+);
+function sh_x(q) (
+  gx_s+floor(.5+gx_w*(mt_ui?mt_guide_x(q):(q-guide_start)/guide_span));
+);
+// Coalesce re-articulations for teaching only. Keep every attack on the chord strip.
+function sh_last(a) (
+  while(a+6<sh_stop && gmem[a+6]<guide_stop && abs(gmem[a+6]-gmem[a+1])<.00001 &&
+        gmem[a+8]==gmem[a+2] && sh_mask(a+6)==sh_mask(a))(a+=6;);
+  a;
+);
+function sh_targets(a,p,seven) (
+  sh_down=sh_up=0;
+  seven || p==5 ? (
+    sh_down=sh_has(a,p-1)?1:sh_has(a,p-2)?2:0;
+  ) : p==11 ? (
+    sh_up=sh_has(a,12)?1:0;
+  ) : (
+    sh_down=sh_has(a,p-1)?1:sh_has(a,p-2)?2:0;
+    sh_up=sh_has(a,p+1)?1:sh_has(a,p+2)?2:0;
+  );
+  sh_down || sh_up;
+);
+function sh_hint() local(r,c,k,b,a,d,p,iv,seven,q,endq,limit,bar,origin,offset,j) (
+  r=floor(hint_index/vel_stride_row);c=hint_index%vel_stride_row;
+  r<step_extent && c<st_v && mt_on(c) && mem[curr_pat_g_ptr+hint_index] ? (
+    origin=mem[row_note_base+r];p=(origin+12-max(0,step_pc))%12;
+    q=sh_edge(c,0);k=min(st_v-1,c+ed_len(hint_index)-1);
+    endq=sh_edge(k,1);a=sh_first;
+    while(a<sh_stop && gmem[a+1]<=q+.000001)(a+=6;);
+    sh_mask(a) && gmem[a]<=q+.000001 && endq<guide_stop ? (
+      iv=(p+12-gmem[a+2])%12;
+      seven=sh_has(a,p) && (iv>=10 || (iv==9 && gmem[a+5]==6));
+      seven || !sh_has(a,p) || p==11 ? (
+        b=mt_bars+8*mem[mt_grid+6*k];
+        bar=mt_ui?mem[b+7]-mem[b+6]:4;
+        a=sh_last(a);d=a+6;
+        limit=min(guide_stop,min(endq+bar,gmem[a+1]));
+        // Prefer the incoming harmony when it offers a stepwise resolution.
+        sh_mask(d) && abs(gmem[d]-gmem[a+1])<.00001 && gmem[d]<=endq+bar &&
+        gmem[d]<guide_stop && sh_targets(d,p,seven) ? (
+          limit=min(guide_stop,gmem[sh_last(d)+1]);
+        ) : sh_targets(a,p,seven);
+        limit>endq && (sh_down || sh_up) ? (
+          sh_low=sh_down?origin-sh_down:-1;sh_high=sh_up?origin+sh_up:-1;
+          // Other voices can continue while the dissonance resolves.
+          j=0;loop(step_extent,
+            offset=mem[row_note_base+j];
+            offset>=0 && (offset==sh_low || offset==sh_high) ? (
+              c=k+1;
+              while(c<st_v && (!mt_on(c) || sh_edge(c,0)<limit))(
+                mt_on(c) && mem[curr_pat_g_ptr+j*vel_stride_row+c] ? limit=sh_edge(c,0);
+                c+=1;
+              );
+            );
+            j+=1;
+          );
+          sh_left=sh_x(endq);sh_right=sh_x(limit-.000001);
+          sh_glow=min(1,max(0,(hint_until-time_precise())*.5));
+        );
+      );
+    );
+  );
+);
+function sh_prepare() local(lo,hi,i) (
+  sh_glow=0;
+  sh_ready=guide_show && guide_events>0 && guide_rev>0 && guide_rev==gmem[6024299] &&
+    guide_rev==gmem[6020000] && (slider24 || slider25);
+  sh_ready ? (
+    lo=0;hi=guide_events;
+    while(lo<hi)(
+      i=floor((lo+hi)/2);
+      gmem[6025001+6*i]<=guide_start ? lo=i+1 : hi=i;
+    );
+    sh_first=6025000+6*lo;sh_stop=6025000+6*guide_events;
+    slider25 && !strip_small && hint_tab==t_e && hint_until>time_precise() ? sh_hint();
+  );
+);
+function sh_row(r) (
+  sh_pitch=mem[row_note_base+r];sh_pc=(sh_pitch+12-max(0,step_pc))%12;
+  sh_event=sh_first;sh_r=cr;sh_g=cg;sh_b=cb;
+);
+function sh_cell(c,x,y,w,h) local(a,q,endq,l,u) (
+  sh_ready && w>0 && h>0 && mt_on(c) && sh_pitch>=0 ? (
+    slider24 ? (
+      q=sh_edge(c,0);endq=sh_edge(c,1);
+      while(sh_event<sh_stop && gmem[sh_event+1]<=q+.000001)(sh_event+=6;);
+      a=sh_event;
+      while(a<sh_stop && gmem[a]<endq && gmem[a]<guide_stop)(
+        sh_has(a,sh_pc) ? (
+          l=gmem[a]<=q?x:max(x,sh_x(gmem[a]));
+          u=min(gmem[a+1],guide_stop);u=u>=endq?x+w:min(x+w,sh_x(u-.000001));
+          u>l ? (gfx_set(sh_r,sh_g,sh_b,h<=3?.56:.27);gfx_rect(l,y,u-l,h););
+        );
+        a+=6;
+      );
+    );
+    sh_glow && (sh_pitch==sh_low || sh_pitch==sh_high) ? (
+      l=max(x,sh_left);u=min(x+w,sh_right);
+      u>l ? (
+        gfx_set(.45+.55*sh_r,.45+.55*sh_g,.45+.55*sh_b,.46*sh_glow);gfx_rect(l,y,u-l,h);
+        gfx_set(1,1,1,.53*sh_glow);gfx_rect(l,y+floor(h*.45),u-l,max(1,floor(h*.12)));
+      );
+    );
+  );
 );
 function guide_draw(x,w,y,bottom) local(lo,hi,i,a,b,pc,bass,name,ext,lft,rt,width,tw,th,ink) (
     w>0 ? (
@@ -3996,6 +4199,8 @@ function guide_draw(x,w,y,bottom) local(lo,hi,i,a,b,pc,bass,name,ext,lft,rt,widt
             // One dark pixel per written attack, even between identical chords.
             width=max(0,rt-lft-1);
             width>0 ? (
+                mb && !p_mb && !rmb && !capture_id && !help_active && !color_popup_active && !chan_popup_active &&
+                mx>=lft && mx<lft+width && my>=y && my<y+17 ? lane_chord(i,max(guide_start,gmem[a]));
                 pc=gmem[a+2]; bass=gmem[a+3]; name=gmem[a+4]; ext=gmem[a+5];
                 guide_rgb(bass); gfx_rect(lft,bottom,width,5);
                 guide_rgb(pc); gfx_rect(lft,y,width,17);
@@ -5257,7 +5462,7 @@ t_e = mem[ui_edit_tab];
     // LIBRARY: match the drawn width of Intro A (tab allocation minus its gap).
     item_w=mem[tab_w_base+1]-ui_gap_small;
     tip_offer(draw_x,draw_y,item_w,btn_h,"Save, load or browse patterns, complete sets.");
-centered_btn(draw_x,draw_y,item_w,"LIBRARY") ? (
+centered_btn(draw_x,draw_y,item_w,"LIB") ? (
         gfx_x=draw_x; gfx_y=draw_y+20;
         show_pattern_library(t_e);
     );
@@ -5833,6 +6038,7 @@ gx_s=220;
     ruler_h = 15; 
     mt_ui ? mt_shade(gx_s,gx_w,ty,70,1);
     guide_show=guide_window(t_e);
+    sh_prepare();
     // Fixed guides keep the grid and scrollbar anchored even with no chart.
     gap_h=20; guide_pad=7;
     ruler_y = ty + 72;
@@ -5879,7 +6085,7 @@ gx_s=220;
         gfx_setfont(1,os_font,fontsize,'b');
         ((mb && !p_mb)||(rmb && !p_rmb)) && capture_id==0 && mx>=n2n_pat_x && mx<n2n_pat_x+n2n_pat_w && my>=ruler_y && my<ruler_y+ruler_h ? (
             gfx_x=mx; gfx_y=my;
-            n2n_pat_menu=gfx_showmenu("Copy Pattern|Paste Pattern|Clear Pattern|Transpose +2 Octaves|Transpose +1 Octave|Transpose -1 Octave|Transpose -2 Octaves|Transpose +2 Scale Steps|Transpose +1 Scale Step|Transpose -1 Scale Step|Transpose -2 Scale Steps||Copy Selected Notes (C)|Paste Notes (V)|Cancel or Deselect (X)|Select All (A)");
+            n2n_pat_menu=lane_menu("Copy Pattern|Paste Pattern|Clear Pattern|Transpose +2 Octaves|Transpose +1 Octave|Transpose -1 Octave|Transpose -2 Octaves|Transpose +2 Scale Steps|Transpose +1 Scale Step|Transpose -1 Scale Step|Transpose -2 Scale Steps||Copy Selected Notes (C)|Paste Notes (V)|Cancel or Deselect (X)|Select All (A)",-1);
             n2n_pat_menu>=12 ? ed_request=(n2n_pat_menu==12?3:n2n_pat_menu==13?22:n2n_pat_menu==14?27:1) :
             n2n_pat_menu==1 ? n2n_copy_pattern() :
             n2n_pat_menu==2 ? n2n_paste_pattern() :
@@ -5903,7 +6109,7 @@ gx_s=220;
         (((mb && !p_mb)||(rmb && !p_rmb)) && capture_id==0 && (!mt_ui || mem[mt_bptr+2]>0) && mx >= bx && mx < bx + bar_px && my >= ruler_y && my < ruler_y + ruler_h) ? (
             gfx_x = mx; 
             gfx_y = my;
-            sel_menu = gfx_showmenu("Copy Bar|Paste Bar|Clear Bar|Transpose +2 Octaves|Transpose +1 Octave|Transpose -1 Octave|Transpose -2 Octaves|Transpose +2 Scale Steps|Transpose +1 Scale Step|Transpose -1 Scale Step|Transpose -2 Scale Steps");
+            sel_menu=lane_menu("Copy Bar|Paste Bar|Clear Bar|Transpose +2 Octaves|Transpose +1 Octave|Transpose -1 Octave|Transpose -2 Octaves|Transpose +2 Scale Steps|Transpose +1 Scale Step|Transpose -1 Scale Step|Transpose -2 Scale Steps",b_idx);
             op_len = mt_ui?mem[mt_bptr+2]:vis_steps_per_bar;
             op_start = mt_start;
             sel_menu == 1 ? (
@@ -6069,7 +6275,7 @@ gx_s=220;
         );
         // Cache the empty-cell treatment once per visible row. The lighter
         // beat and bar starts retain the lane hue and stay below note intensity.
-        lane_black=step_lane_rgb(r_g);
+        lane_black=step_lane_rgb(r_g); sh_row(r_g);
         lane_base=lane_black ? .027 : .074;
         lane_tint=lane_black ? .095 : .135;
         lane_r=lane_base+lane_tint*cr;
@@ -6122,6 +6328,7 @@ gx_s=220;
                 lane_black ? lane_lift*=.7;
                 rect(cx_g,ry+1,max(0,cell_px-1),row_h-3,
                      lane_r+lane_lift,lane_g+lane_lift,lane_b+lane_lift,1);
+                sh_cell(s_i,cx_g,ry+1,cell_px-1,row_h-3);
             );
             
             s_i+=1;
@@ -6182,6 +6389,13 @@ gx_s=220;
             step_k=mem[step_seam+step_i];
             step_k>scroll_offset && step_k<scroll_offset+visible_rows ? (
                 step_y=grid_y+(step_k-scroll_offset)*row_h;
+                sh_ready ? (
+                    step_lane_rgb(step_i);sh_row(step_i);
+                    sh_col=0;loop(st_v,
+                        sh_cell(sh_col,gx_s+n2n_grid_edge(sh_col,cw_v),step_y-2,n2n_grid_span(sh_col,1,cw_v)-1,3);
+                        sh_col+=1;
+                    );
+                );
                 // Paint the inherited layer first, using its own timing and length.
                 step_inherit=(is_ghosting || strip_small) && fb_tab>0;
                 loop(strip_small?step_inherit:1+step_inherit,
