@@ -1,7 +1,8 @@
 -- @description N2N Topline
--- @version 6.3.2
+-- @version 6.3.3
 -- @author Rock Kennedy and Gemini 4 Hydrogen (which did an absolutely fabulous job of transforming the vision into solid Lua code)
 -- @changelog
+--   + Keep harmony outlines inside the fill and preserve two-pixel lane gaps in every style.
 --   + Align guide fills with lanes, lift b5/b6 contrast and refresh manual Boost independently.
 --   + Paint grid lines over harmony and clean up rounded corners and section borders.
 --   + Show confirmed Boost attenuation and offer a stronger setting on right-click.
@@ -457,8 +458,10 @@ end
 -- Snap once and inset one pixel at each edge. Hidden accidentals straddle the seam.
 function state.lane_bounds(y,rh,limit)
   local h=rh>0 and rh or get_effective_lane_h()
-  local top=math.floor(y+(rh-h)*.5+.5)+1
-  local room=h-2
+  local start=y+(rh-h)*.5
+  local top=math.floor(start+.5)+1
+  -- Round shared row boundaries, never the gap. Fractional pixels go to the body.
+  local room=math.floor(start+h+.5)-1-top
   local height=math.min(room,limit or room)
   return top+math.floor((room-height)*.5),height
 end
@@ -2277,20 +2280,37 @@ local function draw_dashed_line(x1, y1, x2, y2, dash, gap)
   while pos < len do local pe = math.min(pos+dash, len); gfx.line(x1+ux*pos, y1+uy*pos, x1+ux*pe, y1+uy*pe, 1); pos = pos+dash+gap end
 end
 
-local function draw_dashed_rect(x, y, w, h, dash, gap)
-  dash = dash or 4; gap = gap or 3
-  local x2, y2 = x + w - 1, y + h - 1
-  if x2 <= x or y2 <= y then return end
-  draw_dashed_line(x, y, x2, y, dash, gap); draw_dashed_line(x, y2, x2, y2, dash, gap)
-  draw_dashed_line(x, y, x, y2, dash, gap); draw_dashed_line(x2, y, x2, y2, dash, gap)
+-- One-pixel strokes live INSIDE the snapped fill. Never let line or arc
+-- antialiasing borrow a pixel from the next row or the fixed lane gap.
+local function harmony_edge(x,y,len,vertical,dotted)
+  if len<=0 then return end
+  local step=dotted and 7 or len
+  for i=0,len-1,step do
+    local size=dotted and math.min(4,len-i) or len
+    if vertical then gfx.rect(x,y+i,1,size,1) else gfx.rect(x+i,y,size,1,1) end
+  end
 end
 
-local function draw_dashed_roundrect(x, y, w, h, r, dash, gap)
-  r = math.min(r or 5, w/2, h/2); dash = dash or 5; gap = gap or 4
-  draw_dashed_line(x+r, y, x+w-r, y, dash, gap); draw_dashed_line(x+r, y+h, x+w-r, y+h, dash, gap)
-  draw_dashed_line(x, y+r, x, y+h-r, dash, gap); draw_dashed_line(x+w, y+r, x+w, y+h-r, dash, gap)
-  gfx.arc(x+r, y+r, r, -math.pi/2, 0, 1); gfx.arc(x+w-r, y+r, r, 0, math.pi/2, 1)
-  gfx.arc(x+w-r, y+h-r, r, math.pi/2, math.pi, 1); gfx.arc(x+r, y+h-r, r, math.pi, 1.5*math.pi, 1)
+local function draw_harmony_outline(x,y,w,h,r,dotted)
+  local right,bottom=x+w-1,y+h-1
+  r=math.floor(math.min(r,w/2,h/2))
+  if r<=1 then r=0 end
+  local rows=CONFIG.corner_rows(r)
+  local cut=r>0 and rows[0][1] or 0
+  harmony_edge(x+cut,y,w-2*cut,false,dotted)
+  harmony_edge(x+cut,bottom,w-2*cut,false,dotted)
+  -- Follow the exact inset used by the fill. Each corner pixel is drawn once.
+  for j=1,r-1 do
+    local k=rows[j][1]
+    local n=math.max(1,rows[j-1][1]-k)
+    gfx.rect(x+k,y+j,n,1,1)
+    gfx.rect(right-k-n+1,y+j,n,1,1)
+    gfx.rect(x+k,bottom-j,n,1,1)
+    gfx.rect(right-k-n+1,bottom-j,n,1,1)
+  end
+  local inset=math.max(1,r)
+  harmony_edge(x,y+inset,h-2*inset,true,dotted)
+  harmony_edge(right,y+inset,h-2*inset,true,dotted)
 end
 
 local function draw_thick_aa_curve(pts, col, alpha)
@@ -2806,21 +2826,15 @@ end
 local function draw_harmony_span_block(cx, hy, cw, h_vis, cols, top_area, grid_bottom_y)
   local cy1, cy2 = math.max(top_area, hy), math.min(grid_bottom_y - 1, hy + h_vis); if cy2 <= cy1 + 2 then return end
   local rx, ry = math.floor(cx + 0.5), math.floor(cy1 + 0.5)
-  local rw, rh = math.max(1, math.floor(cw + 0.5)), math.max(1, math.floor(cy2 + 0.5)-ry)
-  if state.harmony_border_style=="none" then
-    set_col(cols.harmony,0.88)
-    gfx.rect(rx,ry,math.max(1,math.floor(cx+cw+.5)-rx),rh,1)
-    return
-  end
-  local hr = math.floor(clamp(state.harm_round or 0, 0, 16) + 0.5)
-  if hr <= 1 then
-    set_col(cols.harmony, 0.88); gfx.rect(rx, ry, rw, rh, 1)
-    set_col(cols.harmony_dash, 0.95)
-    if state.harmony_border_style == "solid" then gfx.rect(rx, ry, rw, rh, 0) else draw_dashed_rect(rx, ry, rw, rh, 4, 3) end
-  else
-    set_col(cols.harmony, 0.88); draw_filled_roundrect(rx, ry, rw, rh, hr)
-    set_col(cols.harmony_dash, 0.95)
-    if state.harmony_border_style == "solid" then gfx.roundrect(rx, ry, rw-1, rh-1, hr, 1) else draw_dashed_roundrect(rx, ry, rw, rh, hr, 4, 3) end
+  local rw,rh=math.floor(cx+cw+.5)-rx,math.floor(cy2+.5)-ry
+  if rw<1 or rh<1 then return end
+  local style=state.harmony_border_style
+  local hr=style=="none" and 0 or math.floor(clamp(state.harm_round or 0,0,16)+.5)
+  set_col(cols.harmony,.88)
+  draw_filled_roundrect(rx,ry,rw,rh,hr)
+  if style~="none" and rw>=2 and rh>=2 then
+    set_col(cols.harmony_dash,.95)
+    draw_harmony_outline(rx,ry,rw,rh,hr,style~="solid")
   end
 end
 
@@ -3056,7 +3070,7 @@ local function draw_grid_contents(opts)
     for p = 127, 0, -1 do
       local rh = state.row_h[p]
       if (zero_h and rh == 0) or (not zero_h and rh > 0) then
-        local hy, h_vis = state.lane_bounds(pitch_y(p),rh,h_vis)
+        local hy, h_vis = state.lane_bounds(pitch_y(p),rh,(borderless or state.harm_h_frac==1) and math.huge or h_vis)
         if hy + h_vis > top_area and hy < bot_y then
           local pc, cols = p % 12, get_step_colors(get_rel_step(p))
           for _, g in ipairs(vis_guides[pc]) do local cx = math.max(left_x+2, qn_to_x(g.start_qn)+hpl); local cw = math.min(right_x-2, qn_to_x(g.end_qn)-hpr) - cx; if cw > (borderless and 0 or 3) then draw_harmony_span_block(cx, hy, cw, h_vis, cols, top_area, bot_y) end end
