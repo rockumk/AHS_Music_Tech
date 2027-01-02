@@ -1,7 +1,9 @@
 -- @description N2N Topline
--- @version 6.3.0
+-- @version 6.3.1
 -- @author Rock Kennedy and Gemini 4 Hydrogen (which did an absolutely fabulous job of transforming the vision into solid Lua code)
 -- @changelog
+--   + Paint grid lines over harmony and clean up rounded corners and section borders.
+--   + Show confirmed Boost attenuation and offer a stronger setting on right-click.
 --   + Add resolution hints, Zoom All, Zoom Selection and temporary output Boost.
 --   + Darken chromatic harmony and add borderless, edge-to-edge Mid None.
 --   + Follow N2N Ruler Control and earlier Ruler Display instances.
@@ -1498,6 +1500,63 @@ function state.release_boost()
     reaper.N2N_ClearBoost()
   end
   state.owned_boost=nil
+  state.boost_feedback=nil
+end
+
+-- Core owns the audition. Topline can only request a depth for its own
+-- output. Read the last processed gain, never count a button press as audio.
+function state.boost_report(owner)
+  local r=reaper
+  if not state.owned_boost then return end
+  if owner~=state.owned_boost or owner~=state.output_track or not r.ValidatePtr2(owner_project,owner,"MediaTrack*") then
+    state.owned_boost=nil
+    state.boost_feedback=nil
+    state.status_msg="Boost released. Check output routing if unexpected."
+    return
+  end
+  local now=r.time_precise()
+  if now<(state.boost_poll or 0) then return end
+  state.boost_poll=now+.10
+  local index=r.GetMediaTrackInfo_Value(owner,"IP_TRACKNUMBER")
+  local depth=state.boost_depth or 9
+  local count,meters,lowest,highest=0,0,100,0
+  local n=math.min(4096,r.CountTracks(owner_project))
+  r.gmem_attach("N2N_Mix_Analysis_v1")
+  if depth==15 then
+    r.gmem_write(839000,index)
+    r.gmem_write(839001,now)
+  end
+  for i=0,n-1 do
+    local a=800000+i*8
+    local nonce=r.gmem_read(a)
+    local age=now-r.gmem_read(a+2)
+    if i+1~=index and nonce>0 and age>=-.05 and age<.35 then
+      meters=meters+1
+      local gain=r.gmem_read(a+5)
+      if nonce==r.gmem_read(a+6) and nonce==r.gmem_read(a+3) and gain>0 and gain<.98 then
+        local db=math.floor(-20*math.log(gain,10)+.5)
+        count=count+1; lowest=math.min(lowest,db); highest=math.max(highest,db)
+      end
+    end
+  end
+  r.gmem_attach(GMEM_NAMESPACE)
+  if (r.GetPlayState()&1)==0 then
+    state.boost_feedback="Boost ready ("..depth.." dB). Press Play to check levels."
+  elseif count>0 then
+    local range=lowest==highest and tostring(lowest) or lowest.."-"..highest
+    state.boost_feedback=("Boost  |  %d %s down %s dB"):format(count,count==1 and "track" or "tracks",range)
+  elseif meters==0 then state.boost_feedback="Boost  |  No other active Mix Meters detected."
+  else state.boost_feedback="Boost  |  No reduction confirmed. Check routing and final Mix Meters." end
+end
+function state.boost_menu(x,y,w,h)
+  gfx.x,gfx.y=x,y+h
+  local strong=state.boost_depth==15
+  local choice=gfx.showmenu((strong and "" or "!").."Standard (-9 dB)|"..(strong and "!" or "").."Strong (-15 dB)")
+  if choice>0 then
+    state.boost_depth=choice==2 and 15 or 9
+    state.boost_poll=0
+    state.status_msg="Boost depth set to "..state.boost_depth.." dB"
+  end
 end
 function state.toggle_boost()
   local t=state.output_track
@@ -1506,12 +1565,12 @@ function state.toggle_boost()
   elseif not t or not reaper.ValidatePtr2(owner_project,t,"MediaTrack*") then
     state.status_msg="Choose a Topline output track before using Boost."
   elseif state.boost_owner()==t then
-    reaper.N2N_ClearBoost(); state.owned_boost=nil; state.status_msg="Boost off"
+    reaper.N2N_ClearBoost(); state.owned_boost=nil; state.boost_feedback=nil; state.status_msg="Boost off"
   elseif (reaper.GetPlayState()&4)~=0 then
     state.status_msg="Boost is unavailable while recording."
   elseif reaper.N2N_BoostTrack(t) then
     state.owned_boost=t
-    state.status_msg="Boost on. Other eligible Mix Meter tracks play 9 dB lower."
+    state.boost_poll=0; state.status_msg="Boost requested. Right-click Boost to change depth."
   else state.status_msg="Boost unavailable. Check Numbers2Notes and the output track." end
 end
 local function select_output_track(tr)
@@ -2121,15 +2180,48 @@ end
 --------------------------------------------------------------------------------
 -- 11. VECTOR & ANTI-ALIASED CURVE PRIMITIVES
 --------------------------------------------------------------------------------
-local function draw_filled_roundrect(x, y, w, h, r)
-  x, y, w, h = math.floor(x+0.5), math.floor(y+0.5), math.floor(w+0.5), math.floor(h+0.5); if w <= 0 or h <= 0 then return end
-  r = math.floor(math.min(r or 5, w/2, h/2)); if r <= 1 then gfx.rect(x, y, w, h, 1); return end
-  gfx.rect(x+r, y, w-2*r, h, 1); gfx.rect(x, y+r, r, h-2*r, 1); gfx.rect(x+w-r, y+r, r, h-2*r, 1)
-  gfx.circle(x+r, y+r, r, 1, 1); gfx.circle(x+w-r-1, y+r, r, 1, 1); gfx.circle(x+r, y+h-r-1, r, 1, 1); gfx.circle(x+w-r-1, y+h-r-1, r, 1, 1)
+-- Each pixel gets one fill, including translucent corners. Cache the
+-- horizontal inset and edge coverage per radius for the piano roll.
+function CONFIG.corner_rows(r)
+  CONFIG.corner_cache=CONFIG.corner_cache or {}
+  local rows=CONFIG.corner_cache[r]
+  if not rows then
+    rows={}
+    for j=0,r-1 do
+      local inset=r-math.sqrt(r*r-(r-j-.5)^2)
+      rows[j]={math.floor(inset),1-inset%1}
+    end
+    CONFIG.corner_cache[r]=rows
+  end
+  return rows
+end
+local function draw_filled_roundrect(x,y,w,h,r)
+  local right,bottom=math.floor(x+w+.5),math.floor(y+h+.5)
+  x,y=math.floor(x+.5),math.floor(y+.5)
+  w,h=right-x,bottom-y
+  if w<=0 or h<=0 then return end
+  r=math.floor(math.min(r or 5,w/2,h/2))
+  if r<=1 then gfx.rect(x,y,w,h,1); return end
+  if h>2*r then gfx.rect(x,y+r,w,h-2*r,1) end
+  local alpha=gfx.a or 1
+  local rows=CONFIG.corner_rows(r)
+  for j=0,r-1 do
+    local k,coverage=rows[j][1],rows[j][2]
+    local l,u=x+k,right-k-1
+    local top,bot=y+j,bottom-j-1
+    if u-l>1 then
+      gfx.rect(l+1,top,u-l-1,1,1)
+      gfx.rect(l+1,bot,u-l-1,1,1)
+    end
+    gfx.a=alpha*coverage
+    gfx.rect(l,top,1,1,1); gfx.rect(u,top,1,1,1)
+    gfx.rect(l,bot,1,1,1); gfx.rect(u,bot,1,1,1)
+    gfx.a=alpha
+  end
 end
 
 local function draw_bordered_roundrect(x, y, w, h, r, bp, bcol, fcol, fa)
-  set_col(bcol, fa or 1.0); draw_filled_roundrect(x, y, w, h, r); local b = bp or 1.5
+  set_col(bcol, fa or 1.0); draw_filled_roundrect(x, y, w, h, r); local b = math.max(1,math.floor((bp or 1.5)+.5))
   if w > b*2+2 and h > b*2+2 then set_col(fcol, fa or 1.0); draw_filled_roundrect(x+b, y+b, w-b*2, h-b*2, math.max(1, r-b)) end
 end
 
@@ -2407,8 +2499,8 @@ local function draw_toolbar()
     state.open_outputs_menu(bx,by,bw,bh)
   end); x=x+118
   local owner=state.boost_owner()
-  if state.owned_boost and owner~=state.owned_boost then state.owned_boost=nil end
-  register_btn("boost",x,y,60,h,"Boost",owner~=nil and owner==state.output_track,state.toggle_boost,{1,.40,.04}); x=x+64
+  state.boost_report(owner)
+  register_btn("boost",x,y,60,h,"Boost",owner~=nil and owner==state.output_track,state.toggle_boost,{1,.40,.04},nil,state.boost_menu); x=x+64
   register_btn("open_instrument", x, y, 116, h, "Open Instrument", false, state.open_instrument); x=x+120
 
   local cm_lbl, cm_col, cm_act = "Commit", nil, false
@@ -2527,7 +2619,7 @@ local function draw_regions_bar(canvas_w)
         local cx, ce = math.max(left_x, sx), math.min(right_x, ex); local cw = ce - cx
         if cw >= 4 then
           local ovs = (cx < prev_right - 1) and 4 or 0; local btn_y, btn_h = ry + 2 + ovs, state.regions_h - 4 - ovs
-          local top_half_h = math.floor(btn_h * 0.5); local sub_y, sub_h = btn_y + top_half_h + 1, btn_h - top_half_h - 3
+          local top_half_h = math.floor(btn_h * 0.5); local sub_y, sub_h = btn_y + top_half_h + 1, btn_h - top_half_h - 5
           local is_sel = (state.selected_section_uid == sec.uid)
           local hov = gfx.mouse_x >= cx and gfx.mouse_x <= cx + cw and gfx.mouse_y >= btn_y and gfx.mouse_y <= btn_y + top_half_h
 
@@ -2551,7 +2643,7 @@ local function draw_regions_bar(canvas_w)
           })
 
           local fill_col = hov and mix_rgb(sec.rgb, {1,1,1}, 0.16) or sec.rgb
-          draw_bordered_roundrect(cx + 1, btn_y, cw - 2, btn_h, 7, is_sel and 2.5 or 1.0, is_sel and (CONFIG.accents.selected or {0.3,0.9,0.7}) or mix_rgb(sec.rgb,{0,0,0},0.25), fill_col, is_sel and 1.0 or 0.86)
+          draw_bordered_roundrect(cx + 1, btn_y, cw - 2, btn_h, 7, is_sel and 2 or 1, is_sel and (CONFIG.accents.selected or {0.3,0.9,0.7}) or mix_rgb(sec.rgb,{0,0,0},0.25), fill_col, is_sel and 1.0 or 0.86)
           if cw > 26 then
             local tc = contrast_text_col(fill_col); set_col(tc); gfx.setfont(1, "Segoe UI", is_sel and 14 or 13)
             local cnt = count_section_notes(sec.uid); local warn = (sec.overflow_cnt and sec.overflow_cnt > 0) and " [!]" or ""
@@ -2565,7 +2657,8 @@ local function draw_regions_bar(canvas_w)
             local p_end = math.min(sec.end_qn, p_start + phrase_qn); local is_f, is_l = (pidx==1), (pidx==total_phrases)
             local psx, pex = qn_to_screen_x(p_start), qn_to_screen_x(p_end)
             if pex > left_x and psx < right_x then
-              local pcx, pcw = math.max(left_x+2, psx+2), math.min(right_x-2, pex-2) - math.max(left_x+2, psx+2)
+              local pcx=math.max(cx+5,psx+2)
+              local pcw=math.min(ce-5,pex-2)-pcx
               if pcw >= 8 and sub_h >= 12 then
                 local bar_a = (pidx - 1) * 4 + 1; local bar_b = bar_a + math.max(1, math.floor((p_end - p_start) / bar_qn + 0.5)) - 1
                 local p_lbl = (bar_a == bar_b) and tostring(bar_a) or string.format("%d-%d", bar_a, bar_b); local full_lbl = string.format("%s [%s]", sec.name, p_lbl)
@@ -2868,27 +2961,6 @@ local function draw_grid_contents(opts)
   end
 
   local g_start, g_end = math.floor(min_qn / grid_qn), math.ceil(max_qn / grid_qn)
-  local grid_line_col = CONFIG.dark_mode and {1,1,1} or {0.42,0.44,0.48}
-  for gi = g_start, g_end do
-    local qn = gi * grid_qn; local sx = qn_to_x(qn)
-    if sx >= left_x and sx <= right_x then
-      set_col(grid_line_col, (math.abs(qn%4)<1e-4) and 0.28 or ((math.abs(qn%1)<1e-4) and 0.16 or 0.08))
-      if opts.draw_subdiv then
-        if math.abs(qn%4)<1e-4 then gfx.rect(math.floor(sx),top_area,2,bot_y-top_area,1)
-        else set_col(grid_line_col, (math.abs(qn%1)<1e-4) and 0.32 or 0.22); gfx.line(sx,top_area,sx,bot_y) end
-      else gfx.line(sx, top_area, sx, bot_y) end
-    end
-    if opts.draw_subdiv then
-      for qsub = 1, 3 do
-        local sub_x = qn_to_x(qn + grid_qn * (qsub * 0.25))
-        if sub_x >= left_x and sub_x <= right_x then
-          set_col(grid_line_col, (qsub == 2) and 0.24 or 0.16)
-          draw_dashed_line(sub_x, top_area, sub_x, bot_y, 2, 3)
-        end
-      end
-    end
-  end
-
   if state.view_mode == "diatonic" and state.hover_alt_seam then
     local sp = state.hover_alt_seam; local sy = pitch_y(sp)
     if sy >= top_area and sy <= bot_y then
@@ -2947,6 +3019,28 @@ local function draw_grid_contents(opts)
   end
   draw_h_pass(false); draw_h_pass(true)
   state.draw_resolution(opts,guide_list)
+
+  -- Keep time divisions above guides and below melody notes in both views.
+  local grid_line_col = CONFIG.dark_mode and {1,1,1} or {0.42,0.44,0.48}
+  for gi = g_start, g_end do
+    local qn = gi * grid_qn; local sx = qn_to_x(qn)
+    if sx >= left_x and sx <= right_x then
+      set_col(grid_line_col, (math.abs(qn%4)<1e-4) and 0.28 or ((math.abs(qn%1)<1e-4) and 0.16 or 0.08))
+      if opts.draw_subdiv then
+        if math.abs(qn%4)<1e-4 then gfx.rect(math.floor(sx),top_area,2,bot_y-top_area,1)
+        else set_col(grid_line_col, (math.abs(qn%1)<1e-4) and 0.32 or 0.22); gfx.line(sx,top_area,sx,bot_y) end
+      else gfx.line(sx, top_area, sx, bot_y) end
+    end
+    if opts.draw_subdiv then
+      for qsub = 1, 3 do
+        local sub_x = qn_to_x(qn + grid_qn * (qsub * 0.25))
+        if sub_x >= left_x and sub_x <= right_x then
+          set_col(grid_line_col, (qsub == 2) and 0.24 or 0.16)
+          draw_dashed_line(sub_x, top_area, sub_x, bot_y, 2, 3)
+        end
+      end
+    end
+  end
 
   local n_vis, now_t = get_note_visual_h(), reaper.time_precise()
   local npl, npr = state.note_pad_l or 0, state.note_pad_r or 0
@@ -3909,7 +4003,7 @@ local function draw_transport_bar(canvas_w)
       tx=tx+34
     end
   end
-  gfx.setfont(1,"Segoe UI",12);set_col(CONFIG.dark_mode and {.64,.68,.75} or {.42,.45,.52});draw_text_right(state.status_msg,tx+6,ty,math.max(0,canvas_w-tx-22),th)
+  gfx.setfont(1,"Segoe UI",12);set_col(CONFIG.dark_mode and {.64,.68,.75} or {.42,.45,.52});draw_text_right(state.boost_feedback or state.status_msg,tx+6,ty,math.max(0,canvas_w-tx-22),th)
 end
 
 function state.capture_settings()
