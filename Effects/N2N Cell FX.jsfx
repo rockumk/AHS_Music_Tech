@@ -1,9 +1,9 @@
 // =========================================================================
-// N2N Cell FX v0.1.14 - PART 1 of 3 (Header, Sliders, & @init)
+// N2N Cell FX v0.1.15 - PART 1 of 3 (Header, Sliders, & @init)
 // =========================================================================
 desc: N2N Cell FX
-version: 0.1.14
-changelog: Replace unstable Frequency Shift filter with stereo all-pass quadrature processing.
+version: 0.1.15
+changelog: Repeat duration drags across matching beats and bars using the paint modifiers.
 author: Rock Kennedy & Joep Vanlier (SEQS DSP)
 
 options:maxmem=56000000
@@ -21,7 +21,7 @@ slider1:127<1,127,1>-Default Step Probability
 slider2:0<0,25,1>-Global Humanize
 slider3:2<0,4,1{8,12,16,24,32}>-Global Subdiv
 slider4:4<1,4,1>-Global Bars
-slider5:1<1,512,1>-n2n/1/cell-fx/0.1.14/guide,bank
+slider5:1<1,512,1>-n2n/1/cell-fx/0.1.15/guide,bank
 slider6:0<0,100,1>-Global Swing
 slider7:20<1,20,1>-Visible Rows
 slider8:0<0,20,1>-View Scroll
@@ -78,7 +78,7 @@ slider65:0<-32,32,0.01>-Master Gain (dB)
 @init
 nb_kind=4;
 
-version_display = "v0.1.14";
+version_display = "v0.1.15";
 init_gate = 0;
 
 fontsize = 12;
@@ -2541,7 +2541,7 @@ function cb_service() local(b,a,op,t,token,reply,now) (
   current_playhead = 0; amp0 = 1; amp1 = 0;
 
   // =========================================================================
-  // N2N Cell FX v0.1.14 - PART 2 of 3 (@serialize, @slider, @block, @sample)
+  // N2N Cell FX v0.1.15 - PART 2 of 3 (@serialize, @slider, @block, @sample)
   // =========================================================================
 @serialize
 pm_loading=file_avail(0)>=0;
@@ -3843,7 +3843,7 @@ nb_managed && reg_ready && my_slot>=1 && my_slot<=512 && gmem[reg_base+my_slot]=
   );
 
   // =========================================================================
-  // N2N Cell FX v0.1.14 - PART 3A of 3 (@gfx Core, Oscilloscopes & FX Grid)
+  // N2N Cell FX v0.1.15 - PART 3A of 3 (@gfx Core, Oscilloscopes & FX Grid)
   // =========================================================================
 @gfx 1420 780
 
@@ -4250,10 +4250,29 @@ function mt_finish() (
       ed_commit();
     );
   );
+  // Freeze repeat targets on press, using the same meter-aware offsets as paint.
+  // ed_busy is scratch shared with move/paste; the drag axis is exclusive.
+  function ed_resize_targets(h) local(i,c,k,base,group) (
+    ed_across || ed_beats ? (
+      memset(ed_busy,0,vel_stride_tab);
+      group=mem[ed_sel+h]; i=group ? 0 : h;
+      loop(group ? vel_stride_tab : 1,
+        (!group || mem[ed_sel+i]) && mem[curr_pat_g_ptr+i] && !mem[ed_busy+i] ? (
+          c=i%vel_stride_row; base=i-c; k=0;
+          c<st_v && mt_on(c) ? loop(min(st_v,vel_stride_row),
+            mem[curr_pat_g_ptr+base+k] && ed_repeat(c,k,ed_bar,ed_across,ed_beats) ?
+              mem[ed_busy+base+k]=1;
+            k+=1;
+          );
+        );
+        i+=1;
+      );
+    );
+  );
   function ed_resize(h,delta) local(i,j,c,k,group) (
     ed_save(); group=mem[ed_sel+h]; i=0;
     loop(vel_stride_tab,
-      (group ? mem[ed_sel+i] : i==h) && mem[curr_pat_g_ptr+i] ? (
+      ((ed_across || ed_beats) ? mem[ed_busy+i] : (group ? mem[ed_sel+i] : i==h)) && mem[curr_pat_g_ptr+i] ? (
         c=i%vel_stride_row; k=1; j=max(1,mt_distance(c,c+max(1,mem[ed_prior+i]))+delta);
         while(j>1 && c+k<st_v && (!mt_on(c+k) || !mem[curr_pat_g_ptr+i+k]))( mt_on(c+k)?j-=1; k+=1; );
         while(k>1 && !mt_on(c+k-1))(k-=1;);
@@ -4328,7 +4347,7 @@ function mt_finish() (
       !(ctrl_dn && rmb && h<0) ? ed_float=0;
       (rmb || (ed_group && !shift_dn && !ctrl_dn)) ? (
         ed_button=rmb?2:1;
-        h>=0 ? ( ed_drag=2; ed_h0=h; ed_toggle=rmb; memcpy(ed_prior,curr_pat_l_ptr,vel_stride_tab); ) : (
+        h>=0 ? ( ed_drag=2; ed_h0=h; ed_toggle=rmb; memcpy(ed_prior,curr_pat_l_ptr,vel_stride_tab);ed_resize_targets(h); ) : (
           ctrl_dn ? (
             gfx_x=mx; gfx_y=my;
             menu=gfx_showmenu("Move left|Move right|Move up|Move down|Delete selected|Deselect (X)|Copy (C)|Paste (V)|Undo (Z)|Select All (A)");
@@ -5661,7 +5680,7 @@ hub_edit_addr=8300000+(my_slot-1)*2; hub_edit_cmd=gmem[hub_edit_addr+1];
   );
 
   // =========================================================================
-  // N2N Cell FX v0.1.14 - PART 3B of 3 (Bottom FX Detail Panel, Help & Tips)
+  // N2N Cell FX v0.1.15 - PART 3B of 3 (Bottom FX Detail Panel, Help & Tips)
   // =========================================================================
   
   // --- Widget Helpers (Font slots 2,3,5,6,7,8,9,11; isolated from N2N fonts 1 & 15) ---

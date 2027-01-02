@@ -1,6 +1,6 @@
 desc: N2N Drum Arranger
-version: 7.8.56
-changelog: Allow focused Boost through native Core without the Numbers2Notes hub.
+version: 7.8.57
+changelog: Repeat duration drags across matching beats and bars using the paint modifiers.
 author: Rock Kennedy
 about:
   # N2N Drum Arranger v7.8.55 -
@@ -3701,10 +3701,29 @@ function ed_special(h) local(i,v,c,k,j,target) (
   );
   ed_commit();
 );
+// Freeze repeat targets on press, using the same meter-aware offsets as paint.
+// ed_busy is scratch shared with move/paste; the drag axis is exclusive.
+function ed_resize_targets(h) local(i,c,k,base,group) (
+  ed_across || ed_beats ? (
+    memset(ed_busy,0,vel_stride_tab);
+    group=mem[ed_sel+h]; i=group ? 0 : h;
+    loop(group ? vel_stride_tab : 1,
+      (!group || mem[ed_sel+i]) && mem[curr_pat_g_ptr+i] && !mem[ed_busy+i] ? (
+        c=i%vel_stride_row; base=i-c; k=0;
+        c<st_v && mt_on(c) ? loop(min(st_v,vel_stride_row),
+          mem[curr_pat_g_ptr+base+k] && ed_repeat(c,k,ed_bar,ed_across,ed_beats) ?
+            mem[ed_busy+base+k]=1;
+          k+=1;
+        );
+      );
+      i+=1;
+    );
+  );
+);
 function ed_resize(h,delta) local(i,j,c,k,group) (
   ed_save();group=mem[ed_sel+h]; i=0;
   loop(vel_stride_tab,
-    (group ? mem[ed_sel+i] : i==h) && mem[curr_pat_g_ptr+i] ? (
+    ((ed_across || ed_beats) ? mem[ed_busy+i] : (group ? mem[ed_sel+i] : i==h)) && mem[curr_pat_g_ptr+i] ? (
       c=i%vel_stride_row;k=1;
       j=max(1,mt_distance(c,c+max(1,mem[ed_prior+i]))+delta);
       while(j>1 && c+k<st_v && (!mt_on(c+k) || !mem[curr_pat_g_ptr+i+k]))(
@@ -3802,7 +3821,7 @@ function ed_input() local(c,r,y,i,h,k,b,over,down,special,held,dx,dy,dist,n,p,q,
     !ed_lockpaint && (rmb || special || (ed_group && !shift_dn && !ctrl_dn)) ? (
       ed_button=rmb?2:1;
       h>=0 ? (
-        ed_drag=2;ed_h0=h;ed_toggle=rmb||special;memcpy(ed_prior,curr_pat_l_ptr,vel_stride_tab);
+        ed_drag=2;ed_h0=h;ed_toggle=rmb||special;memcpy(ed_prior,curr_pat_l_ptr,vel_stride_tab);ed_resize_targets(h);
       ) : (
         ctrl_dn && !special ? (
           gfx_x=mx;gfx_y=my;
