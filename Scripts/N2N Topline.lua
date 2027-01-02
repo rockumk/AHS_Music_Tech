@@ -1,7 +1,8 @@
 -- @description N2N Topline
--- @version 6.3.3
+-- @version 6.3.4
 -- @author Rock Kennedy and Gemini 4 Hydrogen (which did an absolutely fabulous job of transforming the vision into solid Lua code)
 -- @changelog
+--   + Use direct Core Boost Trim and report command status on supported hosts.
 --   + Keep harmony outlines inside the fill and preserve two-pixel lane gaps in every style.
 --   + Align guide fills with lanes, lift b5/b6 contrast and refresh manual Boost independently.
 --   + Paint grid lines over harmony and clean up rounded corners and section borders.
@@ -1543,6 +1544,14 @@ function state.boost_report(owner)
   local now=r.time_precise()
   if now<(state.boost_poll or 0) then return end
   state.boost_poll=now+.06
+  if r.N2N_BoostStatus and r.N2N_BoostStrong then
+    local depth=state.boost_depth or 9
+    if state.sent_boost_depth~=depth then
+      if r.N2N_BoostStrong(depth==15) then state.sent_boost_depth=depth end
+    end
+    state.boost_feedback=r.N2N_BoostStatus()
+    return
+  end
   local index=r.GetMediaTrackInfo_Value(owner,"IP_TRACKNUMBER")
   local depth=state.boost_depth or 9
   local count,meters,lowest,highest=0,0,100,0
@@ -1620,6 +1629,7 @@ function state.toggle_boost()
     state.status_msg="Boost is unavailable while recording."
   elseif reaper.N2N_BoostTrack(t) then
     state.owned_boost=t
+    state.sent_boost_depth=nil
     state.boost_poll=0; state.status_msg="Boost requested. Right-click Boost to change depth."
   else state.status_msg="Boost unavailable. Check Numbers2Notes and the output track." end
 end
