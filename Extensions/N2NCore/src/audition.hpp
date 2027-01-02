@@ -18,6 +18,12 @@ double takeCursor=0;
 bool dispatching=false;
 
 bool native();
+bool strong(bool);
+const char* status();
+void* statusArgs(void**,int n) { return n?nullptr:const_cast<char*>(status()); }
+void* strongArgs(void** args,int n) {
+    return reinterpret_cast<void*>(static_cast<INT_PTR>(n==1 && strong(reinterpret_cast<INT_PTR>(args[0])!=0)));
+}
 void revoke();
 bool release() { revoke(); owner={}; return true; }
 bool allowed(Project* p) {
@@ -117,6 +123,8 @@ void bindings(bool add) {
         reg((prefix+"APIdef_"+name).c_str(),const_cast<char*>(def));
         reg((prefix+"APIvararg_"+name).c_str(),reinterpret_cast<void*>(args));
     };
+    bind("N2N_BoostStatus",status,statusArgs,"const char*\0\0\0Direct Boost Trim status.");
+    bind("N2N_BoostStrong",strong,strongArgs,"bool\0bool\0enabled\0Set the current manual audition depth to 15 or 9 dB.");
     bind("N2N_BoostTrack",manual,manualArgs,"bool\0MediaTrack*\0track\0Request a temporary manual audition.");
     bind("N2N_GetBoostedTrack",current,currentArgs,"MediaTrack*\0\0\0Return current audition owner or nil.");
     bind("N2N_BoostPulseV1",pulse,pulseArgs,"MediaTrack*\0MediaTrack*,int\0sourceOptional,ticket\0Internal hub monitoring heartbeat.");

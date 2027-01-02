@@ -16,47 +16,25 @@ struct Bus {
     double read(unsigned i) const { auto p=cell(i);return p?*p:0.; }
     void write(unsigned i,double v) const { if(auto p=cell(i)) *p=v; }
 };
-Bus mix,eco;
-bool native() {
-    if(!getApi) return false;
-    mix.attach("N2N_Mix_Analysis_v1");
-    eco.attach("N2N_Ecosystem_RSKennedy");
-    return mix.space && eco.space;
-}
-struct Meter { double nonce=0,stamp=0,changed=-1,grant=0; };
-std::array<Meter,4096> meters{};
-std::vector<int> addressed;
-constexpr int base=800000,seq=8330000;
-int liveCount=0,finalCount=0,confirmed=0,depth=9;
+Bus eco; // Sequencer button requests only. Meters never use this bus.
+using Setter=bool(*)(MediaTrack*,int,int,double);
+Setter setter() { return host<Setter>("TrackFX_SetParam"); }
+bool native() { return getApi && setter()!=nullptr; }
+constexpr int seq=8330000,trimIndex=13;
+int depth=9,found=0,protectedCount=0,oldMeters=0,failed=0;
 std::string reason="idle";
-void revoke() {
-    for(int i:addressed) {
-        auto &m=meters[i];
-        if(mix.read(base+8*i+3)==m.grant) mix.write(base+8*i+3,0);
-        m.grant=0;
-    }
-    addressed.clear();
-    if(mix.space) {
-        mix.write(839005,0);
-        mix.write(839006,0);
-    }
-    liveCount=finalCount=confirmed=0;
-    reason="idle";
+struct Target { MediaTrack* track; int fx; int db; };
+using Targets=std::map<std::string,Target>;
+Targets active;
+bool strong(bool on) {
+    if(!current() || owner.ticket) return false;
+    depth=on?15:9;
+    return true;
 }
 bool enabled(MediaTrack* t,int fx) {
     using Flag=bool(*)(MediaTrack*,int);
     auto on=host<Flag>("TrackFX_GetEnabled"),off=host<Flag>("TrackFX_GetOffline");
     return on && off && on(t,fx) && !off(t,fx);
-}
-bool source(MediaTrack* t,bool ownerOnly=false) {
-    if(!t || GetMediaTrackInfo_Value(t,"I_FOLDERDEPTH")>0 ||
-       !GetMediaTrackInfo_Value(t,"I_FXEN") || (!ownerOnly && GetMediaTrackInfo_Value(t,"I_NCHAN")!=2) ||
-       !GetMediaTrackInfo_Value(t,"B_MAINSEND") || GetTrackNumSends(t,1)>0) return false;
-    auto send=host<double(*)(MediaTrack*,int,int,const char*)>("GetTrackSendInfo_Value");
-    for(int cat:{-1,0}) for(int j=0,n=GetTrackNumSends(t,cat);j<n;++j) {
-        if(!send || (send(t,cat,j,"I_SRCCHAN")!=-1 && (cat<0 || send(t,cat,j,"I_SENDMODE")==1))) return false;
-    }
-    return true;
 }
 bool isMeter(MediaTrack* t,int fx) {
     char buf[2048]{};
@@ -65,8 +43,117 @@ bool isMeter(MediaTrack* t,int fx) {
         auto file=id.substr(id.find_last_of("/\\")+1);
         if(file=="n2n mix meter.jsfx" || file=="js: n2n mix meter.jsfx") return true;
     }
+    if(TrackFX_GetFXName(t,fx,buf,sizeof(buf))) {
+        auto label=lower(buf);
+        if(label=="js: n2n mix meter (mix stage)" || label=="js: n2n mix meter") return true;
+    }
     auto tag=trackExt(t,"P_EXT:N2N_MIX_FX");
     return !tag.empty() && tag==guid(TrackFX_GetFXGUID(t,fx));
+}
+bool supportsTrim(MediaTrack* t,int fx) {
+    if(TrackFX_GetNumParams(t,fx)<=trimIndex || !paramName) return false;
+    char label[128]{};
+    if(!paramName(t,fx,trimIndex,label,sizeof(label))) return false;
+    auto name=lower(label);
+    return name=="boost trim (db)" || name=="-boost trim (db)";
+}
+// Resolve by FX GUID again on removal, including moves to a different track.
+bool clearTrim(Project* p,const std::string& id,const Target& old) {
+    if(!p || !setter()) return false;
+    bool open=false;
+    for(int j=0;auto* proj=EnumProjects(j,nullptr,0);++j)
+        if(proj==p) {open=true;break;}
+    if(!open) return true;
+    for(int i=0,n=CountTracks(p);i<n;++i) if(GetTrack(p,i)==old.track) {
+        if(old.fx<TrackFX_GetCount(old.track) && guid(TrackFX_GetFXGUID(old.track,old.fx))==id &&
+           supportsTrim(old.track,old.fx) && setter()(old.track,old.fx,trimIndex,1.)) return true;
+        break;
+    }
+    for(int i=0,n=CountTracks(p);i<n;++i) {
+        auto* t=GetTrack(p,i);
+        if(!t) continue;
+        for(int fx=0,k=TrackFX_GetCount(t);fx<k;++fx) {
+            if(guid(TrackFX_GetFXGUID(t,fx))!=id) continue;
+            return supportsTrim(t,fx) && setter()(t,fx,trimIndex,1.);
+        }
+    }
+    return true; // FX deleted
+}
+void clearAll() {
+    Targets old;
+    old.swap(active);
+    for(auto& pair:old) if(!clearTrim(owner.project,pair.first,pair.second)) ++failed;
+}
+void revoke() {
+    failed=0;
+    clearAll();
+    depth=9;found=protectedCount=oldMeters=0;
+    reason=failed?"trim reset failed":"idle";
+}
+using Graph=std::map<MediaTrack*,std::vector<MediaTrack*>>;
+using Paths=std::set<MediaTrack*>;
+Paths reachable(const Graph& graph,MediaTrack* origin) {
+    Paths visited;
+    std::vector<MediaTrack*> stack{origin};
+    while(!stack.empty()) {
+        auto t=stack.back();stack.pop_back();
+        if(!visited.insert(t).second) continue;
+        auto it=graph.find(t);
+        if(it!=graph.end()) stack.insert(stack.end(),it->second.begin(),it->second.end());
+    }
+    return visited;
+}
+void updateTrim(Project* p) {
+    Graph out,in;
+    const int count=CountTracks(p);
+    auto edge=[&](MediaTrack* from,MediaTrack* to) {
+        if(to) {out[from].push_back(to); in[to].push_back(from);}
+    };
+    for(int i=0;i<count;++i) {
+        auto t=GetTrack(p,i);
+        if(!t) continue;
+        if(GetMediaTrackInfo_Value(t,"B_MAINSEND")!=0) edge(t,GetParentTrack(t));
+        for(int j=0,n=GetTrackNumSends(t,0);j<n;++j)
+            edge(t,static_cast<MediaTrack*>(GetSetTrackSendInfo(t,0,j,"P_DESTTRACK",nullptr)));
+    }
+    // Walk directions separately. Siblings sharing a bus are still eligible.
+    auto keep=reachable(out,owner.track);
+    auto upstream=reachable(in,owner.track);
+    keep.insert(upstream.begin(),upstream.end());
+    Targets next;
+    found=protectedCount=oldMeters=failed=0;
+    for(int i=0;i<count;++i) {
+        auto t=GetTrack(p,i);
+        if(!t) continue;
+        for(int fx=TrackFX_GetCount(t)-1;fx>=0;--fx) {
+            if(!isMeter(t,fx)) continue;
+            ++found;
+            if(keep.count(t)) {++protectedCount;break;}
+            if(!supportsTrim(t,fx)) {++oldMeters;continue;}
+            if(!enabled(t,fx)) continue;
+            auto id=guid(TrackFX_GetFXGUID(t,fx));
+            if(id.empty()) {++failed;break;}
+            next.emplace(id,Target{t,fx,depth});
+            break; // only one trim per track
+        }
+    }
+    for(const auto& pair:active) if(!next.count(pair.first))
+        if(!clearTrim(p,pair.first,pair.second)) ++failed;
+    for(auto it=next.begin();it!=next.end();) {
+        auto old=active.find(it->first);
+        const auto& t=it->second;
+        if(old==active.end() || old->second.db!=depth || old->second.track!=t.track || old->second.fx!=t.fx) {
+            if(!setter()(t.track,t.fx,trimIndex,-double(depth))) {
+                ++failed;
+                if(old!=active.end()) it->second=old->second;
+                else {it=next.erase(it);continue;}
+            }
+        }
+        ++it;
+    }
+    active.swap(next);
+    reason=failed?"parameter write failed":!active.empty()?"trim sent":oldMeters?"update Mix Meter to 0.2.5":
+        !found?"no Mix Meter found":"no eligible meters outside signal path";
 }
 // A JSFX ticket is actionable only while its unique bound instance has focus.
 MediaTrack* focused(Project* p,int ticket,double now) {
@@ -118,6 +205,7 @@ MediaTrack* focused(Project* p,int ticket,double now) {
 }
 void service() {
     if(!native()) return;
+    eco.attach("N2N_Ecosystem_RSKennedy");
     auto p=EnumProjects(-1,nullptr,0);
     double now=time_precise(),raw=eco.read(seq);
     eco.write(seq+4108,now);
@@ -126,12 +214,12 @@ void service() {
     static int pending=0;
     if(p!=lastProject || seen<0) {
         seen=ticket; lastProject=p; pending=0;
-        meters.fill(Meter{});
+
     }
-    if(!allowed(p) || mix.read(0)!=0) {
+    if(!allowed(p)) {
         if(owner.track) release();
         seen=ticket; pending=0;
-        reason=mix.read(0)!=0?"Mix analysis":"recording, rendering or no project";
+        reason="recording, rendering or no project";
         return;
     }
     if(ticket!=seen) { seen=ticket; pending=ticket; pulseAt=now; }
@@ -143,52 +231,33 @@ void service() {
         if(owner.ticket) owner.deadline=now+.5;
     }
     if(!current()) return;
-    if(!source(owner.track,true)) { release();reason="unsupported source routing or bypass";return; }
-    int number=int(GetMediaTrackInfo_Value(owner.track,"IP_TRACKNUMBER"));
-    double age=now-mix.read(839001);
-    depth=age>=0 && age<.35 && number>0 && mix.read(839000)==number?15:9;
-    liveCount=finalCount=confirmed=0;
-    std::vector<int> next;
-    for(int i=0,n=std::min(4096,CountTracks(p));i<n;++i) {
-        int a=base+8*i;
-        auto nonce=mix.read(a),stamp=mix.read(a+2);
-        if(!(nonce>0 && stamp>0 && std::isfinite(stamp))) continue;
-        auto &m=meters[i];
-        if(nonce!=m.nonce) { m.nonce=nonce;m.stamp=stamp;m.changed=-1; }
-        if(stamp!=m.stamp) { m.stamp=stamp;m.changed=now; }
-        if(m.changed<0 || now-m.changed>.19) continue;
-        auto t=GetTrack(p,i);
-        if(!t || t==owner.track) continue;
-        ++liveCount;
-        int fx=TrackFX_GetCount(t)-1;
-        if(fx<0 || mix.read(a+1)!=fx || !isMeter(t,fx)) continue;
-        ++finalCount;
-        if(!source(t) || !enabled(t,fx) || mix.read(a)!=nonce) continue;
-        if(mix.read(a+6)==nonce && mix.read(a+3)==nonce && mix.read(a+5)>0 && mix.read(a+5)<.98) ++confirmed;
-        mix.write(a+7,depth);
-        mix.write(a+4,stamp); // expiry is in the meter's own clock
-        mix.write(a+3,nonce);
-        m.grant=nonce;
-        next.push_back(i);
+    if(GetPlayStateEx(p)!=1) {
+        if(!active.empty()) clearAll();
+        reason="ready, stopped";
+        return;
     }
-    for(int i:addressed) if(!std::binary_search(next.begin(),next.end(),i)) {
-        if(mix.read(base+8*i+3)==meters[i].grant) mix.write(base+8*i+3,0);
-        meters[i].grant=0;
-    }
-    addressed.swap(next);
-    mix.write(839003,liveCount);mix.write(839004,finalCount);
-    mix.write(839005,double(addressed.size()));mix.write(839006,number);
-    mix.write(839002,now);mix.write(839007,now);
-    reason=!(GetPlayStateEx(p)&1)?"ready, stopped":!liveCount?"no moving meter heartbeats":
-        !finalCount?"no matching final Mix Meter":addressed.empty()?"routing or FX bypass":
-        !confirmed?"awaiting gain response":"attenuating";
+    // Avoid polling every FX at the GUI refresh rate. Re-scan on routing
+    // changes and periodically, but write only when the desired trim changes.
+    static double last=-1;
+    static int revision=-1,previousDepth=0;
+    const int change=GetProjectStateChangeCount(p);
+    if(reason!="idle" && reason!="ready, stopped" && now>=last && now-last<.25 &&
+       change==revision && previousDepth==depth) return;
+    last=now;revision=change;previousDepth=depth;
+    updateTrim(p);
+}
+const char* status() {
+    static std::string result;
+    result="Boost | "+(active.empty() || failed?reason:
+       "Sent -"+std::to_string(depth)+" dB to "+std::to_string(active.size())+(active.size()==1?" track":" tracks"));
+    return result.c_str();
 }
 std::string summary() {
     std::ostringstream out;
-    out<<"Boost: "<<(native()?"native":"legacy Lua")<<" | "<<reason;
+    out<<"Boost: direct parameter | "<<reason;
     if(owner.track) out<<" | owner "<<owner.id<<" | target -"<<depth<<" dB";
-    out<<"\nOther tracks: "<<liveCount<<" live meters, "<<finalCount<<" final, "
-       <<addressed.size()<<" commanded, "<<confirmed<<" reporting reduction";
+    out<<"\nMeters: "<<found<<" found, "<<protectedCount<<" protected, "<<active.size()
+       <<" commanded, "<<oldMeters<<" outdated, "<<failed<<" failed writes";
     return out.str();
 }
 }

@@ -12,6 +12,7 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <set>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -73,7 +74,7 @@ namespace n2n_ruler { int connect(reaper_plugin_info_t*); }
 namespace {
 namespace fs = std::filesystem;
 const char* harmonyStatus="unavailable";
-constexpr const char* kVersion = "0.4.0-rc.2";
+constexpr const char* kVersion = "0.4.0-rc.3";
 constexpr const char* kV2 = "N2N_CORE_REGISTRY_V2";
 unsigned menuDisplays=0, menuMatches=0, menuErrors=0;
 constexpr const char* kControl = "N2N_CORE_STAGE1";
@@ -1072,6 +1073,8 @@ void menuHook(const char* name,HMENU menu,int flag) {
     }
 }
 bool commandHook(int id,int) {
+    // Release before the standard render dialog and last-settings render.
+    if((id==40015 || id==41824) && audition::owner.track) audition::release();
     if(playbackCommand(id))return true;
     if(action_menu::handle(id)) return true;
     if(mainScriptAction>0 && id==mainScriptAction && !launchingMain) {
