@@ -1,5 +1,5 @@
 // Main-thread transport actions and temporary monitoring ownership.
-// Included inside the Core namespace. The Lua hub owns both shared-memory buses.
+// Included inside the Core namespace. Native meter grants are maintained by the Core timer.
 namespace audition {
 using Project = ReaProject;
 template<class F> F host(const char* name) { return reinterpret_cast<F>(getApi(name)); }
@@ -17,7 +17,9 @@ Project* takeProject=nullptr;
 double takeCursor=0;
 bool dispatching=false;
 
-bool release() { owner={}; return true; }
+bool native();
+void revoke();
+bool release() { revoke(); owner={}; return true; }
 bool allowed(Project* p) {
     return p && !EnumProjects(0x40000000,nullptr,0) && !(GetPlayStateEx(p)&4);
 }
@@ -30,7 +32,7 @@ std::string trackId(Project* p,MediaTrack* track) {
 MediaTrack* current() {
     if(!owner.track) return nullptr;
     auto* p=EnumProjects(-1,nullptr,0);
-    if(p!=owner.project || !allowed(p) || time_precise()>owner.deadline ||
+    if(p!=owner.project || !allowed(p) || ((owner.ticket || !native()) && time_precise()>owner.deadline) ||
        trackId(p,owner.track)!=owner.id) release();
     return owner.track;
 }
@@ -39,8 +41,9 @@ bool selectTrack(MediaTrack* t,int ticket=0) {
     if(!allowed(p)) { release(); return false; }
     auto id=trackId(p,t);
     if(id.empty()) return false;
-    if(!ticket && !managedRunning() && !apiStart()) return false;
+    if(!native() && !ticket && !managedRunning() && !apiStart()) return false;
     if(EnumProjects(-1,nullptr,0)!=p || !allowed(p) || trackId(p,t)!=id) return false;
+    release();
     owner={p,t,id,ticket,time_precise()+(ticket?.35:3.)};
     return true;
 }
@@ -54,6 +57,7 @@ void toggle() {
 // The counter never authorizes a request on its own. Lua supplies an FX
 // source only after checking the sender, binding, focus and heartbeat.
 MediaTrack* pulse(MediaTrack* t,int ticket) {
+    if(native()) return current(); // Older callers cannot extend or replace native ownership.
     const auto now=time_precise();
     const bool first=seen<0 || now<pulseAt || now-pulseAt>.35;
     pulseAt=now;

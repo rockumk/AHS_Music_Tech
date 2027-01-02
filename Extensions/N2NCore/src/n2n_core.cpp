@@ -1,6 +1,6 @@
 // N2N Core foundation â€” Rock Kennedy / Numbers2Notes.
 // Original implementation using Cockos's documented extension SDK.
-// No direct native EEL/gmem access; the existing Lua hub owns those services.
+// Core services audition independently. Chart publication stays with the Lua hub.
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -73,7 +73,7 @@ namespace n2n_ruler { int connect(reaper_plugin_info_t*); }
 namespace {
 namespace fs = std::filesystem;
 const char* harmonyStatus="unavailable";
-constexpr const char* kVersion = "0.4.0-rc.1 + Harmony";
+constexpr const char* kVersion = "0.4.0-rc.2";
 constexpr const char* kV2 = "N2N_CORE_REGISTRY_V2";
 unsigned menuDisplays=0, menuMatches=0, menuErrors=0;
 constexpr const char* kControl = "N2N_CORE_STAGE1";
@@ -274,6 +274,7 @@ bool apiWriteDraft();
 std::string guid(const GUID*);
 #include "audition.hpp"
 const ApiEntry apis[]={
+    {"N2N_NativeBoostV1",audition::native,vararg0<audition::native>,"bool\0\0\0Core services Boost without the Lua hub."},
     {"N2N_RetryTake",audition::retry,vararg0<audition::retry>,"bool\0\0\0Discard active take and restart native recording."},
     {"N2N_CancelTake",audition::cancel,vararg0<audition::cancel>,"bool\0\0\0Stop and discard active take."},
     {"N2N_ClearBoost",audition::release,vararg0<audition::release>,"bool\0\0\0End temporary source audition."},
@@ -840,6 +841,7 @@ void poll() {
 }
 } // namespace topline_opener
 namespace action_menu { std::string report(); }
+#include "native_boost.hpp"
 void diagnostics() {
     const double priorAge=lastPublished>0 ? time_precise()-lastPublished : -1;
     refreshRegistry(true);
@@ -885,7 +887,8 @@ void diagnostics() {
     report<<"Rendered song state: "<<(info==drafts.end()?"none":info->second.render.describe())<<"\n";
     report<<"Playback source: "<<(info==drafts.end()?"none":info->second.playbackSource)<<"\n";
     report<<"Playback cache: "<<playbackBanks.summary(sessions.token)<<"\nPlayback service: "<<(fresh(playbackSection,"pulse",1.5)?ext(playbackSection,"health"):"inactive")<<"\n";
-    report<<"gmem ownership: Hub publisher, Core session grants\n";
+    report<<"gmem ownership: Hub chart publisher, Core session grants\n";
+    report<<audition::summary()<<"\n";
     const std::string text=report.str();
     ShowConsoleMsg(text.c_str()); // User can select and copy the diagnostic report.
 }
@@ -1061,6 +1064,7 @@ void menuHook(const char* name,HMENU menu,int flag) {
         appendAction(keys,"Open N2N Topline...",BindTopline);
         appendAction(keys,"Open N2N Tracks...",BindTracks);
         appendAction(root,"System Status / Diagnostics",Status);
+        append(root,std::string("N2N Core Version ")+kVersion);
         appendAction(root,"Close Numbers2Notes GUI",Close);
         appendAction(root,"Start Numbers2Notes (background)",Start);
         appendAction(root,"Restart Numbers2Notes",Restart);
@@ -1301,6 +1305,7 @@ void timer() {
     if(drum_sync::dispatching || track_review::running || topline_opener::opening) return;
     action_menu::poll();
     refreshRegistry();
+    audition::service();
     topline_opener::poll();
     drum_sync::poll(time_precise());
     track_review::poll(time_precise());

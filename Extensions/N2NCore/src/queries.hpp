@@ -1,6 +1,6 @@
 // Independent read path. Never acquire a transport grant or touch playback mailboxes.
 namespace queries {
-const char* version() { return "0.4.0-rc.1"; }
+const char* version() { return kVersion; }
 const char* capabilities() {
     if(!loadHook || !projectInLoad || !dirtyDraft) return "colors-v1,sequencers-v1";
     return "context-v1,render-pages-v1,harmony-v1,sections-v1,timing-v1,colors-v1,sequencers-v1,chart-history-v1";
