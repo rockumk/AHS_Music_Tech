@@ -27,6 +27,11 @@ int position(HMENU m,const string& name) {
     }
     return -1;
 }
+bool nativeTest=false;
+double *mixPages[512]{},*ecoPages[512]{},**mixView=mixPages,**ecoView=ecoPages;
+double mixBlock[65536]{},mixZero[65536]{},ecoData[128][65536]{};
+double& mixSlot(int i){return mixPages[i>>16][i&65535];}
+double& ecoSlot(int i){return ecoPages[i>>16][i&65535];}
 bool limited=false;
 double now=100, drumLoadTime=0;
 bool switchTake=false; int discards=0,restarts=0;
@@ -87,15 +92,21 @@ void* resolve(const char* key) {
         return limited?reinterpret_cast<void*>(&unexpected):nullptr;
     if(limited && (k=="TrackFX_GetFormattedParamValue" || k=="TrackFX_GetParamName" || k=="GetCurrentProjectInLoadSave")) return nullptr;
 #define HOST(name,fn) if(k==#name) return reinterpret_cast<void*>(+fn)
+    if(k=="eel_gmem_attach" && !nativeTest) return nullptr;
+    HOST(eel_gmem_attach,[](const char* name,bool){
+        if(string(name)=="N2N_Mix_Analysis_v1") return &mixView;
+        CHECK(string(name)=="N2N_Ecosystem_RSKennedy");return &ecoView;
+    });
+    HOST(GetTrackSendInfo_Value,[](MediaTrack*,int,int,const char*){return -1.;});
     HOST(AddExtensionsMainMenu,[](){return true;});
     HOST(time_precise,[](){return now;});
     HOST(GetResourcePath,[](){return resource.c_str();});
     HOST(GetCurrentProjectInLoadSave,[](){return saving;});
     HOST(MarkProjectDirty,[](ReaProject* p){CHECK(p==active);++dirtyCount;});
     HOST(EnumProjects,[](int i,char*,int){return i<0 ? active : i<2 ? project(i) : nullptr;});
-    HOST(CountTracks,[](ReaProject* p){return p==project(0)?1:reviewCount;});
-    HOST(GetTrack,[](ReaProject* p,int i){return p==project(1)?testTrack(i):reinterpret_cast<MediaTrack*>(&track);});
-    HOST(GetTrackGUID,[](MediaTrack* t){return reviewCount?reinterpret_cast<GUID*>(t):&ids[0];});
+    HOST(CountTracks,[](ReaProject* p){return p==project(0)?(nativeTest?2:1):reviewCount;});
+    HOST(GetTrack,[](ReaProject* p,int i){return (p==project(1) || (nativeTest && i))?testTrack(i):reinterpret_cast<MediaTrack*>(&track);});
+    HOST(GetTrackGUID,[](MediaTrack* t){return nativeTest && t==testTrack(1)?&ids[2]:reviewCount?reinterpret_cast<GUID*>(t):&ids[0];});
     HOST(GetTrackName,[](MediaTrack*,char* buf,int n){snprintf(buf,n,"%s",reviewCount?"N2N Arp Chord 1":"Test");return true;});
     HOST(GetProjectStateChangeCount,[](ReaProject*){return 17;});
     HOST(GetCursorPositionEx,[](ReaProject*){return 12.5;});
@@ -106,7 +117,11 @@ void* resolve(const char* key) {
         else { CHECK(id==1013 && !playing); ++restarts; playing=5; }
     });
     HOST(GetPlayStateEx,[](ReaProject*){return playing;});
-    HOST(GetMediaTrackInfo_Value,[](MediaTrack*,const char*){return 1.;});
+    HOST(GetMediaTrackInfo_Value,[](MediaTrack* t,const char* key){
+        if(string(key)=="I_NCHAN") return 2.;
+        if(string(key)=="I_FOLDERDEPTH") return 0.;
+        if(string(key)=="IP_TRACKNUMBER" && t==testTrack(1)) return 2.;
+        return 1.;});
     HOST(GetSetMediaTrackInfo_String,[](MediaTrack* t,const char* k,char* s,bool write){
         CHECK(!write);*s=0;
         if(toplineTrack && string(k)=="P_EXT:N2N:TOPLINE") strcpy_s(s,8,"1");
@@ -148,7 +163,7 @@ void* resolve(const char* key) {
         CHECK(fx==3 && mode==(floatingFX?2:0));++hiddenLauncher;
     });
     HOST(TrackFX_GetInstrument,[](MediaTrack*){return -1;});
-    HOST(TrackFX_GetCount,[](MediaTrack*){return reviewCount?0:4;});
+    HOST(TrackFX_GetCount,[](MediaTrack* t){return nativeTest && t==testTrack(1)?1:reviewCount?0:4;});
     HOST(TrackFX_GetFXGUID,[](MediaTrack*,int i){return &ids[i+1];});
     HOST(TrackFX_GetNumParams,[](MediaTrack*,int){return 12;});
     HOST(TrackFX_GetFormattedParamValue,[](MediaTrack*,int i,int p,char* buf,int n){
@@ -159,13 +174,15 @@ void* resolve(const char* key) {
         snprintf(out,size,"%s",values[key].c_str());return *out?1:0;
     });
     HOST(TrackFX_GetParam,[](MediaTrack*,int i,int p,double*,double*){CHECK(p==4);return double(i==2?slot:i+1);});
-    HOST(TrackFX_GetParamName,[](MediaTrack*,int i,int p,char* s,int n){
+    HOST(TrackFX_GetParamName,[](MediaTrack* t,int i,int p,char* s,int n){
+        if(nativeTest && t==testTrack(1)){snprintf(s,n,"Drive (dB)");return true;}
         CHECK(p==4);snprintf(s,n,"%s",i==3?"N2N/1/keys/1.2/sections":"Instance ID");return true;
     });
-    HOST(TrackFX_GetFXName,[](MediaTrack*,int i,char* s,int n){if(i==3 && !drumPlugin.empty()) snprintf(s,n,"%s",drumPlugin.c_str());
+    HOST(TrackFX_GetFXName,[](MediaTrack* t,int i,char* s,int n){if(nativeTest && t==testTrack(1)){snprintf(s,n,"JS: N2N Mix Meter");return true;} if(i==3 && !drumPlugin.empty()) snprintf(s,n,"%s",drumPlugin.c_str());
         else snprintf(s,n,"JS: %s",names[i]);
         return true;});
-    HOST(TrackFX_GetNamedConfigParm,[](MediaTrack*,int i,const char*,char* s,int n){
+    HOST(TrackFX_GetNamedConfigParm,[](MediaTrack* t,int i,const char*,char* s,int n){
+        if(nativeTest && t==testTrack(1)){snprintf(s,n,"Effects/N2N Mix Meter.jsfx");return true;}
         snprintf(s,n,"AHS/Effects/%s.jsfx",names[i]);return true;
     });
     HOST(GetExtState,[](const char* s,const char* k){return values[string(s)+"/"+k].c_str();});
@@ -206,6 +223,9 @@ bool api(const char* name) {
 
 int main(int argc,char** argv) {
     CHECK(argc==3 || argc==4);
+    nativeTest=argc==4 && string(argv[3])=="--native";
+    mixPages[0]=mixZero;mixPages[12]=mixBlock;
+    for(int i=0;i<128;++i) ecoPages[i]=ecoData[i];
     limited=argc==4 && string(argv[3])=="--limited";
     const bool baseline=argc==4 && string(argv[3])=="--baseline";
     auto temp=fs::temp_directory_path()/("n2n-host-"+to_string(GetCurrentProcessId()));
@@ -249,7 +269,7 @@ int main(int argc,char** argv) {
     if(!baseline){
         for(auto k:{"GetVersion","GetCapabilities","QueryContextV1","ReadRenderPageV1"})
             CHECK(hooks.count(string("API_N2N_")+k) && hooks.count(string("APIvararg_N2N_")+k));
-        CHECK(string(reinterpret_cast<const char*(*)()>(hooks.at("API_N2N_GetVersion"))())=="0.4.0-rc.1");
+        CHECK(string(reinterpret_cast<const char*(*)()>(hooks.at("API_N2N_GetVersion"))())=="0.4.0-rc.2");
         auto capabilities=reinterpret_cast<const char*(*)()>(hooks.at("API_N2N_GetCapabilities"));
         CHECK((string(capabilities()).find("chart-history-v1")!=string::npos)==!limited);
         CHECK(!api("RetryTake") && !api("CancelTake") && !discards);
@@ -260,11 +280,46 @@ int main(int argc,char** argv) {
         switchTake=true;playing=5;
         for(auto k:{"GetVersion","GetCapabilities","QueryContextV1","ReadRenderPageV1"})
             CHECK(hooks.count(string("API_N2N_")+k) && hooks.count(string("APIvararg_N2N_")+k));
-        CHECK(string(reinterpret_cast<const char*(*)()>(hooks.at("API_N2N_GetVersion"))())=="0.4.0-rc.1");
+        CHECK(string(reinterpret_cast<const char*(*)()>(hooks.at("API_N2N_GetVersion"))())=="0.4.0-rc.2");
         CHECK(!api("RetryTake") && discards==3 && restarts==1);
         active=project(0);switchTake=false;
         auto pulse=reinterpret_cast<MediaTrack*(*)(MediaTrack*,int)>(hooks.at("API_N2N_BoostPulseV1"));
         auto source=reinterpret_cast<MediaTrack*>(&track);
+        if(nativeTest) {
+            CHECK(api("NativeBoostV1"));
+            auto boost=reinterpret_cast<bool(*)(MediaTrack*)>(hooks.at("API_N2N_BoostTrack"));
+            auto current=reinterpret_cast<MediaTrack*(*)()>(hooks.at("API_N2N_GetBoostedTrack"));
+            CHECK(boost(source) && current()==source && !launches);
+            constexpr int a=800008;
+            mixSlot(a)=82;mixSlot(a+1)=0;mixSlot(a+6)=82;
+            auto frame=[&](){now+=.04;mixSlot(a+2)=now+120;timer();};
+            playing=1;frame();frame();
+            CHECK(mixSlot(a+3)==82 && mixSlot(a+7)==9 && !mixSlot(800003) && !launches);
+            mixSlot(839000)=1;mixSlot(839001)=now;mixSlot(a+5)=.355;frame();
+            CHECK(mixSlot(a+7)==15 && mixSlot(839005)==1);
+            playing=0;frame();CHECK(current()==source);
+            playing=5;frame();CHECK(!current() && !mixSlot(a+3));
+            playing=1;CHECK(boost(source));frame();
+            mixSlot(0)=1;frame();CHECK(!current() && !mixSlot(a+3));mixSlot(0)=0;
+            CHECK(boost(source));frame();now+=.24;timer();CHECK(!mixSlot(a+3));
+            frame();CHECK(mixSlot(a+3)==82);
+            CHECK(api("ClearBoost") && !mixSlot(a+3));
+            focusedFX=0;focusItem=-1;focusFlags=0;
+            int b=4300032,q=8330001;
+            ecoSlot(8330000)=ecoSlot(q)=44;ecoSlot(q+1)=ecoSlot(b+1)=ecoSlot(8000001)=11;
+            ecoSlot(q+2)=ecoSlot(b+3)=1;ecoSlot(q+3)=ecoSlot(b+6)=23;
+            ecoSlot(q+4)=ecoSlot(b)=ecoSlot(b+5)=24;ecoSlot(q+6)=now;ecoSlot(q+7)=1;
+            frame();CHECK(current()==source && mixSlot(a+3)==82);
+            focusedFX=-1;frame();CHECK(!current() && !mixSlot(a+3) && !launches);
+            CHECK(ecoSlot(8334108)==now);
+            focusedFX=0;ecoSlot(8330000)=ecoSlot(8334100)=45;
+            ecoSlot(8334102)=ecoSlot(8334103)=ecoSlot(8334104)=1;
+            ecoSlot(8334106)=now;ecoSlot(8334107)=2;
+            frame();CHECK(current()==source && mixSlot(a+3)==82 && !launches);
+            ecoSlot(8334100)=0;frame();CHECK(!current() && !mixSlot(a+3));
+            puts("PASS native Boost with no scripts, depth, timeout, stop, recording, analysis, sequencer and focus");
+            entry(lib,nullptr);FreeLibrary(lib);fs::remove_all(temp);return 0;
+        }
         CHECK(!pulse(source,11) && pulse(source,12)==source);
         CHECK(!pulse(nullptr,12) && !pulse(source,12));
         CHECK(pulse(source,13)==source);
@@ -276,6 +331,7 @@ int main(int argc,char** argv) {
     AppendMenuA(popup,MF_STRING|MF_GRAYED,1234,"Unrelated");
     menu("Main extensions",popup,0);
     auto root=GetSubMenu(popup,1);CHECK(root);
+    CHECK(position(root,"N2N Core Version 0.4.0-rc.2")==position(root,"System Status / Diagnostics")+1);
     auto enabled=[&](const string& suffix) {
         auto state=GetMenuState(root,commands.at("N2NCORE"+suffix),MF_BYCOMMAND);
         CHECK(state!=UINT(-1));return !(state&(MF_GRAYED|MF_DISABLED));
