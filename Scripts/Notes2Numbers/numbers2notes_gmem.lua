@@ -1,11 +1,13 @@
 -- @description numbers2notes_gmem
--- @version 1.9.88
+-- @version 1.9.90
 -- @author Rock Kennedy
 -- @noindex
 -- @about
 --   # numbers2notes_gmem
 --   Numbers2Notes Support File.
 -- @changelog
+--   + Share the validated meter service with Topline and tolerate asynchronous meter updates.
+--   + Honor a temporary strong Boost request for the active Topline output.
 --   + Accept Boost from a verified SoundGrid instance on an ordinary track.
 --   + Handle a Boost ticket observed before its JSFX finishes publishing.
 --   + Include the active project Master FX chain in the sequencer inventory.
@@ -1745,6 +1747,19 @@ do
     local boostKinds={ARP=1,DRUM=2,STEP=3,SOUNDGRID=5}
     local last,slot,sourceGuid,sourceProject,searchUntil
     local previous={}
+    local observed={}
+    -- Track a moving audio heartbeat even when the audio and UI clocks differ.
+    local function live(a,nonce,stamp,now)
+        if stamp<=0 then return false end
+        if math.abs(now-stamp)<.05 or (now>=stamp and now-stamp<.35) then return true end
+        local last=observed[a]
+        if not last or last.nonce~=nonce then
+            observed[a]={nonce=nonce,stamp=stamp}
+        elseif stamp~=last.stamp then
+            last.stamp,last.at=stamp,now
+        end
+        return last and last.nonce==nonce and last.at and now>=last.at and now-last.at<.15
+    end
     local function sender(r,p,now,ticket)
         local read=r.gmem_read
         if ticket~=last then
@@ -1795,26 +1810,63 @@ do
     local function meters(r,p,now,owner)
         local read,write=r.gmem_read,r.gmem_write
         local nextSet={}
+        local active,final,grants=0,0,0
+        local strong=false
         if owner and r.ValidatePtr2(p,owner,"MediaTrack*") and source(r,owner) then
+            -- Only the current output may request stronger attenuation.
+            local age=now-read(839001)
+            strong=read(839001)>0 and age>=0 and age<.35 and read(839000)>0
+                and read(839000)==r.GetMediaTrackInfo_Value(owner,"IP_TRACKNUMBER")
             for i=0,math.min(4096,r.CountTracks(p))-1 do
                 local t=r.GetTrack(p,i)
                 local a=base+i*8
                 local fx=r.TrackFX_GetCount(t)-1
-                if t~=owner and fx>=0 and read(a)>0 and read(a+1)==fx and now>=read(a+2) and now-read(a+2)<.35
+                local nonce,stamp=read(a),read(a+2)
+                local fresh=t~=owner and nonce>0 and live(a,nonce,stamp,now)
+                if fresh then active=active+1 end
+                if fresh and fx>=0 and read(a+1)==fx then final=final+1 end
+                if fresh and fx>=0 and read(a+1)==fx
                     and source(r,t) and r.TrackFX_GetEnabled(t,fx) and not r.TrackFX_GetOffline(t,fx) then
                     local ok,id=r.TrackFX_GetNamedConfigParm(t,fx,"fx_ident")
-                    if ok and ("/"..id:gsub("\\","/")):match("/N2N Mix Meter%.jsfx$") then
-                        nextSet[a]=read(a)
+                    local meter=ok and ("/"..id:gsub("\\","/"):lower()):match("/n2n mix meter%.jsfx$")
+                    if not meter then
+                        -- Some installations report a different JSFX identifier.
+                        -- Require the builder's exact FX GUID plus a live meter lease.
+                        local _,tag=r.GetSetMediaTrackInfo_String(t,"P_EXT:N2N_MIX_FX","",false)
+                        meter=tag and tag~="" and tag==r.TrackFX_GetFXGUID(t,fx)
+                    end
+                    if meter and nonce==read(a) then
+                        nextSet[a]=nonce
+                        grants=grants+1
+                        -- Echo the meter clock, so the JSFX timeout uses its own time base.
+                        write(a+4,math.abs(now-stamp)<.05 and math.max(now,stamp) or stamp)
                     end
                 end
             end
         elseif owner then r.N2N_ClearBoost() end
         for a in pairs(previous) do if not nextSet[a] then write(a+3,0) end end
         for a,nonce in pairs(nextSet) do
-            write(a+4,now)
+            write(a+7,strong and 15 or 9)
             write(a+3,nonce)
         end
         previous=nextSet
+        write(839003,active)
+        write(839004,final)
+        write(839005,grants)
+        write(839006,owner and r.GetMediaTrackInfo_Value(owner,"IP_TRACKNUMBER") or 0)
+        write(839002,now)
+    end
+    -- Called only by the manual owner when the hub heartbeat is missing.
+    -- This must never claim a sequencer ticket or touch the saved mix.
+    function export.ManualBoost(r,p,now,track)
+        if not track or r.EnumProjects(-1,"")~=p or r.N2N_GetBoostedTrack()~=track then return end
+        if r.gmem_read(0)~=0 or (r.GetPlayStateEx(p)&4)~=0 or r.EnumProjects(0x40000000,"") then
+            r.N2N_ClearBoost()
+            meters(r,p,now,nil)
+            return
+        end
+        local owner=r.N2N_BoostPulseV1(track,0)
+        if owner==track then meters(r,p,now,track) end
     end
     local function tick(r,p,now)
         local ticket=r.gmem_read(seq)
@@ -1827,6 +1879,7 @@ do
             owner=nil
         end
         meters(r,p,now,owner)
+        r.gmem_write(839007,now) -- hub only, never refreshed by manual fallback
     end
     function export.ServiceBoost(r,p,now)
         if not r.N2N_BoostPulseV1 then return end
@@ -1835,6 +1888,9 @@ do
         if not ok then r.N2N_ClearBoost();export.BoostError=tostring(err) end
     end
 end
+
+-- Topline needs only the audition service, without the hub or its GUI dependencies.
+if ...=="N2N_MANUAL_BOOST_ONLY" then return export.ManualBoost end
 
 function export.ServiceArrangerUIRequests(stretched_index,panic)
     local r=reaper
